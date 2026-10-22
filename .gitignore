@@ -1,0 +1,5 @@
+node_modules
+npm-debug.log*
+.env*
+imagedefinitions.json
+.DS_Store

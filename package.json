@@ -1,0 +1,18 @@
+{
+  "name": "delivery-metrics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Spyne Delivery Metrics dashboard: a static single-page app wrapped in an Express server that enforces Spyne Google sign-in and exposes /health, for ECS Fargate.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "node -e \"console.log('no build step: static assets in public/ are served as-is')\""
+  },
+  "dependencies": {
+    "cookie-session": "^2.1.0",
+    "express": "^4.21.2",
+    "google-auth-library": "^9.15.1"
+  }
+}
