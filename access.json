@@ -13,6 +13,7 @@
     { "email": "kunal.shekhawat@spyne.ai", "role": "viewer" },
     { "email": "anshuman.kukreti@spyne.ai", "role": "viewer" },
     { "email": "navdeep.sisodia@spyne.ai", "role": "viewer" },    
-    { "email": "tejendra.rajawat@spyne.ai", "role": "viewer" }    
+    { "email": "tejendra.rajawat@spyne.ai", "role": "viewer" },
+    { "email": "krittivas@spyne.ai", "role": "viewer" }
   ]
 }
