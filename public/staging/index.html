@@ -495,10 +495,18 @@ async function loadRaw(prod){
     if(!r.ok) throw new Error("HTTP "+r.status+" reading "+path);
     return r.json();
   };
-  const idx=await get("index.json");
-  const months=(idx.months||[]).map(m=>typeof m==="string"?m:(m.key||m.month||m.id)).filter(Boolean);
-  const parts=await Promise.all(months.map(m=>get(m+".json")));
-  const rows=[]; parts.forEach(p=>{ if(p&&p.rows) rows.push.apply(rows,p.rows); });
+  /* dm-360.json: the 360 dashboard's slim copy for this page (the last 6 months by period date,
+     only the fields engine-360.js reads, ~8 MB instead of ~37 MB). Until its first sync after a
+     deploy it isn't there (404), so fall back to every month file. */
+  let idx, rows;
+  try{ idx=await get("dm-360.json"); rows=idx.rows||[]; }
+  catch(e){
+    if(!/^HTTP 404 /.test(e.message)) throw e;
+    idx=await get("index.json");
+    const months=(idx.months||[]).map(m=>typeof m==="string"?m:(m.key||m.month||m.id)).filter(Boolean);
+    const parts=await Promise.all(months.map(m=>get(m+".json")));
+    rows=[]; parts.forEach(p=>{ if(p&&p.rows) rows.push.apply(rows,p.rows); });
+  }
   Engine360.prepare(rows);
   state.rawRows[prod.id]=rows;
   if(!state.rawTypes[prod.id]) state.rawTypes[prod.id]=new Set(Engine360.values(rows,'type'));
