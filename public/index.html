@@ -1068,17 +1068,22 @@ function costSegmentOf(segment){
     return nv && (s.indexOf(nv)===0 || nv.indexOf(s)===0 || s.indexOf(nv)>=0); })) return k;
   return null;
 }
+/* Cost now comes from the server (/api/cost -> RDS), not the browser's BigQuery.
+   The request is same-origin and already behind the Spyne login gate. */
 async function loadCost(){
-  if(!COST || COST.enabled===false || !GOOGLE_CLIENT_ID) return null;
-  if(!BQ.token){
-    try{ BQ.token=await bqToken(false); }
-    catch(e){ return null; }          // no consent yet - offer the button instead
-  }
-  try{ return await bq(costSql()); }
-  catch(e){
-    if(e.expired){
-      try{ BQ.token=await bqToken(false); return await bq(costSql()); }catch(e2){ return null; }
+  if(!COST || COST.enabled===false) return null;
+  try{
+    const res=await fetch("/api/cost",{headers:{"Accept":"application/json"},cache:"no-store"});
+    if(!res.ok){
+      let msg="Cost service returned "+res.status;
+      try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
+      if(res.status!==401) state.costError=msg;   // 401 = session expired; the page redirects anyway
+      return null;
     }
+    const data=await res.json();
+    if(data && data.error){ state.costError=data.error; return null; }
+    return Array.isArray(data) ? data : null;
+  }catch(e){
     state.costError=e.message||String(e);
     try{ console.error("cost query failed:", state.costError); }catch(_){}
     return null;
@@ -2333,11 +2338,10 @@ function controlsHTML(){
             '</div>' : '')+
         '</div></div>';
     })() : '')+
-    (COST && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn"'+
-       (state.costError ? ' title="'+esc(state.costError)+'"' : '')+'>'+
-       (state.costError ? "Cost unavailable \u2014 retry" : "Connect BigQuery for cost")+'</button>'+
-       (state.costError ? '<span class="note" style="max-width:46ch;color:var(--down)">'+
-          esc(state.costError.slice(0,160))+'</span>' : '')+'</div>' : '')+
+    (COST && state.costError && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn" title="'+esc(state.costError)+'">'+
+       "Cost unavailable \u2014 retry"+'</button>'+
+       '<span class="note" style="max-width:46ch;color:var(--down)">'+
+          esc(state.costError.slice(0,160))+'</span></div>' : '')+
     (regs.length?'<div class="ctl"><span>Regions</span><div class="chips">'+
       regs.map(r=>'<button class="chip chip-r" data-region="'+esc(r)+'" aria-pressed="'+regSet().has(r)+
         '"><span class="swatch" style="background:'+regionColor(r)+'"></span>'+esc(r)+'</button>').join("")+
@@ -2729,9 +2733,8 @@ document.addEventListener("keydown", e=>{ if(e.key==="Escape" && state.srcOpen){
 function wire(){
   const bqb=document.getElementById("bqBtn");
   if(bqb) bqb.onclick=async()=>{
-    bqb.textContent="Connecting\u2026"; bqb.disabled=true;
-    try{ BQ.token=await bqToken(true); state.costError=null; }
-    catch(e){ state.costError="Sign-in for BigQuery didn\u2019t complete."; }
+    bqb.textContent="Loading\u2026"; bqb.disabled=true;
+    state.costError=null;
     state.cost=await loadCost();
     render();
   };

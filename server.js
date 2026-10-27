@@ -19,10 +19,12 @@
  */
 
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
+const cost = require('./cost');
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
 
@@ -72,6 +74,16 @@ const ALLOWED_EMAILS = String(config.ALLOWED_EMAILS || '')
   .filter(Boolean);
 
 const oauth = new OAuth2Client(config.CLIENT_ID, config.CLIENT_SECRET, config.GOOGLE_REDIRECT_URI);
+
+// Cost-query params (months window, assumed salary, delivery domains, weekOffset)
+// come from the same non-secret client config file the browser reads.
+let COST_PARAMS = {};
+try {
+  const cj = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'config.json'), 'utf8'));
+  COST_PARAMS = (cj && cj.cost) || {};
+} catch (e) {
+  console.warn('[cost] could not read public/config.json cost block: ' + e.message);
+}
 
 /* ---------- app ---------- */
 
@@ -166,6 +178,23 @@ app.use(function requireAuth(req, res, next) {
   return res.redirect('/api/auth/login');
 });
 
+/* ----- cost from RDS: replaces the browser's BigQuery query (authenticated) ----- */
+
+app.get('/api/cost', async function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (!cost.configured(config)) {
+    return res.status(503).json({ error: 'Cost backend (RDS) is not configured.' });
+  }
+  try {
+    const rows = await cost.queryCost(config, COST_PARAMS);
+    res.json(rows);
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    console.error('[cost] /api/cost failed: ' + msg);
+    res.status(500).json({ error: 'Cost query failed: ' + msg });
+  }
+});
+
 /* ----- the authenticated app: the static dashboard ----- */
 
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
@@ -177,4 +206,7 @@ app.get('*', function (req, res) {
 
 app.listen(PORT, '0.0.0.0', function () {
   console.log(SERVICE_NAME + ' listening on 0.0.0.0:' + PORT);
+  // Logs schema + cost-query result to CloudWatch so we can verify RDS wiring
+  // without a signed-in browser. Quiet on success.
+  cost.selfTest(config, COST_PARAMS);
 });
