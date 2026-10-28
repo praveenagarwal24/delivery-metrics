@@ -772,7 +772,29 @@ function loadViaJsonp(sheet, tq){
     setTimeout(function(){ if(!settled){ cleanup(); reject(new Error("Sheet \u201c"+sheet+"\u201d timed out")); } },25000);
   });
 }
+/* Images tabs come live from ClickHouse via the server (/api/sheet/<tab>, refreshed every 15 min), in the same
+   table shape as gviz. The only queries the page sends these tabs are "limit 0" and "where <col> = '<source_set>'".
+   If the live copy isn't ready (or the page is opened off disk), the tab is read from the sheet as before. */
+const LIVE_SHEETS = ["images_vin","images_rt","images_region","images_pipeline"];
+let liveUpdated = null;
+async function fetchLive(sheet, tq){
+  const qs=new URLSearchParams();
+  if(tq && /limit\s+0\s*$/i.test(tq)) qs.set("limit","0");
+  else if(tq){
+    const m=/where\s+\S+\s*=\s*'([^']*)'/i.exec(tq);
+    if(!m) throw new Error("unsupported live query");
+    qs.set("source",m[1]);
+  }
+  const res=await fetch("/api/sheet/"+encodeURIComponent(sheet)+"?"+qs, {cache:"no-store", credentials:"same-origin"});
+  if(!res.ok) throw new Error("HTTP "+res.status);
+  const t=await res.json();
+  if(t.updated) liveUpdated=t.updated;
+  return t;
+}
 async function fetchTable(sheet, tq){
+  if(LIVE_SHEETS.indexOf(sheet)>=0 && location.protocol.indexOf("http")===0){
+    try{ return await fetchLive(sheet, tq); }catch(e){ /* fall through to the sheet */ }
+  }
   try{
     const res=await fetch(gvizBase(sheet, tq)+"&tqx=out:json");
     if(!res.ok) throw new Error("HTTP "+res.status);
@@ -2819,6 +2841,9 @@ function footHTML(){
     (isRaw()
       ? '<span>Source: <a href="'+curProduct().raw.base+'" target="_blank" rel="noopener">360 Tracker dashboard</a> data, '+
           'computed with engine-360.js ('+esc(Engine360.version)+'), the same calculation as its Reports tab</span>'
+      : (state.product==="images" && liveUpdated)
+      ? '<span>Source: live from ClickHouse, updated '+esc(new Date(liveUpdated).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"}))+
+          ' IST (refreshes every 15 min). SKUs still inside their 6 h window count once delivered or once the 6 h are up.</span>'
       : '<span>Source: <a href="'+SHEET_URL+'" target="_blank" rel="noopener">Delivery Metrics workbook</a> \u2014 '+
           esc(lanesOf().map(laneSheet).join(", "))+'</span>')+
     '<span>Percentages are 0\u2013100. TAT is in hours.</span>'+
