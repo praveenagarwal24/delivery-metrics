@@ -1771,7 +1771,7 @@ function fmtDelta(metric,cur,prev){
   if(cur==null||prev==null) return null;
   if(sameDisplay(metric,cur,prev)) return { txt:"no change", tone:"flat" };
   const d=cur-prev;
-  const sign=d>=0?"+":"\u2212", a=Math.abs(d);
+  const sign=d>=0?"\u25b2 ":"\u25bc ", a=Math.abs(d);   /* up / down arrow, no plus or minus sign */
   const txt = metric.kind==="pct" ? sign+(a<0.05?a.toFixed(2):a.toFixed(1))+" pp"   /* a real change, never "0.0 pp" */
     : (metric.kind==="inr"||metric.kind==="inr2"||metric.kind==="int")
       ? sign+fmt(metric,a).replace("\u20b9","\u20b9")
