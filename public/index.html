@@ -1752,7 +1752,12 @@ function lastTwo(series){
 /* ---------- formatting ---------- */
 function fmt(metric,v){
   if(v==null||isNaN(v)) return "\u2014";
-  if(metric.kind==="pct")  return v.toFixed(1)+"%";
+  /* One decimal, except where that would round a real gap away: 99.97 reads "99.97%", never "100.0%"
+     (and never "100.00%" - anything short of 100 stays below it). */
+  if(metric.kind==="pct"){
+    if(v<100 && v.toFixed(1)==="100.0") return Math.min(v,99.99).toFixed(2)+"%";
+    return v.toFixed(1)+"%";
+  }
   if(metric.kind==="int")  return Math.round(v).toLocaleString("en-IN");
   if(metric.kind==="inr2") return "\u20b9"+v.toFixed(2);
   if(metric.kind==="inr"){
@@ -1767,7 +1772,7 @@ function fmtDelta(metric,cur,prev){
   if(sameDisplay(metric,cur,prev)) return { txt:"no change", tone:"flat" };
   const d=cur-prev;
   const sign=d>=0?"+":"\u2212", a=Math.abs(d);
-  const txt = metric.kind==="pct" ? sign+a.toFixed(1)+" pp"
+  const txt = metric.kind==="pct" ? sign+(a<0.05?a.toFixed(2):a.toFixed(1))+" pp"   /* a real change, never "0.0 pp" */
     : (metric.kind==="inr"||metric.kind==="inr2"||metric.kind==="int")
       ? sign+fmt(metric,a).replace("\u20b9","\u20b9")
       : sign+(a>=100?Math.round(a):a.toFixed(1))+"h";
