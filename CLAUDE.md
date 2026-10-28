@@ -30,7 +30,22 @@ Spyne Delivery Metrics dashboard.
   `AUTH_SECRET`.
 - Optional keys: `NAME` (the service name reported by `/health`),
   `ALLOWED_EMAILS` (comma-separated; when set, only those addresses may sign in),
-  `PORT`.
+  `PORT`, and `CLICKHOUSE_URL` / `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`
+  (copied from the shared delivery ClickHouse secret) for the live Images tab.
+
+## Images tab: live from ClickHouse
+
+- `live.js` runs `sql/images_vin.sql`, `images_rt.sql`, `images_region.sql`,
+  `images_pipeline.sql` (the SQL of Metabase cards 12998 / 13001 / 13000 / 13272)
+  read-only on ClickHouse every 15 minutes, one at a time, and serves the copy at
+  `/api/sheet/<tab>` in Google's gviz table shape. `/api/sheet/status` shows
+  when each tab last refreshed and the last error.
+- The page reads those four tabs from the server and falls back to the Google
+  Sheet when the copy isn't ready or `CLICKHOUSE_*` isn't set. Video, 360,
+  quality, incidents and programmes are unchanged.
+- The SQL differs from the cards in one way: SKUs still inside their 6 h window
+  and not yet delivered are left out until they're delivered or the 6 h are up.
+  **If one of those Metabase cards changes, update its `sql/` file too.**
 - `public/config.json` is the separate, non-secret **client** runtime config the
   browser app reads (public Google client id, cost settings). It is not a secret
   and is unrelated to `APP_SECRETS`.

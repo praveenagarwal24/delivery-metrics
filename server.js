@@ -25,6 +25,7 @@ const express = require('express');
 const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
+const live = require('./live');
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
 
@@ -195,6 +196,26 @@ app.get('/api/cost', async function (req, res) {
   }
 });
 
+/* ----- Images tab live from ClickHouse: replaces the once-a-day Google Sheet tabs (authenticated) ----- */
+
+app.get('/api/sheet/status', function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  res.json(Object.assign({ configured: live.configured(config) }, live.status()));
+});
+
+// ?source=<source_set> returns that set's rows only; ?limit=0 just the columns. 503 = no copy yet (the page
+// then reads the sheet).
+app.get('/api/sheet/:tab', function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (live.TABS.indexOf(req.params.tab) < 0) return res.status(404).json({ error: 'Not a live tab.' });
+  const t = live.table(req.params.tab, {
+    sourceSet: typeof req.query.source === 'string' ? req.query.source : null,
+    limit0: req.query.limit === '0'
+  });
+  if (!t) return res.status(503).json({ error: 'Live data is not ready yet.' });
+  res.json(t);
+});
+
 /* ----- the authenticated app: the static dashboard ----- */
 
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
@@ -209,4 +230,5 @@ app.listen(PORT, '0.0.0.0', function () {
   // Logs schema + cost-query result to CloudWatch so we can verify RDS wiring
   // without a signed-in browser. Quiet on success.
   cost.selfTest(config, COST_PARAMS);
+  live.start(config);
 });
