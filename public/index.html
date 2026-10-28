@@ -87,6 +87,30 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .msel-acts{display:flex;gap:14px;padding:2px 4px 8px;margin-bottom:4px;border-bottom:1px solid var(--hair-strong)}
 .msel-pop label{display:flex;align-items:center;gap:8px;padding:5px 4px;font-size:13px;color:var(--ink-2);cursor:pointer;border-radius:6px}
 .msel-pop label:hover{background:var(--panel-sunk)}
+/* Exclude enterprise (360), the same control as the Reports tab's */
+.ex-pop{width:290px;max-width:calc(100vw - 32px)}
+.ex-pop input[type=search]{width:100%;height:32px;border:1px solid var(--hair-strong);border-radius:7px;padding:0 9px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink);margin-bottom:6px}
+.ex-list{max-height:260px;overflow-y:auto}
+.ex-list label[hidden]{display:none}
+.ex-n{background:var(--down);color:#fff;border-radius:999px;font-size:11px;font-weight:600;padding:1px 7px;margin-right:2px}
+/* Top 5 enterprises pulling Fulfilment / SLA down (360, after the gap reasons) */
+.t5-sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:3px 0 10px;font-size:12.5px;color:var(--muted)}
+.t5{width:100%;border-collapse:collapse;font-size:13px}
+.t5 th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:6px;border-bottom:1px solid var(--hair)}
+.t5 td{padding:8px 6px;border-bottom:1px solid var(--hair);vertical-align:middle;text-align:left}
+.t5 tr:last-child td{border-bottom:0}
+.t5 .r{text-align:right}
+.t5 .rk{color:var(--muted);width:18px;font-variant-numeric:tabular-nums}
+.t5 .nm{font-weight:500;overflow-wrap:anywhere}
+.t5 .nm small{display:block;color:var(--muted);font-weight:400;font-size:11.5px;font-variant-numeric:tabular-nums}
+.t5 .imp{color:var(--down);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.t5 .barc{width:26%;min-width:60px}
+.t5 .barc i{display:block;height:8px;border-radius:4px;background:var(--panel-sunk);overflow:hidden}
+.t5 .barc i b{display:block;height:100%;background:var(--down);border-radius:4px}
+.t5-ex{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.t5-ex:hover{border-color:var(--down);color:var(--down)}
+.t5-foot{margin:8px 0 6px;padding-top:9px;border-top:1px dashed var(--hair-strong);font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between}
+.t5-foot b{color:var(--ink);font-variant-numeric:tabular-nums}
 
 /* ---------- section headings ---------- */
 .sec{margin:30px 0 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -460,6 +484,7 @@ const state = {
   cost:null, costError:null, costLatest:null, extras:{}, programs:null, qualities:{},
   pipes:{}, pipePeriod:"L4W",
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
+  rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
   srcSel:{}, srcCols:{}
 };
 /* ---------- 360 from raw data (engine-360.js) ---------- */
@@ -472,8 +497,10 @@ function rawFilters(){
     types:   (types && types.size<rawAll('type').length) ? types : null,
     sources: (srcs && srcs.size<rawAll('source').length) ? srcs : null,
     regions: regionKey() ? new Set(activeRegions()) : null,
+    exclude: exclSet().size ? exclSet() : null,
   };
 }
+function exclSet(){ return state.rawExcl[state.product] || (state.rawExcl[state.product]=new Set()); }
 /* Same wording as the Reports tab when a filter leaves nothing to show. */
 function rawNothingSelected(){
   const t=state.rawTypes[state.product], s=state.rawSources[state.product];
@@ -1179,6 +1206,69 @@ async function loadExtra(prod){
     }catch(e){ out[p.sheet]=null; }
   }));
   return out;
+}
+/* 360 Exclude enterprise: the ticked enterprises are left out of every 360 number (engine-360.js
+   passes()). A tick means "leave out"; nothing ticked = none left out. Same as the Reports tab. */
+function exclHTML(){
+  const ex=exclSet(), n=ex.size, all=rawAll('ent');
+  const lab = !n ? 'None' : '<span class="ex-n">'+n+'</span> '+(n===1 ? esc([...ex][0]||'(blank)') : 'enterprises');
+  const q=state.exQuery.trim().toLowerCase();
+  const list=all.slice().sort((a,b)=>(ex.has(b)-ex.has(a)));
+  return '<div class="ctl"><span>Exclude enterprise</span><div class="msel" id="exMs">'+
+      '<button class="msel-btn" id="exBtn" aria-haspopup="true" aria-expanded="'+state.exOpen+'" title="Enterprises left out of every 360 number"><span>'+lab+'</span>'+
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg></button>'+
+      (state.exOpen ? '<div class="msel-pop ex-pop" role="dialog" aria-label="Exclude enterprise">'+
+          '<input type="search" id="exSearch" placeholder="Search enterprises\u2026" value="'+esc(state.exQuery)+'" aria-label="Search enterprises">'+
+          '<div class="msel-acts"><span style="font-size:12.5px;color:var(--muted)">'+(n ? n+' excluded' : all.length+' enterprises')+'</span>'+
+            '<button class="linky" data-exact="none" style="margin-left:auto">Clear all</button></div>'+
+          '<div class="ex-list">'+list.map(v=>'<label'+(q && !(v||'(blank)').toLowerCase().includes(q)?' hidden':'')+'><input type="checkbox" data-exent="'+esc(v)+'"'+(ex.has(v)?' checked':'')+'> '+esc(v||'(blank)')+'</label>').join("")+'</div>'+
+        '</div>' : '')+
+    '</div></div>';
+}
+/* 360: top 5 enterprises pulling Fulfilment / SLA down, for the gap-reasons period (same rows,
+   every filter). Each row's Exclude adds that enterprise to Exclude enterprise. */
+function top5HTML(){
+  const prod=curProduct();
+  if(!rawOn(prod) || !state.rawRows[prod.id]) return "";
+  const ps=periodsOf();
+  let per=ps.length?ps[ps.length-1]:null;
+  if(ps.indexOf(state.issuesPeriod[prod.id])>=0) per=state.issuesPeriod[prod.id];
+  const d=per ? Engine360.top5(state.rawRows[prod.id], rawFilters(), per, state.granularity, state.segment) : null;
+  if(!d) return "";
+  const n=v=>v.toLocaleString("en-IN");
+  const rowsHTML=function(list, kind){
+    if(!list.length) return '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">'+(kind==="ful"?"Every spin was delivered.":"No SLA breaches.")+'</td></tr>';
+    const max=list[0].lost||1;
+    return list.map(function(a,i){
+      const name=a.ent||"(blank)";
+      const detail = kind==="ful" ? n(a.total-a.delivered)+' of '+n(a.total)+' not delivered \u00b7 own '+a.own.toFixed(1)+'%'
+                                  : n(a.breached)+' of '+n(a.measured)+' over '+d.slaH+'h \u00b7 own '+a.own.toFixed(2)+'%';
+      const tip = kind==="ful" ? name+': '+n(a.total)+' spins \u00b7 '+n(a.delivered)+' delivered \u00b7 '+n(a.total-a.delivered)+' not delivered'
+                               : name+': '+n(a.measured)+' delivered \u00b7 '+n(a.measured-a.breached)+' within '+d.slaH+'h \u00b7 '+n(a.breached)+' over '+d.slaH+'h';
+      return '<tr title="'+esc(tip)+'"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(name)+'<small>'+detail+'</small></td>'+
+        '<td class="barc"><i><b style="width:'+(a.lost/max*100).toFixed(1)+'%"></b></i></td>'+
+        '<td class="r imp">\u2212'+a.lost.toFixed(2)+' pts</td>'+
+        '<td class="r"><button class="t5-ex" data-exadd="'+esc(a.ent)+'" title="Add '+esc(name)+' to Exclude enterprise">Exclude</button></td></tr>';
+    }).join("");
+  };
+  const sum=l=>l.reduce((a,x)=>a+x.lost,0);
+  const fulPct=d.total?d.delivered/d.total*100:null, slaPct=d.measured?d.within/d.measured*100:null;
+  const fRT=d.total-d.ful.reduce((a,x)=>a+x.total,0), fRD=d.delivered-d.ful.reduce((a,x)=>a+x.delivered,0);
+  const sRM=d.measured-d.sla.reduce((a,x)=>a+x.measured,0), sRB=(d.measured-d.within)-d.sla.reduce((a,x)=>a+x.breached,0);
+  const card=function(title, pctV, sub1, sub2, body, foot){
+    return '<section class="rcard"><div class="rcard-hd"><h3>'+title+'</h3><span class="rcard-rate">'+(pctV==null?"\u2014":pctV.toFixed(2)+"%")+'</span></div>'+
+      '<div class="t5-sub"><span>'+sub1+'</span><span>'+sub2+'</span></div>'+
+      '<div style="overflow-x:auto"><table class="t5"><tr><th class="rk">#</th><th>Enterprise</th><th class="barc">Points lost</th><th class="r">Impact</th><th></th></tr><tbody>'+body+'</tbody></table></div>'+
+      (foot?'<div class="t5-foot">'+foot+'</div>':'')+'</section>';
+  };
+  return '<div class="sec"><h2>Who pulled Fulfilment &amp; SLA down</h2><span class="note">Top 5 enterprises by points lost \u00b7 '+
+      esc(periodLabel(per))+' (the gap-reasons period) \u00b7 follows every filter above \u00b7 Exclude adds an enterprise to Exclude enterprise</span></div>'+
+    '<div class="rgrid" style="--cols:2">'+
+      card("Fulfilment", fulPct, n(d.total)+' spins \u00b7 '+n(d.total-d.delivered)+' not delivered', fulPct==null?'':(100-fulPct).toFixed(2)+' pts below 100%',
+        rowsHTML(d.ful,"ful"), d.ful.length ? '<span>Top '+d.ful.length+' = <b>'+sum(d.ful).toFixed(2)+'</b> of '+(100-fulPct).toFixed(2)+' pts lost</span><span>Without them: <b>'+(fRT?(fRD/fRT*100).toFixed(2)+'%':'\u2014')+'</b></span>' : '')+
+      card("SLA &lt; "+d.slaH+" hrs", slaPct, n(d.measured)+' delivered \u00b7 '+n(d.measured-d.within)+' over '+d.slaH+'h', slaPct==null?'':(100-slaPct).toFixed(2)+' pts below 100%',
+        rowsHTML(d.sla,"sla"), d.sla.length ? '<span>Top '+d.sla.length+' = <b>'+sum(d.sla).toFixed(2)+'</b> of '+(100-slaPct).toFixed(2)+' pts lost</span><span>Without them: <b>'+(sRM?((sRM-sRB)/sRM*100).toFixed(2)+'%':'\u2014')+'</b></span>' : '')+
+    '</div>';
 }
 function extraHTML(){
   const prod=PRODUCTS.find(p=>p.id===state.product);
@@ -2245,6 +2335,7 @@ function render(){
     pipeHTML() +
     qualityHTML() +
     extraHTML() +
+    top5HTML() +
     incidentsHTML() +
     programsHTML() +
     (isAdmin() ? footHTML() : "");
@@ -2324,7 +2415,8 @@ function controlsHTML(){
               '<button class="linky" data-srcact="all">Select all</button><button class="linky" data-srcact="none" style="color:var(--muted)">Clear all</button></div>'+
               srcs.map(v=>'<label><input type="checkbox" data-rsrc="'+esc(v)+'"'+(sSel.has(v)?' checked':'')+'> '+esc(v||'(blank)')+'</label>').join("")+
             '</div>' : '')+
-        '</div></div>';
+        '</div></div>'+
+        exclHTML();
     })() : '')+
     (srcOn() && state.srcCols[state.product]===true ? (function(){
       const all=srcList(), sel=srcSet(), n=sel.size;
@@ -2732,8 +2824,11 @@ function footHTML(){
 /* ---------- events ---------- */
 document.addEventListener("click", e=>{
   if(state.srcOpen && !(e.target.closest && e.target.closest("#srcMs"))){ state.srcOpen=false; render(); }
+  if(state.exOpen && !(e.target.closest && e.target.closest("#exMs"))){ state.exOpen=false; render(); }
 });
-document.addEventListener("keydown", e=>{ if(e.key==="Escape" && state.srcOpen){ state.srcOpen=false; render(); } });
+document.addEventListener("keydown", e=>{
+  if(e.key==="Escape" && (state.srcOpen || state.exOpen)){ state.srcOpen=false; state.exOpen=false; render(); }
+});
 function wire(){
   const bqb=document.getElementById("bqBtn");
   if(bqb) bqb.onclick=async()=>{
@@ -2782,6 +2877,24 @@ function wire(){
     if(s.has(t)) s.delete(t); else s.add(t);
     computeRaw(); render();
   });
+  /* 360 Exclude enterprise: the dropdown stays open while ticking; search only hides rows, so the
+     box keeps focus. A top-5 row's Exclude adds that enterprise. */
+  const exb=document.getElementById("exBtn");
+  if(exb) exb.onclick=(e)=>{ e.stopPropagation(); state.exOpen=!state.exOpen; if(!state.exOpen) state.exQuery=""; render();
+    const se=document.getElementById("exSearch"); if(se) se.focus(); };
+  const exs=document.getElementById("exSearch");
+  if(exs) exs.oninput=()=>{
+    state.exQuery=exs.value; const q=exs.value.trim().toLowerCase();
+    document.querySelectorAll("#exMs .ex-list label").forEach(l=>{ l.hidden = !!q && !l.textContent.trim().toLowerCase().includes(q); });
+  };
+  const exChanged=(focus)=>{ computeRaw(); render(); if(focus){ const se=document.getElementById("exSearch"); if(se){ se.focus(); se.setSelectionRange(se.value.length, se.value.length); } } };
+  document.querySelectorAll("[data-exent]").forEach(cb=>cb.onchange=()=>{
+    const s=exclSet(), t=cb.dataset.exent;
+    if(cb.checked) s.add(t); else s.delete(t);
+    exChanged(true);
+  });
+  document.querySelectorAll("[data-exact]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); exclSet().clear(); exChanged(true); });
+  document.querySelectorAll("[data-exadd]").forEach(b=>b.onclick=()=>{ exclSet().add(b.dataset.exadd); exChanged(false); });
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
   const sb=document.getElementById("srcBtn");

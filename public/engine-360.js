@@ -341,8 +341,10 @@ function prepare(rows){
   for (const r of rows){ r._created = parseTs(r.c); r._src = normSource(r.vm); }
   return rows;
 }
-// filters: { types: Set|null (Images/Video), sources: Set|null, regions: Set|null }; null = all.
+// filters: { types: Set|null (Images/Video), sources: Set|null, regions: Set|null; null = all;
+//            exclude: Set|null — enterprises left out (the Reports tab's Exclude enterprise) }.
 function passes(r, f){
+  if (f.exclude && f.exclude.has(r.ent||'')) return false;
   if (f.types && !f.types.has(r.tt||'')) return false;
   if (f.sources && !f.sources.has(r._src||'')) return false;
   if (f.regions && !f.regions.has(r.region||'Unknown')) return false;
@@ -352,7 +354,7 @@ function passes(r, f){
 // region chips and the Region lane can pick from them, exactly like the Reports tab.
 function compute(allRows, f){
   RPT.periodObjs = rptGetPeriods(allRows);      // anchored on all data, so filters never shift D-1 / W-1 / MTD
-  const base = allRows.filter(r => passes(r, { types:f.types, sources:f.sources, regions:null }));
+  const base = allRows.filter(r => passes(r, { types:f.types, sources:f.sources, exclude:f.exclude, regions:null }));
   const sel  = f.regions ? base.filter(r => f.regions.has(r.region||'Unknown')) : base;
   const pops = rptBucketByPeriod(sel, RPT.periodObjs);
   return {
@@ -370,10 +372,35 @@ function issues(allRows, f, periodLabel, granularity, segment){
   const rows = allRows.filter(r => rptInPeriod(r,p) && passes(r,f) && (!segment || segment==='all' || rptSegKey(r.seg)===segment));
   return gapReasonMaps(rows);
 }
+// Top 5 enterprises pulling Fulfilment / SLA down, for one period — the Reports tab's
+// "Who pulled Fulfilment & SLA down" cards (rptTop5Data there). Points lost = an enterprise's share
+// of the gap to 100%: Fulfilment = its not-delivered ÷ all spins; SLA = its Delivered over 6h ÷ all
+// Delivered. Same rows as issues().
+function top5(allRows, f, periodLabel, granularity, segment){
+  const periods = RPT.periodObjs || rptGetPeriods(allRows);
+  const p = periods.find(x => x.period === periodLabel && x.granularity === granularity);
+  if (!p) return null;
+  const rows = allRows.filter(r => rptInPeriod(r,p) && passes(r,f) && (!segment || segment==='all' || rptSegKey(r.seg)===segment));
+  const by = new Map();
+  let total = 0, delivered = 0, measured = 0, within = 0;
+  for (const r of rows){
+    const k = rptRowKind(r), e = r.ent || '';
+    let a = by.get(e); if (!a) by.set(e, a = { ent:e, total:0, delivered:0, measured:0, breached:0 });
+    a.total++; total++;
+    if (k.delivered){ a.delivered++; delivered++; }
+    if (k.tatH != null){ a.measured++; measured++; if (k.within) within++; else a.breached++; }
+  }
+  const ents = [...by.values()];
+  const ful = ents.filter(a => a.total > a.delivered).map(a => Object.assign({}, a, { lost:(a.total - a.delivered) / total * 100, own:a.delivered / a.total * 100 }))
+    .sort((a,b) => b.lost - a.lost || b.total - a.total).slice(0, 5);
+  const sla = ents.filter(a => a.breached > 0).map(a => Object.assign({}, a, { lost:a.breached / measured * 100, own:(a.measured - a.breached) / a.measured * 100 }))
+    .sort((a,b) => b.lost - a.lost || b.measured - a.measured).slice(0, 5);
+  return { total, delivered, measured, within, ful, sla, slaH:RPT_SLA_H };
+}
 function values(allRows, field){
   const s = new Set();
-  for (const r of allRows){ const v = field==='source' ? r._src : field==='type' ? r.tt : (r.region||'Unknown'); if (v) s.add(v); }
+  for (const r of allRows){ const v = field==='source' ? r._src : field==='type' ? r.tt : field==='ent' ? r.ent : (r.region||'Unknown'); if (v) s.add(v); }
   return [...s].sort();
 }
-global.Engine360 = { prepare, compute, issues, values, version: '2026-10-22b' };
+global.Engine360 = { prepare, compute, issues, top5, values, version: '2026-10-29a' };
 })(window);
