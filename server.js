@@ -74,6 +74,30 @@ const ALLOWED_EMAILS = String(config.ALLOWED_EMAILS || '')
   .map(function (s) { return s.trim().toLowerCase(); })
   .filter(Boolean);
 
+// Approved viewers: the single source of truth is public/access.json (the list the
+// dashboard already manages). Only these addresses may sign in, so the data APIs
+// (/api/cost, /api/sheet) are protected too, not just the UI. Falls back to
+// domain-only if the file is missing/unreadable, so a bad file never locks everyone
+// out. Set APP_SECRETS.ENFORCE_ACCESS_LIST=false to disable (default on).
+function loadApprovedEmails() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'access.json'), 'utf8'));
+    const list = Array.isArray(j) ? j : (j && j.users) || [];
+    const s = new Set();
+    list.forEach(function (u) {
+      const e = String((u && (u.email || u)) || '').trim().toLowerCase();
+      if (e.indexOf('@') > 0) s.add(e);
+    });
+    return s.size ? s : null;
+  } catch (e) {
+    console.warn('[auth] could not read access.json allow-list; falling back to domain-only: ' + e.message);
+    return null;
+  }
+}
+const ENFORCE_ACCESS_LIST = String(config.ENFORCE_ACCESS_LIST == null ? 'true' : config.ENFORCE_ACCESS_LIST).toLowerCase() !== 'false';
+const APPROVED_EMAILS = ENFORCE_ACCESS_LIST ? loadApprovedEmails() : null;
+console.log('[auth] access list: ' + (APPROVED_EMAILS ? APPROVED_EMAILS.size + ' approved addresses (enforced)' : 'domain-only (' + (ENFORCE_ACCESS_LIST ? 'access.json unreadable' : 'enforcement disabled') + ')'));
+
 const oauth = new OAuth2Client(config.CLIENT_ID, config.CLIENT_SECRET, config.GOOGLE_REDIRECT_URI);
 
 // Cost-query params (months window, assumed salary, delivery domains, weekOffset)
@@ -153,6 +177,9 @@ app.get('/api/auth/callback/google', async function (req, res) {
     }
     if (ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0) {
       return res.status(403).send('Your account is not on the allow-list for this app.');
+    }
+    if (APPROVED_EMAILS && !APPROVED_EMAILS.has(email)) {
+      return res.status(403).send('You are not on the access list for this dashboard. Ask praveen@spyne.ai for access.');
     }
 
     req.session.user = { email: email, name: p.name || email };
