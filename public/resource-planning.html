@@ -104,30 +104,41 @@ function renderKpis(){
  document.getElementById('kpis').innerHTML=kps.map(x=>`<div class="kpi${x[2]?' drill':''}"${x[2]?' data-drill="'+x[2]+'"':''}><div class="v">${x[0]}</div><div class="l">${x[1]}</div>${x[2]?'<div class="dh">click for VINs ↗</div>':''}</div>`).join('');
 }
 // ---- drill-down modal: show VIN details behind a card ----
+let drillCols=[], drillRows=[], drillNote='', drillSortK=null, drillSortDir=-1;
+function renderDrillTable(){
+ if(drillSortK){ const col=drillCols.find(c=>c.k===drillSortK)||{};
+   drillRows.sort((a,b)=>{let x=a[drillSortK],y=b[drillSortK];
+     if(col.t==='n'){return ((+x||0)-(+y||0))*drillSortDir;}
+     x=(x==null?'':x).toString().toLowerCase();y=(y==null?'':y).toString().toLowerCase();
+     return (x<y?-1:x>y?1:0)*drillSortDir;}); }
+ const thead='<tr>'+drillCols.map(c=>{const act=c.k===drillSortK,arr=act?(drillSortDir>0?' ▲':' ▼'):' ⇅';
+   return '<th data-k="'+c.k+'" style="cursor:pointer;user-select:none">'+c.l+'<span style="opacity:.5">'+arr+'</span></th>';}).join('')+'</tr>';
+ const tbody=drillRows.length?drillRows.map(r=>'<tr>'+drillCols.map(c=>'<td>'+(c.fmt?c.fmt(r[c.k]):(r[c.k]==null?'':r[c.k]))+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+drillCols.length+'" style="color:var(--mut)">No VINs for this range.</td></tr>';
+ document.getElementById('modalbody').innerHTML='<div id="drillnote">'+drillRows.length+' VIN(s)'+(drillNote?' · '+drillNote:'')+' · click a header to sort</div><table class="drill"><thead>'+thead+'</thead><tbody>'+tbody+'</tbody></table>';
+ document.querySelectorAll('#modalbody th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k; if(drillSortK===k)drillSortDir*=-1; else {drillSortK=k;drillSortDir=(k==='vin'||k==='ent'||k==='seg')?1:-1;} renderDrillTable();});
+}
 function openDrill(key){
- const R=(D.ranges&&D.ranges[curRange])||{}, rl=RLBL[curRange]||'';
- let title, rows, cols, note='';
+ const R=(D.ranges&&D.ranges[curRange])||{}, rl=RLBL[curRange]||''; let title; drillNote='';
  if(key==='pending'){
    title='Currently waiting — not yet picked up';
-   cols=['VIN','Enterprise','Segment','Queued (IST)','Waiting'];
-   rows=(D.pending_vins||[]).map(x=>[x.vin||'(no VIN)',x.ent||'',x.seg||'',x.queued,fmtMin(x.waiting_min)]);
+   drillCols=[{k:'vin',l:'VIN'},{k:'ent',l:'Enterprise'},{k:'seg',l:'Segment'},{k:'queued',l:'Queued (IST)'},{k:'waiting_min',l:'Waiting',t:'n',fmt:fmtMin}];
+   drillRows=(D.pending_vins||[]).map(x=>({vin:x.vin||'(no VIN)',ent:x.ent||'',seg:x.seg||'',queued:x.queued,waiting_min:x.waiting_min}));
+   drillSortK='waiting_min'; drillSortDir=-1;
  } else {
-   const dw=R.drill_wait||[];
-   cols=['VIN','Enterprise','Segment','Queued (IST)','Picked (IST)','Queue wait'];
-   let list=dw;
+   const dw=R.drill_wait||[]; let list=dw;
    if(key==='wait_max'){ title='Max queue wait · '+rl; list=dw.slice(0,1); }
-   else if(key==='wait_avg'){ title='All VINs above the average queue wait ('+(R.wait_avg)+'m) · '+rl; list=dw.filter(x=>x.wait>R.wait_avg); }
+   else if(key==='wait_avg'){ title='All VINs above the average queue wait ('+R.wait_avg+'m) · '+rl; list=dw.filter(x=>x.wait>R.wait_avg); }
    else if(key==='wait_p50'){ title='VINs above p50 queue wait ('+R.wait_p50+'m) · '+rl; list=dw.filter(x=>x.wait>R.wait_p50); }
    else if(key==='wait_p90'){ title='VINs above p90 queue wait ('+R.wait_p90+'m) · '+rl; list=dw.filter(x=>x.wait>R.wait_p90); }
    else { title='Longest queue waits · '+rl; }
-   if(!dw.length) note='VIN drill-down is available for Today / Yesterday / Last 7 days only.';
-   else if(dw.length>=1000 && key==='wait_avg') note='Note: list capped at the 1000 longest waits.';
-   rows=list.map(x=>[x.vin||'(no VIN)',x.ent||'',x.seg||'',x.queued,x.picked,fmtMin(x.wait)]);
+   if(!dw.length) drillNote='VIN drill-down is available for Today / Yesterday / Last 7 days only.';
+   else if(dw.length>=1000 && key==='wait_avg') drillNote='list capped at the 1000 longest waits';
+   drillCols=[{k:'vin',l:'VIN'},{k:'ent',l:'Enterprise'},{k:'seg',l:'Segment'},{k:'queued',l:'Queued (IST)'},{k:'picked',l:'Picked (IST)'},{k:'wait',l:'Queue wait',t:'n',fmt:fmtMin}];
+   drillRows=list.map(x=>({vin:x.vin||'(no VIN)',ent:x.ent||'',seg:x.seg||'',queued:x.queued,picked:x.picked,wait:x.wait}));
+   drillSortK='wait'; drillSortDir=-1;
  }
- const thead='<tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr>';
- const tbody=rows.length?rows.map(r=>'<tr>'+r.map(c=>'<td>'+(c==null?'':c)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" style="color:var(--mut)">No VINs for this range.</td></tr>';
  document.getElementById('modalttl').textContent=title;
- document.getElementById('modalbody').innerHTML='<div id="drillnote">'+rows.length+' VIN(s)'+(note?' · '+note:'')+'</div><table class="drill"><thead>'+thead+'</thead><tbody>'+tbody+'</tbody></table>';
+ renderDrillTable();
  document.getElementById('modal').classList.add('on');
 }
 document.getElementById('kpis').addEventListener('click',e=>{const c=e.target.closest('[data-drill]');if(c)openDrill(c.dataset.drill);});
