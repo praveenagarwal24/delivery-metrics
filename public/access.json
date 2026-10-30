@@ -12,7 +12,12 @@
     { "email": "vishal.pundhir@spyne.ai", "role": "viewer" },
     { "email": "kunal.shekhawat@spyne.ai", "role": "viewer" },
     { "email": "anshuman.kukreti@spyne.ai", "role": "viewer" },
-    { "email": "navdeep.sisodia@spyne.ai", "role": "viewer" },    
-    { "email": "tejendra.rajawat@spyne.ai", "role": "viewer" }    
+    { "email": "navdeep.sisodia@spyne.ai", "role": "viewer" },
+    { "email": "tejendra.rajawat@spyne.ai", "role": "viewer" },
+    { "email": "vishal.singh@spyne.ai", "role": "viewer" },
+    { "email": "tumul.ranjan@spyne.ai", "role": "viewer" },
+    { "email": "priyanshu.naudiyal@spyne.ai", "role": "viewer" },
+    { "email": "sourabh.rawat@spyne.ai", "role": "viewer" },
+    { "email": "aditya.rai@spyne.ai", "role": "viewer" }
   ]
 }
