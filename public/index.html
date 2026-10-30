@@ -365,7 +365,7 @@ function mkMetrics(lastId,lastLabel,costLabel,slaHrs,combo){
 
 const PRODUCTS = [
   { id:"images", label:"Images", status:"live",
-    metrics:mkMetrics("fulfillment_pct","Fulfilment","Cost / image",6,
+    metrics:mkMetrics("complete_fulfillment_pct","Fulfilment","Cost / image",6,
       { num:"total_out", den:"total_in", numLabel:"Delivered", denLabel:"Total" }),
     quality:{ sheet:"image_qs", title:"Quality Chart" },
     incidents:{ sheet:"Image_ff", title:"What affected delivery" },
@@ -772,7 +772,29 @@ function loadViaJsonp(sheet, tq){
     setTimeout(function(){ if(!settled){ cleanup(); reject(new Error("Sheet \u201c"+sheet+"\u201d timed out")); } },25000);
   });
 }
+/* Images tabs come live from ClickHouse via the server (/api/sheet/<tab>, refreshed every 15 min), in the same
+   table shape as gviz. The only queries the page sends these tabs are "limit 0" and "where <col> = '<source_set>'".
+   If the live copy isn't ready (or the page is opened off disk), the tab is read from the sheet as before. */
+const LIVE_SHEETS = ["images_vin","images_rt","images_region","images_pipeline"];
+let liveUpdated = null;
+async function fetchLive(sheet, tq){
+  const qs=new URLSearchParams();
+  if(tq && /limit\s+0\s*$/i.test(tq)) qs.set("limit","0");
+  else if(tq){
+    const m=/where\s+\S+\s*=\s*'([^']*)'/i.exec(tq);
+    if(!m) throw new Error("unsupported live query");
+    qs.set("source",m[1]);
+  }
+  const res=await fetch("/api/sheet/"+encodeURIComponent(sheet)+"?"+qs, {cache:"no-store", credentials:"same-origin"});
+  if(!res.ok) throw new Error("HTTP "+res.status);
+  const t=await res.json();
+  if(t.updated) liveUpdated=t.updated;
+  return t;
+}
 async function fetchTable(sheet, tq){
+  if(LIVE_SHEETS.indexOf(sheet)>=0 && location.protocol.indexOf("http")===0){
+    try{ return await fetchLive(sheet, tq); }catch(e){ /* fall through to the sheet */ }
+  }
   try{
     const res=await fetch(gvizBase(sheet, tq)+"&tqx=out:json");
     if(!res.ok) throw new Error("HTTP "+res.status);
@@ -1103,17 +1125,22 @@ function costSegmentOf(segment){
     return nv && (s.indexOf(nv)===0 || nv.indexOf(s)===0 || s.indexOf(nv)>=0); })) return k;
   return null;
 }
+/* Cost now comes from the server (/api/cost -> RDS), not the browser's BigQuery.
+   The request is same-origin and already behind the Spyne login gate. */
 async function loadCost(){
-  if(!COST || COST.enabled===false || !GOOGLE_CLIENT_ID) return null;
-  if(!BQ.token){
-    try{ BQ.token=await bqToken(false); }
-    catch(e){ return null; }          // no consent yet - offer the button instead
-  }
-  try{ return await bq(costSql()); }
-  catch(e){
-    if(e.expired){
-      try{ BQ.token=await bqToken(false); return await bq(costSql()); }catch(e2){ return null; }
+  if(!COST || COST.enabled===false) return null;
+  try{
+    const res=await fetch("/api/cost",{headers:{"Accept":"application/json"},cache:"no-store"});
+    if(!res.ok){
+      let msg="Cost service returned "+res.status;
+      try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
+      if(res.status!==401) state.costError=msg;   // 401 = session expired; the page redirects anyway
+      return null;
     }
+    const data=await res.json();
+    if(data && data.error){ state.costError=data.error; return null; }
+    return Array.isArray(data) ? data : null;
+  }catch(e){
     state.costError=e.message||String(e);
     try{ console.error("cost query failed:", state.costError); }catch(_){}
     return null;
@@ -1748,7 +1775,12 @@ function lastTwo(series){
 /* ---------- formatting ---------- */
 function fmt(metric,v){
   if(v==null||isNaN(v)) return "\u2014";
-  if(metric.kind==="pct")  return v.toFixed(1)+"%";
+  /* One decimal, except where that would round a real gap away: 99.97 reads "99.97%", never "100.0%"
+     (and never "100.00%" - anything short of 100 stays below it). */
+  if(metric.kind==="pct"){
+    if(v<100 && v.toFixed(1)==="100.0") return Math.min(v,99.99).toFixed(2)+"%";
+    return v.toFixed(1)+"%";
+  }
   if(metric.kind==="int")  return Math.round(v).toLocaleString("en-IN");
   if(metric.kind==="inr2") return "\u20b9"+v.toFixed(2);
   if(metric.kind==="inr"){
@@ -1762,8 +1794,8 @@ function fmtDelta(metric,cur,prev){
   if(cur==null||prev==null) return null;
   if(sameDisplay(metric,cur,prev)) return { txt:"no change", tone:"flat" };
   const d=cur-prev;
-  const sign=d>=0?"+":"\u2212", a=Math.abs(d);
-  const txt = metric.kind==="pct" ? sign+a.toFixed(1)+" pp"
+  const sign=d>=0?"\u25b2 ":"\u25bc ", a=Math.abs(d);   /* up / down arrow, no plus or minus sign */
+  const txt = metric.kind==="pct" ? sign+(a<0.05?a.toFixed(2):a.toFixed(1))+" pp"   /* a real change, never "0.0 pp" */
     : (metric.kind==="inr"||metric.kind==="inr2"||metric.kind==="int")
       ? sign+fmt(metric,a).replace("\u20b9","\u20b9")
       : sign+(a>=100?Math.round(a):a.toFixed(1))+"h";
@@ -2456,11 +2488,10 @@ function controlsHTML(){
             '</div>' : '')+
         '</div></div>';
     })() : '')+
-    (COST && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn"'+
-       (state.costError ? ' title="'+esc(state.costError)+'"' : '')+'>'+
-       (state.costError ? "Cost unavailable \u2014 retry" : "Connect BigQuery for cost")+'</button>'+
-       (state.costError ? '<span class="note" style="max-width:46ch;color:var(--down)">'+
-          esc(state.costError.slice(0,160))+'</span>' : '')+'</div>' : '')+
+    (COST && state.costError && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn" title="'+esc(state.costError)+'">'+
+       "Cost unavailable \u2014 retry"+'</button>'+
+       '<span class="note" style="max-width:46ch;color:var(--down)">'+
+          esc(state.costError.slice(0,160))+'</span></div>' : '')+
     (regs.length?'<div class="ctl"><span>Regions</span><div class="chips">'+
       regs.map(r=>'<button class="chip chip-r" data-region="'+esc(r)+'" aria-pressed="'+regSet().has(r)+
         '"><span class="swatch" style="background:'+regionColor(r)+'"></span>'+esc(r)+'</button>').join("")+
@@ -2838,6 +2869,9 @@ function footHTML(){
     (isRaw()
       ? '<span>Source: <a href="'+curProduct().raw.base+'" target="_blank" rel="noopener">360 Tracker dashboard</a> data, '+
           'computed with engine-360.js ('+esc(Engine360.version)+'), the same calculation as its Reports tab</span>'
+      : (state.product==="images" && liveUpdated)
+      ? '<span>Source: live from ClickHouse, updated '+esc(new Date(liveUpdated).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"}))+
+          ' IST (refreshes every 15 min). SKUs still inside their 6 h window count once delivered or once the 6 h are up.</span>'
       : '<span>Source: <a href="'+SHEET_URL+'" target="_blank" rel="noopener">Delivery Metrics workbook</a> \u2014 '+
           esc(lanesOf().map(laneSheet).join(", "))+'</span>')+
     '<span>Percentages are 0\u2013100. TAT is in hours.</span>'+
@@ -2855,9 +2889,8 @@ document.addEventListener("keydown", e=>{
 function wire(){
   const bqb=document.getElementById("bqBtn");
   if(bqb) bqb.onclick=async()=>{
-    bqb.textContent="Connecting\u2026"; bqb.disabled=true;
-    try{ BQ.token=await bqToken(true); state.costError=null; }
-    catch(e){ state.costError="Sign-in for BigQuery didn\u2019t complete."; }
+    bqb.textContent="Loading\u2026"; bqb.disabled=true;
+    state.costError=null;
     state.cost=await loadCost();
     render();
   };
