@@ -31,6 +31,8 @@
  table.drill{width:100%;border-collapse:collapse;font-size:12px}
  table.drill th,table.drill td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
  table.drill th{color:var(--txt,#e6edf6);position:sticky;top:0;background:var(--card);z-index:1;box-shadow:0 1px 0 var(--line)}
+ table.drill tr.rhi td{background:rgba(217,70,239,.16)}
+ table.drill tr.rmax td{background:rgba(217,70,239,.42);font-weight:600}
  #drillnote{color:var(--mut);font-size:12px;padding:10px 0 8px}
 </style></head><body>
 <div id="modal" class="modal"><div class="modalbox"><div class="modalhd"><h3 id="modalttl"></h3><button id="modalx">✕</button></div><div id="modalbody"></div></div></div>
@@ -104,21 +106,25 @@ function renderKpis(){
  document.getElementById('kpis').innerHTML=kps.map(x=>`<div class="kpi${x[2]?' drill':''}"${x[2]?' data-drill="'+x[2]+'"':''}><div class="v">${x[0]}</div><div class="l">${x[1]}</div>${x[2]?'<div class="dh">click for VINs ↗</div>':''}</div>`).join('');
 }
 // ---- drill-down modal: show VIN details behind a card ----
-let drillCols=[], drillRows=[], drillNote='', drillSortK=null, drillSortDir=-1;
+let drillCols=[], drillRows=[], drillNote='', drillSortK=null, drillSortDir=-1, drillAvg=null;
 function renderDrillTable(){
  if(drillSortK){ const col=drillCols.find(c=>c.k===drillSortK)||{};
    drillRows.sort((a,b)=>{let x=a[drillSortK],y=b[drillSortK];
      if(col.t==='n'){return ((+x||0)-(+y||0))*drillSortDir;}
      x=(x==null?'':x).toString().toLowerCase();y=(y==null?'':y).toString().toLowerCase();
      return (x<y?-1:x>y?1:0)*drillSortDir;}); }
+ const numKey=(drillCols.find(c=>c.t==='n')||{}).k;
+ const mx=numKey?Math.max(...drillRows.map(r=>+r[numKey]||0),0):null;
  const thead='<tr>'+drillCols.map(c=>{const act=c.k===drillSortK,arr=act?(drillSortDir>0?' ▲':' ▼'):' ⇅';
    return '<th data-k="'+c.k+'" style="cursor:pointer;user-select:none">'+c.l+'<span style="opacity:.5">'+arr+'</span></th>';}).join('')+'</tr>';
- const tbody=drillRows.length?drillRows.map(r=>'<tr>'+drillCols.map(c=>'<td>'+(c.fmt?c.fmt(r[c.k]):(r[c.k]==null?'':r[c.k]))+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+drillCols.length+'" style="color:var(--mut)">No VINs for this range.</td></tr>';
- document.getElementById('modalbody').innerHTML='<div id="drillnote">'+drillRows.length+' VIN(s)'+(drillNote?' · '+drillNote:'')+' · click a header to sort</div><table class="drill"><thead>'+thead+'</thead><tbody>'+tbody+'</tbody></table>';
+ const tbody=drillRows.length?drillRows.map(r=>{let cls='';
+   if(numKey){const v=+r[numKey]||0; if(mx>0&&v===mx)cls=' class="rmax"'; else if(drillAvg!=null&&v>drillAvg)cls=' class="rhi"';}
+   return '<tr'+cls+'>'+drillCols.map(c=>'<td>'+(c.fmt?c.fmt(r[c.k]):(r[c.k]==null?'':r[c.k]))+'</td>').join('')+'</tr>';}).join(''):'<tr><td colspan="'+drillCols.length+'" style="color:var(--mut)">No VINs for this range.</td></tr>';
+ document.getElementById('modalbody').innerHTML='<div id="drillnote">'+drillRows.length+' VIN(s)'+(drillNote?' · '+drillNote:'')+' · click a header to sort'+(numKey?' · <span style="color:#d946ef">■ above avg</span> · <span style="color:#d946ef;font-weight:700">■ max</span>':'')+'</div><table class="drill"><thead>'+thead+'</thead><tbody>'+tbody+'</tbody></table>';
  document.querySelectorAll('#modalbody th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k; if(drillSortK===k)drillSortDir*=-1; else {drillSortK=k;drillSortDir=(k==='vin'||k==='ent'||k==='seg')?1:-1;} renderDrillTable();});
 }
 function openDrill(key){
- const R=(D.ranges&&D.ranges[curRange])||{}, rl=RLBL[curRange]||''; let title; drillNote='';
+ const R=(D.ranges&&D.ranges[curRange])||{}, rl=RLBL[curRange]||''; let title; drillNote=''; drillAvg=R.wait_avg;
  if(key==='pending'){
    title='Currently waiting — not yet picked up';
    drillCols=[{k:'vin',l:'VIN'},{k:'ent',l:'Enterprise'},{k:'seg',l:'Segment'},{k:'queued',l:'Queued (IST)'},{k:'waiting_min',l:'Waiting',t:'n',fmt:fmtMin}];
