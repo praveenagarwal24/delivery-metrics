@@ -335,6 +335,33 @@ function gapReasonMaps(rows){
 
 // ═══════════ end of COPY ═══════════
 
+// The issues that kept a spin from delivery, as "group\u0001issue" keys (the Reports tab's
+// rptIssueKeys): QC Failed = each Blocker issue; Validation / Tech & AI = the failure reason;
+// else the status. Delivered spins have none. Cached on the row.
+const ISS_SEP = '\u0001';
+function qcBlockerItems(r){
+  const items = [];
+  if (r.isv) for (const part of String(r.isv).split('||')){
+    const t = part.trim();
+    if (/^blocker/i.test(t)) t.replace(/^blocker\s*-\s*/i,'').split(',').forEach(x => { x = x.trim(); if (x) items.push(x); });
+  }
+  if (!items.length) items.push(r.rej ? (r.rej||'').trim().slice(0,60) : '(no issue recorded)');
+  return items;
+}
+function issueKeys(r){
+  if (r._issKeys) return r._issKeys;
+  const fs = (r.fs||'').trim();
+  let out;
+  if (fs === 'Delivered') out = [];
+  else if (fs === 'QC Failed') out = qcBlockerItems(r).map(k => 'QC Failed' + ISS_SEP + k);
+  else {
+    const g = reasonGroup(r);
+    out = g ? [(g === 'val' ? 'Validation Failed' : 'Tech & AI Failure') + ISS_SEP + (r.rej ? (r.rej||'').trim().slice(0,80) : '(no reason recorded)')]
+            : ['Not delivered yet' + ISS_SEP + (fs || '(no status)')];
+  }
+  return r._issKeys = out;
+}
+
 // ── what Delivery Metrics calls ──
 // Parse what the copied code reads, once per row (as the dashboard does on load).
 function prepare(rows){
@@ -342,9 +369,11 @@ function prepare(rows){
   return rows;
 }
 // filters: { types: Set|null (Images/Video), sources: Set|null, regions: Set|null; null = all;
-//            exclude: Set|null — enterprises left out (the Reports tab's Exclude enterprise) }.
+//            exclude: Set|null — enterprises left out (the Reports tab's Exclude enterprise);
+//            excludeIssues: Set|null — not-delivered spins with any of these issueKeys left out }.
 function passes(r, f){
   if (f.exclude && f.exclude.has(r.ent||'')) return false;
+  if (f.excludeIssues && issueKeys(r).some(k => f.excludeIssues.has(k))) return false;
   if (f.types && !f.types.has(r.tt||'')) return false;
   if (f.sources && !f.sources.has(r._src||'')) return false;
   if (f.regions && !f.regions.has(r.region||'Unknown')) return false;
@@ -354,7 +383,7 @@ function passes(r, f){
 // region chips and the Region lane can pick from them, exactly like the Reports tab.
 function compute(allRows, f){
   RPT.periodObjs = rptGetPeriods(allRows);      // anchored on all data, so filters never shift D-1 / W-1 / MTD
-  const base = allRows.filter(r => passes(r, { types:f.types, sources:f.sources, exclude:f.exclude, regions:null }));
+  const base = allRows.filter(r => passes(r, { types:f.types, sources:f.sources, exclude:f.exclude, excludeIssues:f.excludeIssues, regions:null }));
   const sel  = f.regions ? base.filter(r => f.regions.has(r.region||'Unknown')) : base;
   const pops = rptBucketByPeriod(sel, RPT.periodObjs);
   return {
@@ -395,12 +424,26 @@ function top5(allRows, f, periodLabel, granularity, segment){
     .sort((a,b) => b.lost - a.lost || b.total - a.total).slice(0, 5);
   const sla = ents.filter(a => a.breached > 0).map(a => Object.assign({}, a, { lost:a.breached / measured * 100, own:(a.measured - a.breached) / a.measured * 100 }))
     .sort((a,b) => b.lost - a.lost || b.measured - a.measured).slice(0, 5);
-  return { total, delivered, measured, within, ful, sla, slaH:RPT_SLA_H };
+  // Fulfilment · top issues (rptTop5Issues there): not-delivered spins by issue; points lost = spins
+  // with that issue ÷ all spins. A QC Failed spin with several Blocker issues counts under each.
+  const byIss = new Map();
+  let multi = 0;
+  for (const r of rows){
+    const ks = issueKeys(r);
+    if ((r.fs||'').trim() === 'QC Failed' && ks.length > 1) multi++;
+    for (const k of ks){ let a = byIss.get(k); if (!a){ const i = k.indexOf(ISS_SEP); byIss.set(k, a = { key:k, grp:k.slice(0,i), issue:k.slice(i+1), n:0 }); } a.n++; }
+  }
+  const iss = [...byIss.values()].map(a => Object.assign(a, { lost:a.n / total * 100, share:a.n / (total - delivered) * 100 }))
+    .sort((a,b) => b.n - a.n || a.issue.localeCompare(b.issue)).slice(0, 5);
+  return { total, delivered, measured, within, ful, sla, iss, multi, slaH:RPT_SLA_H };
 }
 function values(allRows, field){
   const s = new Set();
-  for (const r of allRows){ const v = field==='source' ? r._src : field==='type' ? r.tt : field==='ent' ? r.ent : (r.region||'Unknown'); if (v) s.add(v); }
+  for (const r of allRows){
+    if (field === 'issue'){ issueKeys(r).forEach(k => s.add(k)); continue; }
+    const v = field==='source' ? r._src : field==='type' ? r.tt : field==='ent' ? r.ent : (r.region||'Unknown'); if (v) s.add(v);
+  }
   return [...s].sort();
 }
-global.Engine360 = { prepare, compute, issues, top5, values, version: '2026-10-29a' };
+global.Engine360 = { prepare, compute, issues, top5, values, ISS_SEP, version: '2026-11-02a' };
 })(window);
