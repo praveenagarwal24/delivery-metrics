@@ -2115,6 +2115,7 @@ function sparkline(series,metric,labels,counts,unit,extra){
   const bars=state.chart==="bar";
   const vals=idx.map(i=>series[i]);
   const exVals = (extra && extra.values) ? extra.values.filter(function(v){ return v!=null; }) : [];
+  const exOn = exVals.length>0;   // secondary (Tech) shown as a value row under the chart
   /* Percentages get at least 2pp of visible range, other metrics at least 8%
      of their own level. Without a floor, a 0.1pp wobble fills the whole card
      and reads as a collapse. A dead-flat series lands mid-height. */
@@ -2122,12 +2123,12 @@ function sparkline(series,metric,labels,counts,unit,extra){
   const _lp=Math.max.apply(null, vals.map(v=>fmt(metric,v).length));
   const padT = bars ? Math.min(H*0.5, 10+_lp*BAR_LABEL_FS*0.6) : 22;
   const n=series.length, base=H-padB;
-  const sc=makeScale(metric, vals.concat(exVals), padT, base);
+  const sc=makeScale(metric, vals, padT, base);   // main line keeps its own scale; Tech shows as a labelled row
   const x=i=> n>1 ? padX+i*(W-padX*2)/(n-1) : W/2;
   const y=sc.y;
   const pts=idx.map(i=>[x(i),y(series[i]),i]);
   const tones=pts.map((p,k)=> k===0 ? null : stepTone(metric,series[pts[k-1][2]],series[p[2]]));
-  let svg='<svg class="spark" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="'+
+  let svg='<svg class="spark" viewBox="0 0 '+W+' '+(exOn?H+20:H)+'" style="width:100%;height:auto;display:block" role="img" aria-label="'+
     esc(metric.label)+' trend">';
   svg+='<line x1="0" y1="'+base+'" x2="'+W+'" y2="'+base+'" stroke="var(--hair-strong)" stroke-width="1"/>';
   if(bars){
@@ -2167,25 +2168,21 @@ function sparkline(series,metric,labels,counts,unit,extra){
            '" fill="transparent" pointer-events="all" data-tip="'+tipHTML(metric, lab, series[i], counts, i, unit)+'"></rect>';
     });
   }
-  /* Secondary series (e.g. Tech TAT) folded into the same card: a muted dashed
-     line sharing the scale, with an end label and a tiny legend. */
-  if(extra && extra.values){
-    const ex=extra.values, exIdx=[]; ex.forEach((v,i)=>{ if(v!=null) exIdx.push(i); });
-    if(exIdx.length>=2){
-      const exc="var(--ink-2)", ep=exIdx.map(i=>[x(i), y(ex[i]), i]);
-      let d2=""; ep.forEach((p,k)=>{ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
-      svg+='<path d="'+d2.trim()+'" fill="none" stroke="'+exc+'" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>';
-      const last=ep[ep.length-1];
-      svg+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="2.6" fill="var(--panel)" stroke="'+exc+'" stroke-width="1.6"/>';
-      svg+='<text x="'+last[0].toFixed(1)+'" y="'+Math.max(10,last[1]-7).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
-           'font-size="'+BAR_LABEL_FS+'" font-weight="600" fill="'+exc+'">'+fmt(metric,ex[last[2]])+'</text>';
-      svg+='<g opacity=".9"><line x1="4" y1="6.5" x2="15" y2="6.5" stroke="'+exc+'" stroke-width="1.6" stroke-dasharray="3 3"/>'+
-           '<text x="18" y="9" font-size="7.5" fill="var(--muted)">'+esc(extra.label||"")+'</text></g>';
-    }
-  }
   (labels||[]).forEach((lab,i)=>{
     svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-5)+'" text-anchor="middle" font-size="'+AXIS_LABEL_FS+'" fill="var(--muted)">'+esc(lab)+'</text>';
   });
+  /* Secondary series (e.g. Tech TAT): its scale is tiny next to the main line, so
+     show it as a labelled value row under the chart - clear per-period numbers
+     instead of a line pinned flat to the baseline. */
+  if(exOn){
+    const ex=extra.values;
+    svg+='<line x1="0" y1="'+(H+3)+'" x2="'+W+'" y2="'+(H+3)+'" stroke="var(--hair)" stroke-width="0.6"/>';
+    svg+='<text x="1" y="'+(H+15)+'" font-size="7.5" font-weight="700" fill="var(--muted)">'+esc(extra.label||"Tech")+'</text>';
+    (labels||[]).forEach(function(lab,i){
+      if(ex[i]==null) return;
+      svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H+15)+'" text-anchor="middle" '+LABEL_HALO+'font-size="9" font-weight="600" fill="var(--ink-2)">'+fmt(metric,ex[i])+'</text>';
+    });
+  }
   return svg+'</svg>';
 }
 
