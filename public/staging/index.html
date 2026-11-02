@@ -358,6 +358,11 @@ function mkMetrics(lastId,lastLabel,costLabel,slaHrs,combo){
     { id:"sla_pct",     label:"SLA < "+h+" hrs", kind:"pct", better:"high", tip:slaTip },
     { id:"p99_tat_hrs", label:"TAT (P99)", kind:"hrs", better:"low", tip:tatTip },
     { id:"p95_tat_hrs", label:"TAT (P95)", kind:"hrs", better:"low", tip:tatTip },
+    /* Tech-stage TAT. The video_* sheets carry tech_* columns (incl. ent_/mid_/
+       resellers_/smb_ segment variants); `needs` keeps these cards off products
+       whose sheets don't have the columns (Images/360). */
+    { id:"tech_p99_tat_hrs", label:"Tech TAT (P99)", kind:"hrs", better:"low", needs:["tech_p99_tat_hrs"] },
+    { id:"tech_p95_tat_hrs", label:"Tech TAT (P95)", kind:"hrs", better:"low", needs:["tech_p95_tat_hrs"] },
     /* Cost per unit only. Total cost and volume are still queried - the ratio
        needs both - but neither is offered as a card or chart of its own. */
     { id:"cost_per_image", label:costLabel||"Cost / image", kind:"inr2", better:"low", agg:"ratio", src:"bq" }
@@ -477,7 +482,7 @@ const SERIES_COLORS = ["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5
 const state = {
   product:"images", granularity:"month", segment:"all", includeVF:false,
   regions:{}, regionsInit:{},
-  trendMetric:"sla_pct", trendSplit:"lane", colorMode:"auto", scale:"linear", chart:"line", hiddenCards:new Set(["p95_tat_hrs"]),   // off until its chip is clicked
+  trendMetric:"sla_pct", trendSplit:"lane", colorMode:"auto", scale:"linear", chart:"line", hiddenCards:new Set(["p95_tat_hrs","tech_p95_tat_hrs"]),   // P95s off until their chip is clicked
   matrixMetric:"sla_pct", matrixLane:"vin",
   drillRegion:null, recordsLane:"vin", recordsQuery:"", hidden:new Set(),
   sortCol:null, sortDir:-1,
