@@ -2163,14 +2163,17 @@ function sparkline(series,metric,labels,counts,unit,extra){
      stay readable. A small legend marks the dashed line. */
   if(exOn){
     const exc="var(--ink-2)", ei=[]; extra.values.forEach((v,i)=>{ if(v!=null) ei.push(i); });
-    const ep=ei.map(i=>[x(i), y(extra.values[i]), i]);
+    /* Tech gets its own (secondary) scale so its shape shows in the same chart even
+       when delivery's range is far larger; labels give the exact values. */
+    const yT=makeScale(metric, exVals, padT, base).y;
+    const ep=ei.map(i=>[x(i), yT(extra.values[i]), i]);
     if(ep.length>=2){
       let d2=""; ep.forEach((p,k)=>{ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
       svg+='<path d="'+d2.trim()+'" fill="none" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>';
     }
     ep.forEach(function(p){
       svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="1.6" fill="'+exc+'"/>';
-      svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.min(base+12,p[1]+8).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
+      svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.max(10,p[1]-6).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
            'font-size="7.5" font-weight="600" fill="'+exc+'">'+fmt(metric,extra.values[p[2]])+'</text>';
     });
     svg+='<g opacity=".9"><line x1="3" y1="6.5" x2="14" y2="6.5" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2"/>'+
