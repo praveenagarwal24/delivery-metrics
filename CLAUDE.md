@@ -54,10 +54,10 @@ Spyne Delivery Metrics dashboard.
 - **Staging (`/staging`)**: `public/staging/index.html` is the live page with a banner, `STAGING = true`, and
   the Images tabs read from `/api/sheet/<tab>_staging` (no fallback to the sheet). Those come from
   `sql/staging/images_*.sql`, refreshed **hourly** after the live tabs and never retried early. Use it to test
-  a logic change on real data before it goes to `sql/`. Current test (2026-11-02): a V2 SKU's day / week / month
-  comes from its clock start (`cycle_start`, = `medias.processedAt`) instead of `ai_sku.created_on`; V1 keeps
-  `ai_sku.created_on`.
-  When the test is accepted, copy the change into `sql/` (and the Metabase cards); when it's dropped, reset
+  a logic change on real data before it goes to `sql/`. Last test (accepted, live in `sql/` since 2026-11-02):
+  a V2 SKU's day / week / month comes from its clock start (`cycle_start`, = `medias.processedAt`) instead of
+  `ai_sku.created_on`; V1 keeps `ai_sku.created_on`. `sql/staging/` is currently the same logic as `sql/`.
+  When a test is accepted, copy the change into `sql/` (and the Metabase cards); when it's dropped, reset
   `sql/staging/` to copies of `sql/`.
 - `public/config.json` is the separate, non-secret **client** runtime config the
   browser app reads (public Google client id, cost settings). It is not a secret

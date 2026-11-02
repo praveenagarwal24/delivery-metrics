@@ -351,10 +351,10 @@ apld_ent AS (
 -- ---------------- per SKU: six stages that add up to End-to-End ----------------
 pipe AS (
     SELECT
-        concat('W-', toString(dateDiff('week', toStartOfWeek(assumeNotNull(t.sku_created_at), 1), toStartOfWeek(today(), 1)))) AS week_label,
-        (t.sku_created_at < toStartOfWeek(today(), 1)) AS in_complete_week,           -- weeks/L4W: complete weeks only (same as before)
-        if(toDate(assumeNotNull(t.sku_created_at)) >= today() - 7,
-           concat('Day-', toString(dateDiff('day', toDate(assumeNotNull(t.sku_created_at)), today()))), '') AS day_label,   -- Day-1 = yesterday .. Day-7
+        concat('W-', toString(dateDiff('week', toStartOfWeek(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at)), 1), toStartOfWeek(today(), 1)))) AS week_label,
+        (if(t.version = 'v2', t.cycle_start, t.sku_created_at) < toStartOfWeek(today(), 1)) AS in_complete_week,     -- weeks/L4W: complete weeks only (same as before)
+        if(toDate(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))) >= today() - 7,
+           concat('Day-', toString(dateDiff('day', toDate(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))), today()))), '') AS day_label,   -- Day-1 = yesterday .. Day-7
         t.customer_segment AS customer_segment,
         coalesce(nullIf(at.team_region, ''), nullIf(ae.ent_region, ''), 'Unknown') AS region,
         t.delivery_channel AS delivery_channel,
@@ -381,8 +381,8 @@ pipe AS (
     LEFT JOIN apld_ent AS ae ON ae.enterprise_id = t.enterprise_id
     WHERE NOT t.had_input_wait_or_hold                                   -- 12998 base filter
       AND t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start -- 12998 is_delivered (delivered implies has_input)
-      AND t.sku_created_at >= toStartOfWeek(today(), 1) - INTERVAL 4 WEEK
-      AND t.sku_created_at <  today()                                    -- complete days (weeks gated by in_complete_week)
+      AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) >= toStartOfWeek(today(), 1) - INTERVAL 4 WEEK    -- V2: clock start, V1: SKU created
+      AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) <  today()                                    -- complete days (weeks gated by in_complete_week)
 ),
 
 universe AS (
