@@ -235,7 +235,7 @@ app.get('/api/sheet/status', function (req, res) {
 // then reads the sheet).
 app.get('/api/sheet/:tab', function (req, res) {
   res.set('Cache-Control', 'no-store');
-  if (live.TABS.indexOf(req.params.tab) < 0) return res.status(404).json({ error: 'Not a live tab.' });
+  if (live.ALL_TABS.indexOf(req.params.tab) < 0) return res.status(404).json({ error: 'Not a live tab.' });
   const t = live.table(req.params.tab, {
     sourceSet: typeof req.query.source === 'string' ? req.query.source : null,
     limit0: req.query.limit === '0'

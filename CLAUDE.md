@@ -51,6 +51,14 @@ Spyne Delivery Metrics dashboard.
 - The SQL differs from the cards in one way: SKUs still inside their 6 h window
   and not yet delivered are left out until they're delivered or the 6 h are up.
   **If one of those Metabase cards changes, update its `sql/` file too.**
+- **Staging (`/staging`)**: `public/staging/index.html` is the live page with a banner, `STAGING = true`, and
+  the Images tabs read from `/api/sheet/<tab>_staging` (no fallback to the sheet). Those come from
+  `sql/staging/images_*.sql`, refreshed **hourly** after the live tabs and never retried early. Use it to test
+  a logic change on real data before it goes to `sql/`. Current test (2026-11-02): a V2 SKU's day / week / month
+  comes from its clock start (`cycle_start`, = `medias.processedAt`) instead of `ai_sku.created_on`; V1 keeps
+  `ai_sku.created_on`.
+  When the test is accepted, copy the change into `sql/` (and the Metabase cards); when it's dropped, reset
+  `sql/staging/` to copies of `sql/`.
 - `public/config.json` is the separate, non-secret **client** runtime config the
   browser app reads (public Google client id, cost settings). It is not a secret
   and is unrelated to `APP_SECRETS`.

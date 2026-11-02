@@ -19,9 +19,15 @@ const path = require('path');
 const MIN = 60 * 1000;
 const REFRESH_MS = 15 * MIN;
 const RETRY_MS = 2 * MIN;
+const STAGING_REFRESH_MS = 60 * MIN;
 const TABS = ['images_vin', 'images_rt', 'images_region', 'images_pipeline'];
+// /staging page: the same four tabs from sql/staging/ (logic under test), refreshed hourly after the live ones
+// and never retried early, so the test adds as little load as possible. The live page never reads them.
+const STAGING_TABS = TABS.map(function (t) { return t + '_staging'; });
+const ALL_TABS = TABS.concat(STAGING_TABS);
 const SQL = {};
 for (const t of TABS) SQL[t] = fs.readFileSync(path.join(__dirname, 'sql', t + '.sql'), 'utf8');
+for (const t of TABS) SQL[t + '_staging'] = fs.readFileSync(path.join(__dirname, 'sql', 'staging', t + '.sql'), 'utf8');
 
 const cache = {};   // tab -> { at, cols, rows, bySource }
 let lastError = null;
@@ -109,9 +115,12 @@ function start(config) {
     return;
   }
   let nextFull = 0;
+  let nextStaging = 0;
   const loop = function (tabs) {
     if (Date.now() >= nextFull) { tabs = TABS; nextFull = Date.now() + REFRESH_MS; }
+    if (Date.now() >= nextStaging) { tabs = tabs.concat(STAGING_TABS); nextStaging = Date.now() + STAGING_REFRESH_MS; }
     refreshTabs(config, tabs).then(function (failed) {
+      failed = failed.filter(function (t) { return STAGING_TABS.indexOf(t) < 0; });   // staging waits for its next hour
       setTimeout(function () { loop(failed); }, failed.length ? RETRY_MS : Math.max(0, nextFull - Date.now()));
     });
   };
@@ -130,8 +139,8 @@ function table(tab, opts) {
 
 function status() {
   const s = { refreshing: !!refreshing, lastError: lastError, tabs: {} };
-  TABS.forEach(function (t) { s.tabs[t] = cache[t] ? { updated: new Date(cache[t].at).toISOString(), rows: cache[t].rows.length } : null; });
+  ALL_TABS.forEach(function (t) { s.tabs[t] = cache[t] ? { updated: new Date(cache[t].at).toISOString(), rows: cache[t].rows.length } : null; });
   return s;
 }
 
-module.exports = { TABS: TABS, configured: configured, start: start, table: table, status: status };
+module.exports = { TABS: TABS, STAGING_TABS: STAGING_TABS, ALL_TABS: ALL_TABS, configured: configured, start: start, table: table, status: status };
