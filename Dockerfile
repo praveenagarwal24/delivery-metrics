@@ -17,6 +17,7 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/cost.js ./cost.js
 COPY --from=builder /app/live.js ./live.js
+COPY --from=builder /app/dm360.js ./dm360.js
 COPY --from=builder /app/sql ./sql
 COPY --from=builder /app/public ./public
 EXPOSE 3000

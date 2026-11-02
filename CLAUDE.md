@@ -32,6 +32,11 @@ Spyne Delivery Metrics dashboard.
   `ALLOWED_EMAILS` (comma-separated; when set, only those addresses may sign in),
   `PORT`, and `CLICKHOUSE_URL` / `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`
   (copied from the shared delivery ClickHouse secret) for the live Images tab.
+- `DM_DATA_KEY` (optional, 32+ chars, the same value in the 360 Tracker dashboard's APP_SECRETS):
+  the 360 tab's data then comes through this server (`/api/360/data/*`, `dm360.js`), which checks
+  `public/access.json`, so viewers need not be on the 360 dashboard's own allow-list. Without it the
+  page reads 360 directly with the user's Google token (only works for people on 360's list).
+  `DM_360_BASE` overrides the 360 address (default https://360-tracker-dashboard.spyne.ai).
 
 ## Images tab: live from ClickHouse
 
