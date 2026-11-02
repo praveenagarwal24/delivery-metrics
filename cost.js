@@ -251,6 +251,20 @@ async function selfTest(config, params) {
     console.log('[cost-selftest] resolved columns: ' + JSON.stringify(Object.keys(r.cols).reduce(function (o, g) {
       o[WANT[g].table] = r.cols[g].present; return o; }, {})));
     if (r.missing.length) { console.error('[cost-selftest] MISSING columns: ' + r.missing.join(', ')); return; }
+    // Freshness: exactly how current is the costing data in RDS? (the usual cause
+    // of "recent day-wise cost missing" is delivery_working_data not being loaded).
+    try {
+      const d = r.cols.dwd.cols, s = r.cols.sal.cols;
+      const fr = await client.query(
+        'SELECT max((' + d.hourly_date + ')::text::date)::text AS maxd, current_date::text AS today FROM ' + q(r.cols.dwd.table));
+      const per = await client.query(
+        'SELECT (' + d.hourly_date + ')::text::date::text AS d, count(*) AS n FROM ' + q(r.cols.dwd.table) +
+        ' WHERE (' + d.hourly_date + ')::text::date >= current_date - 9 GROUP BY 1 ORDER BY 1');
+      const sal = await client.query('SELECT max(btrim(' + s.month + '::text)) AS m, count(distinct btrim(' + s.month + '::text)) AS months FROM ' + q(r.cols.sal.table));
+      console.log('[cost-freshness] delivery_working_data today=' + fr.rows[0].today + ' max_date=' + fr.rows[0].maxd +
+        ' last10days=' + JSON.stringify(per.rows.map(function (x) { return x.d + ':' + x.n; })) +
+        ' | salary_sheet latest_month=' + (sal.rows[0] && sal.rows[0].m) + ' months=' + (sal.rows[0] && sal.rows[0].months));
+    } catch (e) { console.error('[cost-freshness] probe failed: ' + (e && e.message ? e.message : e)); }
     const t0 = Date.now();
     const rows = await queryCost(config, params);
     console.log('[cost-selftest] OK: ' + rows.length + ' rows in ' + (Date.now() - t0) + 'ms; sample=' +
