@@ -356,13 +356,11 @@ function mkMetrics(lastId,lastLabel,costLabel,slaHrs,combo){
   return [
     { id:lastId,        label:lastLabel,   kind:"pct", better:"high", combo:combo||null },
     { id:"sla_pct",     label:"SLA < "+h+" hrs", kind:"pct", better:"high", tip:slaTip },
-    { id:"p99_tat_hrs", label:"TAT (P99)", kind:"hrs", better:"low", tip:tatTip },
-    { id:"p95_tat_hrs", label:"TAT (P95)", kind:"hrs", better:"low", tip:tatTip },
-    /* Tech-stage TAT. The video_* sheets carry tech_* columns (incl. ent_/mid_/
-       resellers_/smb_ segment variants); `needs` keeps these cards off products
-       whose sheets don't have the columns (Images/360). */
-    { id:"tech_p99_tat_hrs", label:"Tech TAT (P99)", kind:"hrs", better:"low", needs:["tech_p99_tat_hrs"] },
-    { id:"tech_p95_tat_hrs", label:"Tech TAT (P95)", kind:"hrs", better:"low", needs:["tech_p95_tat_hrs"] },
+    /* secondary: the video_* sheets carry a tech-stage TAT (tech_p99/p95_tat_hrs +
+       segment variants). It's drawn inside this same card (a dashed second line +
+       a "Tech" value), not as its own card, and only where the column exists. */
+    { id:"p99_tat_hrs", label:"TAT (P99)", kind:"hrs", better:"low", tip:tatTip, secondary:{ id:"tech_p99_tat_hrs", label:"Tech" } },
+    { id:"p95_tat_hrs", label:"TAT (P95)", kind:"hrs", better:"low", tip:tatTip, secondary:{ id:"tech_p95_tat_hrs", label:"Tech" } },
     /* Cost per unit only. Total cost and volume are still queried - the ratio
        needs both - but neither is offered as a card or chart of its own. */
     { id:"cost_per_image", label:costLabel||"Cost / image", kind:"inr2", better:"low", agg:"ratio", src:"bq" }
@@ -482,7 +480,7 @@ const SERIES_COLORS = ["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5
 const state = {
   product:"images", granularity:"month", segment:"all", includeVF:false,
   regions:{}, regionsInit:{},
-  trendMetric:"sla_pct", trendSplit:"lane", colorMode:"auto", scale:"linear", chart:"line", hiddenCards:new Set(["p95_tat_hrs","tech_p95_tat_hrs"]),   // P95s off until their chip is clicked
+  trendMetric:"sla_pct", trendSplit:"lane", colorMode:"auto", scale:"linear", chart:"line", hiddenCards:new Set(["p95_tat_hrs"]),   // off until its chip is clicked
   matrixMetric:"sla_pct", matrixLane:"vin",
   drillRegion:null, recordsLane:"vin", recordsQuery:"", hidden:new Set(),
   sortCol:null, sortDir:-1,
@@ -2110,12 +2108,13 @@ function niceRange(metric, min, max){
   return {lo:lo, hi:hi};
 }
 
-function sparkline(series,metric,labels,counts,unit){
+function sparkline(series,metric,labels,counts,unit,extra){
   const idx=[]; series.forEach((v,i)=>{ if(v!=null) idx.push(i); });
   if(idx.length<2) return '<div class="spark" style="height:136px"></div>';
   const W=268,H=140,padB=20,padX=24;
   const bars=state.chart==="bar";
   const vals=idx.map(i=>series[i]);
+  const exVals = (extra && extra.values) ? extra.values.filter(function(v){ return v!=null; }) : [];
   /* Percentages get at least 2pp of visible range, other metrics at least 8%
      of their own level. Without a floor, a 0.1pp wobble fills the whole card
      and reads as a collapse. A dead-flat series lands mid-height. */
@@ -2123,7 +2122,7 @@ function sparkline(series,metric,labels,counts,unit){
   const _lp=Math.max.apply(null, vals.map(v=>fmt(metric,v).length));
   const padT = bars ? Math.min(H*0.5, 10+_lp*BAR_LABEL_FS*0.6) : 22;
   const n=series.length, base=H-padB;
-  const sc=makeScale(metric, vals, padT, base);
+  const sc=makeScale(metric, vals.concat(exVals), padT, base);
   const x=i=> n>1 ? padX+i*(W-padX*2)/(n-1) : W/2;
   const y=sc.y;
   const pts=idx.map(i=>[x(i),y(series[i]),i]);
@@ -2167,6 +2166,22 @@ function sparkline(series,metric,labels,counts,unit){
       svg+='<rect class="pt" x="'+x0.toFixed(1)+'" y="0" width="'+(x1-x0).toFixed(1)+'" height="'+base+
            '" fill="transparent" pointer-events="all" data-tip="'+tipHTML(metric, lab, series[i], counts, i, unit)+'"></rect>';
     });
+  }
+  /* Secondary series (e.g. Tech TAT) folded into the same card: a muted dashed
+     line sharing the scale, with an end label and a tiny legend. */
+  if(extra && extra.values){
+    const ex=extra.values, exIdx=[]; ex.forEach((v,i)=>{ if(v!=null) exIdx.push(i); });
+    if(exIdx.length>=2){
+      const exc="var(--ink-2)", ep=exIdx.map(i=>[x(i), y(ex[i]), i]);
+      let d2=""; ep.forEach((p,k)=>{ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
+      svg+='<path d="'+d2.trim()+'" fill="none" stroke="'+exc+'" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>';
+      const last=ep[ep.length-1];
+      svg+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="2.6" fill="var(--panel)" stroke="'+exc+'" stroke-width="1.6"/>';
+      svg+='<text x="'+last[0].toFixed(1)+'" y="'+Math.max(10,last[1]-7).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
+           'font-size="'+BAR_LABEL_FS+'" font-weight="600" fill="'+exc+'">'+fmt(metric,ex[last[2]])+'</text>';
+      svg+='<g opacity=".9"><line x1="4" y1="6.5" x2="15" y2="6.5" stroke="'+exc+'" stroke-width="1.6" stroke-dasharray="3 3"/>'+
+           '<text x="18" y="9" font-size="7.5" fill="var(--muted)">'+esc(extra.label||"")+'</text></g>';
+    }
   }
   (labels||[]).forEach((lab,i)=>{
     svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-5)+'" text-anchor="middle" font-size="'+AXIS_LABEL_FS+'" fill="var(--muted)">'+esc(lab)+'</text>';
@@ -2591,6 +2606,12 @@ function glanceHTML(){
                                     counts:tipCounts("region",m,[r]) }))
         : null;
       const counts=tipCounts(lane.id, m, lane.id==="region"?activeRegions():null);
+      /* Tech-stage TAT folded into this same card (not its own): a dashed second
+         line + a "Tech" value. Only on the non-region lanes where the column exists. */
+      const sec = (m.secondary && lane.id!=="region" && hasCol(m.secondary.id))
+        ? metricSeries(lane.id, { id:m.secondary.id, kind:m.kind, better:m.better, agg:m.agg })
+        : null;
+      const secCur = sec ? lastTwo(sec).cur : null;
       html+='<article class="card"><div class="card-top"><span class="name">'+esc(m.label)+
         (lane.id==="region"?' <span style="font-weight:400;color:var(--muted)">'+
           ((m.agg==="sum")?"total":"avg")+'</span>':'')+'</span>'+
@@ -2598,7 +2619,9 @@ function glanceHTML(){
         (d?'<span class="delta '+d.tone+'">'+d.txt+'</span>':'')+
         '<button class="hide-x" data-card="'+m.id+'" title="Hide this card" aria-label="Hide '+esc(m.label)+'">\u00d7</button>'+
         '</span></div>'+
-        '<div class="val num">'+fmt(m,t.cur)+'</div>'+
+        '<div class="val num">'+fmt(m,t.cur)+
+          (secCur!=null ? ' <span class="val-sec num" style="font-size:.56em;font-weight:600;color:var(--ink-2);letter-spacing:0">\u00b7 '+esc(m.secondary.label)+' '+fmt(m,secCur)+'</span>' : '')+
+        '</div>'+
         '<div class="cmp num">'+(t.prev!=null?"was "+fmt(m,t.prev):"no prior period")+'</div>'+
         (m.combo
            ? sparkCombo(series, m, periods,
@@ -2606,7 +2629,7 @@ function glanceHTML(){
                countSeries(lane.id, m.combo.den, null, lane.id==="region"?activeRegions():null))
            : (perRegion && perRegion.length
                 ? sparkMulti(perRegion,m,periods)
-                : sparkline(series,m,periods,counts,lane.tipUnit||null)))+'</article>';
+                : sparkline(series,m,periods,counts,lane.tipUnit||null, sec?{values:sec,label:m.secondary.label}:null)))+'</article>';
     });
   });
   return html+'</div>';
