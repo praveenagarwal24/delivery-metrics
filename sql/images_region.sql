@@ -378,11 +378,11 @@ base AS (
         t.customer_segment                           AS customer_segment,
         t.team_id                                    AS team_id,
         t.enterprise_id                              AS enterprise_id,
-        toStartOfWeek(t.sku_created_at, 1)           AS created_week,
-        toStartOfMonth(t.sku_created_at)             AS created_month,
+        toStartOfWeek(if(t.version = 'v2', t.cycle_start, t.sku_created_at), 1) AS created_week,   -- V2: clock start (processedAt), V1: SKU created (since 2026-11-02)
+        toStartOfMonth(if(t.version = 'v2', t.cycle_start, t.sku_created_at)) AS created_month,   -- V2: clock start, V1: SKU created
         -- day-wise periods (Day-1..Day-7); older SKUs go to one dummy bucket that HAVING drops
-        if(t.sku_created_at >= today() - 7 AND t.sku_created_at < today(),
-           toDate(t.sku_created_at), toDate('1970-01-01')) AS created_day,
+        if(if(t.version = 'v2', t.cycle_start, t.sku_created_at) >= today() - 7 AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) < today(),     -- V2: clock start, V1: SKU created
+           toDate(if(t.version = 'v2', t.cycle_start, t.sku_created_at)), toDate('1970-01-01')) AS created_day,
         t.cycle_start                                AS received_at,     -- processing start
         t.delivered_at                               AS sentAt,          -- delivery per the agreed channel rules
         -- one population for fulfilment, SLA and TAT: received for delivery = any evidence of input

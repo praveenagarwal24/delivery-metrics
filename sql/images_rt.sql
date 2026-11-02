@@ -383,9 +383,9 @@ base AS (
         t.customer_segment                           AS customer_segment,
         t.team_id                                    AS team_id,
         t.enterprise_id                              AS enterprise_id,
-        toStartOfWeek(t.sku_created_at, 1)           AS created_week,
-        toStartOfMonth(t.sku_created_at)             AS created_month,
-        toDate(t.sku_created_at)                     AS created_day,     -- day-wise periods (Day-1..Day-7)
+        toStartOfWeek(if(t.version = 'v2', t.cycle_start, t.sku_created_at), 1) AS created_week,   -- V2: clock start (processedAt), V1: SKU created (since 2026-11-02)
+        toStartOfMonth(if(t.version = 'v2', t.cycle_start, t.sku_created_at)) AS created_month,   -- V2: clock start, V1: SKU created
+        toDate(if(t.version = 'v2', t.cycle_start, t.sku_created_at)) AS created_day,     -- day-wise periods (Day-1..Day-7)
         t.cycle_start                                AS received_at,     -- processing start
         t.delivered_at                               AS sentAt,          -- delivery per the agreed channel rules
         -- one population for fulfilment, SLA and TAT: received for delivery = any evidence of input
