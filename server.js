@@ -26,6 +26,7 @@ const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const live = require('./live');
+const dm360 = require('./dm360');
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
 
@@ -215,6 +216,10 @@ app.get('/api/sheet/:tab', function (req, res) {
   if (!t) return res.status(503).json({ error: 'Live data is not ready yet.' });
   res.json(t);
 });
+
+/* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
+
+dm360.mount(app, config);
 
 /* ----- the authenticated app: the static dashboard ----- */
 
