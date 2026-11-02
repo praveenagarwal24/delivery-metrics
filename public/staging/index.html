@@ -260,7 +260,7 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 </style>
 </head>
 <body>
-<div style="background:#B45309;color:#fff;text-align:center;font:600 12px/1.6 system-ui,sans-serif;padding:3px 8px">STAGING — not the live Delivery Metrics page. Images: a SKU's day / week / month comes from its clock start (processedAt), not SKU created. Refreshed hourly.</div>
+<div style="background:#B45309;color:#fff;text-align:center;font:600 12px/1.6 system-ui,sans-serif;padding:3px 8px">STAGING — not the live Delivery Metrics page. Images: a V2 SKU's day / week / month comes from its clock start (processedAt), V1 from SKU created. Refreshed hourly.</div>
 
 <header class="mast">
   <div class="mast-in">
@@ -520,12 +520,22 @@ function computeRaw(){
   const out=Engine360.compute(rows, rawFilters());
   state.data[key("spin")]=out.spin; state.data[key("rt")]=out.rt; state.data[key("region")]=out.region;
 }
+/* The 360 files come through this app's server (/api/360/data/*, dm360.js), which checks this
+   app's own access list, so people need not be on the 360 dashboard's list. Until that server has
+   DM_DATA_KEY it answers 503 configured:false and the page reads 360 directly, as before. */
+let raw360Direct=false;
 async function loadRaw(prod){
   const tok=(function(){ try{ return sessionStorage.getItem("dm_cred"); }catch(e){ return null; } })();
   const opts={ headers:{ "X-Google-Id-Token": tok||"" }, cache:"no-store" };
   const get=async function(path){
-    const r=await fetch(prod.raw.base+"/data/"+path+"?_="+Date.now(), opts);
-    if(r.status===403) throw new Error("NO_ACCESS");
+    let r=null;
+    if(!raw360Direct){
+      r=await fetch("/api/360/data/"+path+"?_="+Date.now(), { cache:"no-store", credentials:"same-origin" });
+      if(r.status===503){ const j=await r.clone().json().catch(()=>({})); if(j && j.configured===false){ raw360Direct=true; r=null; } }
+    }
+    const viaServer=!!r;
+    if(!r) r=await fetch(prod.raw.base+"/data/"+path+"?_="+Date.now(), opts);
+    if(r.status===403) throw new Error(viaServer ? "NO_ACCESS_DM" : "NO_ACCESS");
     if(r.status===401) throw new Error("SIGN_IN");
     if(!r.ok) throw new Error("HTTP "+r.status+" reading "+path);
     return r.json();
@@ -900,7 +910,8 @@ async function loadAll(){
     }
   }catch(err){
     const m=err.message||String(err);
-    state.error = m==="NO_ACCESS" ? "Your account isn\u2019t on the 360 Tracker dashboard\u2019s access list, so its 360 data can\u2019t be shown here. Ask the 360 dashboard owner to add you."
+    state.error = m==="NO_ACCESS_DM" ? "Your account isn\u2019t on this dashboard\u2019s access list for the 360 data. Ask the Delivery Metrics owner to add you."
+      : m==="NO_ACCESS" ? "Your account isn\u2019t on the 360 Tracker dashboard\u2019s access list, so its 360 data can\u2019t be shown here. Ask the 360 dashboard owner to add you."
                 : m==="SIGN_IN"   ? "Your sign-in has expired for the 360 data. Sign out and sign in again."
                 : m;
   }
