@@ -1,0 +1,3475 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<title>Catalog Dashboard · Spyne · v3</title>
+  <meta name="build-version" content="v3">
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<style>
+:root{
+  --bg:#f6f5f1;--surface:#ffffff;--surface-2:#fbfaf6;--ink:#0b0b0c;--ink-2:#404045;
+  --muted:#8a8a90;--line:#e8e6df;--line-2:#d6d3c8;--accent:#1f3f72;--green:#1f7a52;
+  --amber:#b27a00;--red:#b3261e;--orange:#c2410c;--purple:#5b21b6;--teal:#0e7490;
+  --cyan:#0891b2;
+  --theme-btn-bg:#0b0b0c;--theme-btn-fg:#ffffff;
+  --shadow:rgba(0,0,0,0.05);--shadow-md:rgba(0,0,0,0.09);--shadow-lg:rgba(0,0,0,0.18);
+}
+[data-theme="dark"]{
+  --bg:#111113;--surface:#1c1c1f;--surface-2:#222226;--ink:#f0efe9;--ink-2:#b0b0b8;
+  --muted:#76767e;--line:#2a2a2f;--line-2:#34343a;--accent:#6b9eff;--green:#4ade80;
+  --amber:#f5c265;--red:#f87171;--orange:#fb923c;--purple:#c084fc;--teal:#22d3ee;
+  --cyan:#38bdf8;
+  --theme-btn-bg:#f0efe9;--theme-btn-fg:#111113;
+  --shadow:rgba(0,0,0,0.3);--shadow-md:rgba(0,0,0,0.4);--shadow-lg:rgba(0,0,0,0.6);
+}
+*{box-sizing:border-box;}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;font-size:14px;min-height:100vh;transition:background .25s,color .25s;}
+.mono{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;}
+
+/* HEADER */
+#sticky-top{position:sticky;top:0;z-index:100;}
+header{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;}
+.brand{display:flex;align-items:center;gap:14px;}
+.brand-logo{width:32px;height:32px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque',serif;font-weight:700;font-size:14px;color:#fff;flex-shrink:0;}
+header h1{margin:0;font-family:'Bricolage Grotesque',serif;font-weight:600;font-size:21px;letter-spacing:-.025em;}
+.tag{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;background:var(--bg);border:1px solid var(--line);padding:2px 8px;border-radius:999px;}
+.actions{display:flex;align-items:center;gap:8px;}
+.sync-info{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);}
+.btn-icon{background:var(--surface);color:var(--ink-2);border:1px solid var(--line);padding:7px 14px;border-radius:6px;font:500 13px 'Inter';cursor:pointer;transition:background .15s;display:inline-flex;align-items:center;gap:6px;}
+.btn-icon:hover{background:var(--bg);}
+.btn-sync{background:var(--accent);color:var(--surface);border:none;padding:8px 18px;border-radius:6px;font:600 13px 'Inter';cursor:pointer;transition:opacity .15s;letter-spacing:.01em;}
+.btn-sync:hover{opacity:.88;}.btn-sync:disabled{opacity:.45;cursor:wait;}
+
+/* FILTERS */
+.filters{background:var(--surface);border-bottom:1px solid var(--line);padding:10px 28px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;box-shadow:0 2px 10px var(--shadow);}
+.f-group{display:flex;flex-direction:column;gap:4px;}
+.f-label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);}
+.f-select{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:400 13px 'Inter';color:var(--ink);outline:none;cursor:pointer;min-width:140px;transition:border-color .15s;}
+.f-select:focus{border-color:var(--accent);}
+.btn-reset{align-self:flex-end;background:transparent;border:1px solid var(--line);padding:7px 14px;border-radius:6px;font-size:13px;cursor:pointer;color:var(--ink-2);height:34px;}
+.btn-reset:hover{background:var(--bg);}
+
+/* DATE PICKER */
+.date-filter{position:relative;display:flex;flex-direction:column;gap:4px;}
+.date-trigger{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:400 13px 'Inter';color:var(--ink);cursor:pointer;min-width:200px;user-select:none;transition:border-color .15s;white-space:nowrap;}
+.date-trigger:hover,.date-trigger.open{border-color:var(--accent);}
+.dt-text{flex:1;}.dt-chev{opacity:.4;transition:transform .2s;flex-shrink:0;}
+.date-trigger.open .dt-chev{transform:rotate(180deg);}
+.date-panel{display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:600;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 32px var(--shadow-lg);min-width:560px;overflow:hidden;}
+.date-panel.open{display:flex;}
+.dp-presets{width:155px;flex-shrink:0;border-right:1px solid var(--line);padding:8px 0;background:var(--bg);}
+.dp-sec{padding:6px 14px 3px;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);}
+.dp-preset{display:block;width:100%;text-align:left;padding:7px 14px;background:none;border:none;border-left:2px solid transparent;font:400 13px 'Inter';color:var(--ink-2);cursor:pointer;transition:background .1s;}
+.dp-preset:hover{background:var(--surface);color:var(--ink);}
+.dp-preset.sel{color:var(--accent);font-weight:500;border-left-color:var(--accent);background:var(--surface);}
+.dp-body{flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:10px;}
+.dp-title{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);}
+.dp-hint{font-size:11px;color:var(--muted);}
+.dp-preview{padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink);min-height:34px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.dp-clear{background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:2px 6px;border-radius:4px;}
+.dp-clear:hover{background:var(--surface);}
+.cal-wrap{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;}
+.cal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 4px;}
+.cal-month-label{font-family:'Bricolage Grotesque',serif;font-size:14px;font-weight:600;color:var(--ink);flex:1;text-align:center;}
+.cal-nav{background:transparent;border:1px solid var(--line);width:26px;height:26px;border-radius:6px;cursor:pointer;color:var(--ink-2);display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1;}
+.cal-nav:hover{background:var(--surface);}
+.cal-weekdays{display:grid;grid-template-columns:repeat(7,1fr);font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--muted);text-transform:uppercase;text-align:center;padding:2px 0;}
+.cal-days{display:grid;grid-template-columns:repeat(7,1fr);}
+.cal-day{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font:400 12px 'Inter';border-radius:6px;cursor:pointer;border:none;background:transparent;color:var(--ink);position:relative;transition:background .1s;}
+.cal-day:hover:not(.muted):not(.start):not(.end){background:var(--surface);}
+.cal-day.muted{color:var(--muted);opacity:.4;}
+.cal-day.today{font-weight:600;}
+.cal-day.today::after{content:'';position:absolute;bottom:3px;left:50%;transform:translateX(-50%);width:3px;height:3px;border-radius:50%;background:var(--accent);}
+.cal-day.in-range{background:rgba(107,158,255,.15);border-radius:0;color:var(--ink);}
+.cal-day.start,.cal-day.end{background:var(--accent);color:var(--surface);font-weight:500;}
+.cal-day.start{border-top-right-radius:0;border-bottom-right-radius:0;}
+.cal-day.end{border-top-left-radius:0;border-bottom-left-radius:0;}
+.cal-day.start.end{border-radius:6px;}
+
+/* MULTI-SELECT */
+.ms-wrap{position:relative;display:flex;flex-direction:column;gap:4px;}
+.ms-trigger{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:400 13px 'Inter';color:var(--ink);cursor:pointer;min-width:140px;user-select:none;transition:border-color .15s;white-space:nowrap;height:34px;}
+.ms-trigger:hover,.ms-trigger.open{border-color:var(--accent);}
+.ms-text{flex:1;overflow:hidden;text-overflow:ellipsis;}
+.ms-chev{opacity:.4;flex-shrink:0;transition:transform .2s;}
+.ms-trigger.open .ms-chev{transform:rotate(180deg);}
+.ms-pill{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--surface);font-family:'JetBrains Mono',monospace;font-size:10px;border-radius:999px;padding:1px 6px;margin-left:4px;min-width:18px;}
+.ms-panel{display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:600;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 32px var(--shadow-lg);min-width:240px;flex-direction:column;overflow:hidden;}
+.ms-panel.open{display:flex;}
+.ms-search-wrap{padding:8px 10px;border-bottom:1px solid var(--line);background:var(--bg);}
+.ms-search{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:400 13px 'Inter';color:var(--ink);outline:none;}
+.ms-search:focus{border-color:var(--accent);}
+.ms-actions{padding:6px 10px;display:flex;gap:8px;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10px;border-bottom:1px solid var(--line);background:var(--bg);}
+.ms-action{background:none;border:none;color:var(--accent);cursor:pointer;font-family:inherit;font-size:inherit;text-transform:uppercase;letter-spacing:.06em;padding:2px 4px;border-radius:3px;}
+.ms-action.muted{color:var(--muted);}
+.ms-list{max-height:220px;overflow:auto;padding:4px 0;}
+.ms-item{display:flex;align-items:center;gap:9px;padding:6px 12px;cursor:pointer;font:400 13px 'Inter';color:var(--ink);user-select:none;}
+.ms-item:hover{background:var(--bg);}
+.ms-item input[type=checkbox]{width:14px;height:14px;cursor:pointer;accent-color:var(--accent);margin:0;flex-shrink:0;}
+.ms-item-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ms-empty{padding:16px;color:var(--muted);font-size:12px;text-align:center;}
+
+/* MAIN */
+main{padding:22px 28px 80px;max-width:1600px;margin:0 auto;}
+.section-label{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);margin-bottom:14px;font-weight:500;}
+
+/* KPI CARDS */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:28px;}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;cursor:pointer;position:relative;transition:transform .15s,box-shadow .15s,border-color .15s;display:flex;flex-direction:column;}
+.kpi:hover{transform:translateY(-2px);box-shadow:0 6px 20px var(--shadow-md);border-color:var(--line-2);}
+.kpi-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500;}
+.kpi-value{font-family:'Bricolage Grotesque',serif;font-size:34px;font-weight:600;letter-spacing:-.025em;margin-top:12px;line-height:1;font-variant-numeric:tabular-nums;}
+.kpi-value.green{color:var(--green);}.kpi-value.red{color:var(--red);}.kpi-value.amber{color:var(--amber);}.kpi-value.blue{color:var(--accent);}.kpi-value.purple{color:var(--purple);}.kpi-value.cyan{color:var(--cyan);}
+.kpi-delta{display:inline-flex;align-items:center;gap:3px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:500;margin-top:8px;padding:2px 7px;border-radius:4px;}
+.kpi-delta.up{color:var(--green);background:rgba(74,222,128,.12);}
+.kpi-delta.down{color:var(--red);background:rgba(248,113,113,.12);}
+.kpi-delta.flat{color:var(--muted);background:var(--bg);}
+.kpi-sub{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4;}
+
+/* PANEL GRID */
+.panel-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;margin-bottom:20px;}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0;}
+.p-full{grid-column:span 12;}.p-half{grid-column:span 6;}.p-4{grid-column:span 4;}.p-8{grid-column:span 8;}.p-3{grid-column:span 3;}
+.panel-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;}
+.panel-title-wrap{flex:1;min-width:0;}
+.panel h3{margin:0;font-family:'Bricolage Grotesque',serif;font-size:15px;font-weight:600;letter-spacing:-.01em;}
+.panel-sub{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-top:4px;}
+.chart-wrap{position:relative;height:300px;}
+.chart-wrap.tall{height:340px;}
+.chart-wrap.med{height:240px;}
+.chart-wrap.short{height:200px;}
+
+/* TABS */
+.trend-tabs{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;flex-shrink:0;}
+.trend-tab{background:transparent;border:none;padding:5px 12px;border-radius:999px;cursor:pointer;font:500 12px 'Inter';color:var(--muted);transition:background .15s,color .15s;}
+.trend-tab:hover{color:var(--ink);}
+.trend-tab.sel{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px var(--shadow);}
+
+/* TREND LEGEND */
+.trend-legend{display:flex;gap:16px;margin-top:8px;flex-wrap:wrap;justify-content:center;}
+.trend-legend-item{display:flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);}
+.trend-legend-item .ldot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+.ldot.line{border-radius:0;height:2px;width:16px;}
+.trend-legend-item .lval{color:var(--ink);font-weight:500;}
+/* ── Daily pivot table — refined visuals ── */
+.pivot-th{
+  padding:10px 12px;background:var(--surface-2);
+  font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;
+  text-transform:uppercase;letter-spacing:.07em;color:var(--muted);
+  border-bottom:1.5px solid var(--line);white-space:nowrap;
+  position:sticky;top:0;z-index:2;text-align:right;
+  cursor:pointer;user-select:none;
+}
+.pivot-th:hover{color:var(--ink);}
+.pivot-th.sorted{color:var(--accent);}
+.pivot-th .sort-ind{margin-left:4px;opacity:.6;font-size:9px;}
+.pivot-th.sticky-left{position:sticky;left:0;z-index:3;background:var(--surface-2);text-align:left;}
+.pivot-th.date-col{position:relative;}
+.pivot-th.date-col.is-today{color:var(--accent);}
+.pivot-th.total-col{color:var(--ink);border-left:1.5px solid var(--line);}
+.today-dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--accent);margin-left:5px;vertical-align:middle;}
+
+.pivot-td{
+  padding:8px 12px;border-bottom:1px solid var(--line);
+  color:var(--ink-2);vertical-align:middle;text-align:right;
+  font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;font-size:12.5px;
+}
+.pivot-td.sticky-left{position:sticky;left:0;z-index:1;text-align:left;font-family:'Inter',sans-serif;}
+.pivot-td.row-num{color:var(--muted);font-size:11px;text-align:center !important;}
+.pivot-td.acct-cell{font-weight:600;color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pivot-td.person-cell{color:var(--muted);font-size:11.5px;font-family:'Inter',sans-serif;text-align:left;}
+.pivot-td.sub-person{padding-left:14px;}
+.pivot-td.sub-indent{background:inherit;}
+
+.pivot-td.num-cell.has-val{color:var(--ink);font-weight:500;}
+.pivot-td.num-cell.zero{color:var(--line-2);}
+.pivot-td.num-cell.gap-cell{color:var(--red);position:relative;}
+.nda-cell{position:relative;}
+.nda-label{
+  display:inline-block;font-family:'JetBrains Mono',monospace;font-size:8px;font-weight:700;
+  letter-spacing:.03em;color:var(--amber);background:rgba(245,194,101,.15);
+  border:1px solid rgba(245,194,101,.4);border-radius:3px;
+  padding:0px 3px;vertical-align:middle;margin-left:2px;line-height:1.5;white-space:nowrap;
+}
+.gap-dot{
+  display:inline-block;width:5px;height:5px;border-radius:50%;
+  background:var(--red);opacity:.85;vertical-align:middle;
+}
+.pivot-td.num-cell.is-today{background:rgba(107,158,255,.07);}
+
+.pivot-td.total-cell{
+  font-weight:700;color:var(--accent);font-size:13px;
+  border-left:1.5px solid var(--line);
+}
+.pivot-td.sub-total{color:var(--muted);font-weight:500;font-size:12px;}
+
+/* Row backgrounds — alternating + clear hover */
+tr.pivot-acct-row td{background:var(--surface);border-top:1px solid var(--line);}
+tr.pivot-acct-row.alt td{background:var(--surface-alt, var(--surface));}
+tr.pivot-sub-row td{background:var(--surface-2);}
+tr.pivot-acct-row:hover td{background:var(--bg-hover, var(--bg));}
+tr.pivot-sub-row:hover td{background:var(--bg-hover, var(--bg));}
+
+/* Footer */
+.pf-cell{
+  padding:11px 12px;background:var(--surface-2);
+  font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;
+  border-top:2px solid var(--accent);text-align:right;color:var(--ink);
+}
+.pf-cell.pf-sigma{text-align:center;color:var(--muted);font-size:14px;position:sticky;left:0;z-index:2;background:var(--surface-2);}
+.pf-cell.pf-label{
+  text-align:left;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.06em;font-size:10px;font-weight:600;
+  position:sticky;left:0;z-index:2;background:var(--surface-2);
+}
+.pf-count{color:var(--line-2);font-weight:400;}
+.pf-cell.pf-num{color:var(--accent);}
+.pf-cell.pf-num.is-today{color:var(--accent);background:rgba(107,158,255,.1);}
+.pf-cell.pf-grand{border-left:1.5px solid var(--line);color:var(--accent);font-size:15px;}
+.type-legend-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+  font:500 12px 'Inter';cursor:pointer;border:1.5px solid transparent;transition:all .15s;user-select:none;white-space:nowrap;}
+.type-legend-chip .tl-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;transition:opacity .15s;}
+.type-legend-chip.active{background:var(--surface);border-color:currentColor;}
+.type-legend-chip.inactive{background:var(--bg);border-color:var(--line);color:var(--muted);opacity:.5;}
+.type-legend-chip.inactive .tl-dot{opacity:.3;}
+#typeLegend{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:center;}
+.metric-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:999px;
+  font:500 12px 'Inter';cursor:pointer;border:1.5px solid transparent;transition:all .15s;user-select:none;white-space:nowrap;}
+.metric-chip .chip-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.metric-chip.off{background:var(--bg);border-color:var(--line);color:var(--muted);}
+.metric-chip.off .chip-dot{opacity:.3;}
+.metric-chip.on{background:var(--surface);border-color:currentColor;color:var(--ink);}
+
+/* TABLE */
+.table-scroll{max-height:420px;overflow:auto;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+thead{position:sticky;top:0;background:var(--surface);z-index:1;}
+th{text-align:left;padding:10px 14px;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line);white-space:nowrap;}
+th.sortable{cursor:pointer;user-select:none;}
+th.sortable:hover{color:var(--ink);}
+th.num{text-align:right;}.td-num{text-align:right;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;}
+.sort-ind{display:inline-block;margin-left:4px;opacity:.35;font-size:10px;}
+th.sorted .sort-ind{opacity:1;color:var(--accent);}
+th.sorted{color:var(--accent);}
+td{padding:9px 14px;border-bottom:1px solid var(--line);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;transition:background .1s;}
+tr:last-child td{border-bottom:none;}
+tr:hover td{background:var(--bg);}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-family:'JetBrains Mono',monospace;font-size:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink-2);}
+.pill.live{background:rgba(74,222,128,.12);color:var(--green);border-color:rgba(74,222,128,.25);}
+.pill.upload{background:rgba(107,158,255,.12);color:var(--accent);border-color:rgba(107,158,255,.25);}
+.pill.other{background:rgba(245,194,101,.12);color:var(--amber);border-color:rgba(245,194,101,.25);}
+.delta-badge{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;padding:1px 5px;border-radius:3px;}
+.delta-badge.up{color:var(--green);background:rgba(74,222,128,.12);}
+.delta-badge.down{color:var(--red);background:rgba(248,113,113,.12);}
+.delta-badge.flat{color:var(--muted);}
+.copy-cell{cursor:copy;}
+.copy-cell:hover{background:rgba(107,158,255,.1);color:var(--accent);}
+
+/* HEATMAP */
+.heatmap{display:grid;gap:3px;margin-top:6px;}
+.hm-row{display:flex;gap:3px;align-items:center;}
+.hm-label{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.hm-cell{height:22px;flex:1;border-radius:3px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:600;transition:opacity .15s;cursor:default;}
+.hm-cell:hover{opacity:.8;}
+.hm-head{display:flex;gap:3px;margin-bottom:3px;}
+.hm-head-blank{min-width:80px;}
+.hm-head-lbl{flex:1;font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--muted);text-align:center;}
+
+/* PERSON TABLE */
+.person-table-wrap{overflow-x:auto;}
+
+/* LOADING */
+#loadOverlay{display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);backdrop-filter:blur(3px);align-items:center;justify-content:center;}
+#loadOverlay.show{display:flex;}
+.spinner-box{background:var(--surface);border-radius:12px;padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);}
+.spinner{width:28px;height:28px;border:2.5px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.progress-bar-wrap{width:200px;height:4px;background:var(--line);border-radius:2px;overflow:hidden;}
+.progress-bar-fill{height:100%;background:var(--accent);transition:width .3s;}
+
+/* ERROR */
+#errBox{margin-bottom:12px;}
+.err{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);color:var(--red);padding:12px 16px;border-radius:8px;font-size:13px;}
+
+/* MODAL */
+.modal-backdrop{display:none;position:fixed;inset:0;z-index:800;transition:background .25s;}
+.modal-backdrop.show{display:block;background:rgba(0,0,0,.55);backdrop-filter:blur(2px);}
+.modal-panel{position:fixed;top:0;right:0;bottom:0;width:min(95vw,1100px);background:var(--surface);display:flex;flex-direction:column;box-shadow:-12px 0 40px var(--shadow-lg);transform:translateX(100%);transition:transform .3s cubic-bezier(.32,.72,.32,1);}
+.modal-backdrop.show .modal-panel{transform:translateX(0);}
+.modal-head{padding:20px 26px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
+.modal-title{font-family:'Bricolage Grotesque',serif;font-size:21px;font-weight:600;letter-spacing:-.02em;}
+.modal-sub{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-top:5px;}
+.modal-close{background:transparent;border:1px solid var(--line);cursor:pointer;width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:20px;line-height:1;}
+.modal-close:hover{background:var(--bg);}
+.modal-stats{padding:14px 26px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:22px;background:var(--surface-2);}
+.modal-stat-label{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);}
+.modal-stat-value{font-family:'Bricolage Grotesque',serif;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;}
+.modal-body{flex:1;overflow:auto;padding:20px 24px;}
+
+/* TOAST */
+.copy-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--surface);padding:11px 20px;border-radius:999px;font:500 13px 'Inter';box-shadow:0 8px 28px rgba(0,0,0,.4);opacity:0;pointer-events:none;z-index:10000;transition:opacity .18s,transform .18s;display:flex;align-items:center;gap:10px;}
+.copy-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.toast-val{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);}
+
+/* THEME TOGGLE */
+.theme-toggle{position:fixed;bottom:24px;left:24px;z-index:200;background:var(--theme-btn-bg);color:var(--theme-btn-fg);border:none;border-radius:999px;padding:10px 16px;font:500 12px 'JetBrains Mono',monospace;cursor:pointer;display:flex;align-items:center;gap:8px;box-shadow:0 4px 18px var(--shadow);transition:background .25s,color .25s,transform .15s;letter-spacing:.04em;}
+.theme-toggle:hover{transform:translateY(-2px);}
+
+/* EXPORT BTN */
+.btn-export{background:var(--surface);color:var(--ink-2);border:1px solid var(--line);padding:7px 14px;border-radius:6px;font:500 13px 'Inter';cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+.btn-export:hover{background:var(--bg);}
+
+@media(max-width:900px){.p-half{grid-column:span 12;}.p-4{grid-column:span 12;}.p-8{grid-column:span 12;}.p-3{grid-column:span 6;}.modal-panel{width:100vw;}}
+@media(max-width:600px){header,.filters,main{padding-left:16px;padding-right:16px;}.date-panel{min-width:0;width:calc(100vw - 32px);flex-direction:column;}}
+</style>
+</head>
+<body>
+<div id="loadOverlay">
+  <div class="spinner-box">
+    <div class="spinner"></div>
+    <span id="loadMsg">Loading data…</span>
+    <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressBar" style="width:0%"></div></div>
+  </div>
+</div>
+<div class="copy-toast" id="copyToastEl"></div>
+
+<button class="theme-toggle" id="themeBtn">
+  <span id="themeIcon">☀</span><span id="themeLabel">Light</span>
+</button>
+
+<!-- MODAL -->
+<div class="modal-backdrop" id="modal">
+  <div class="modal-panel">
+    <div class="modal-head">
+      <div style="flex:1"><div class="modal-title" id="modalTitle">—</div><div class="modal-sub" id="modalSub"></div></div>
+      <button class="modal-close" id="modalClose">×</button>
+    </div>
+    <div class="modal-stats" id="modalStats"></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div id="sticky-top">
+  <header>
+    <div class="brand">
+      <div class="brand-logo">S</div>
+      <h1>Catalog Dashboard</h1>
+      <span class="tag">VIN Level · MOM Analytics</span>
+    </div>
+    <div class="actions">
+      <span class="sync-info" id="syncInfo">—</span>
+      <button class="btn-export" id="exportBtn">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 1v9M4 6.5L8 10.5l4-4M2 13h12"/></svg>
+        Export
+      </button>
+      <button class="btn-sync" id="syncBtn">Sync</button>
+    </div>
+  </header>
+
+  <div class="filters" id="filtersBar">
+    <!-- Date Range -->
+    <div class="date-filter" id="dateWrap">
+      <label class="f-label">Date range</label>
+      <div class="date-trigger" id="dateTrigger" tabindex="0">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="12" height="13" rx="2"/><line x1="5" y1="1" x2="5" y2="4"/><line x1="11" y1="1" x2="11" y2="4"/><line x1="2" y1="7" x2="14" y2="7"/></svg>
+        <span class="dt-text" id="dtLabel">All time</span>
+        <svg class="dt-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="date-panel" id="datePanel">
+        <div class="dp-presets">
+          <div class="dp-sec">Quick select</div>
+          <button class="dp-preset" data-p="today">Today</button>
+          <button class="dp-preset" data-p="yesterday">Yesterday</button>
+          <button class="dp-preset" data-p="last_7">Last 7 days</button>
+          <button class="dp-preset sel" data-p="last_30">Last 30 days</button>
+          <div class="dp-sec" style="margin-top:6px">Months</div>
+          <button class="dp-preset" data-p="this_month">This month</button>
+          <button class="dp-preset" data-p="last_month">Last month</button>
+          <button class="dp-preset" data-p="last_3_months">Last 3 months</button>
+          <button class="dp-preset" data-p="last_6_months">Last 6 months</button>
+          <button class="dp-preset" data-p="this_year">This year</button>
+          <button class="dp-preset" data-p="all">All time</button>
+          <div class="dp-sec" style="margin-top:6px">Custom</div>
+          <button class="dp-preset" data-p="custom">Custom range</button>
+        </div>
+        <div class="dp-body">
+          <div class="dp-title">Custom date range</div>
+          <div class="dp-hint">Click a start date, then click an end date.</div>
+          <div class="cal-wrap">
+            <div class="cal-header">
+              <button type="button" class="cal-nav" id="calPrev">‹</button>
+              <span class="cal-month-label" id="calLabel">—</span>
+              <button type="button" class="cal-nav" id="calNext">›</button>
+            </div>
+            <div class="cal-weekdays"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+            <div class="cal-days" id="calDays"></div>
+          </div>
+          <div class="dp-preview" id="dpPreview">
+            <span id="dpPreviewText">Pick a date to begin</span>
+            <button class="dp-clear" id="dpClear">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Enterprise Name -->
+    <div class="f-group ms-wrap" id="msEntNameWrap">
+      <label class="f-label">Enterprise</label>
+      <div class="ms-trigger" id="msEntNameTrigger" tabindex="0" style="min-width:150px;">
+        <span class="ms-text" id="msEntNameText">All enterprises</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msEntNamePanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msEntNameSearch" placeholder="Search enterprise…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="entname">All</button><button class="ms-action muted" data-act="none" data-ms="entname">None</button><button class="ms-action" data-act="match" data-ms="entname">Select matching</button></div>
+        <div class="ms-list" id="msEntNameList"></div>
+      </div>
+    </div>
+
+    <!-- Rooftop -->
+    <div class="f-group ms-wrap" id="msRooftopWrap">
+      <label class="f-label">Rooftop</label>
+      <div class="ms-trigger" id="msRooftopTrigger" tabindex="0" style="min-width:140px;">
+        <span class="ms-text" id="msRooftopText">All rooftops</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msRooftopPanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msRooftopSearch" placeholder="Search rooftop…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="rooftop">All</button><button class="ms-action muted" data-act="none" data-ms="rooftop">None</button><button class="ms-action" data-act="match" data-ms="rooftop">Select matching</button></div>
+        <div class="ms-list" id="msRooftopList"></div>
+      </div>
+    </div>
+
+    <!-- Segment -->
+    <div class="f-group ms-wrap" id="msSegWrap">
+      <label class="f-label">Segment</label>
+      <div class="ms-trigger" id="msSegTrigger" tabindex="0" style="min-width:120px;">
+        <span class="ms-text" id="msSegText">All segments</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msSegPanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msSegSearch" placeholder="Search segment…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="seg">All</button><button class="ms-action muted" data-act="none" data-ms="seg">None</button></div>
+        <div class="ms-list" id="msSegList"></div>
+      </div>
+    </div>
+
+    <!-- Type -->
+    <div class="f-group ms-wrap" id="msTypeWrap">
+      <label class="f-label">Type</label>
+      <div class="ms-trigger" id="msTypeTrigger" tabindex="0" style="min-width:120px;">
+        <span class="ms-text" id="msTypeText">All types</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msTypePanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msTypeSearch" placeholder="Search type…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="type">All</button><button class="ms-action muted" data-act="none" data-ms="type">None</button></div>
+        <div class="ms-list" id="msTypeList"></div>
+      </div>
+    </div>
+
+    <!-- Person -->
+    <div class="f-group ms-wrap" id="msPersonWrap">
+      <label class="f-label">Person</label>
+      <div class="ms-trigger" id="msPersonTrigger" tabindex="0" style="min-width:130px;">
+        <span class="ms-text" id="msPersonText">All persons</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msPersonPanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msPersonSearch" placeholder="Search person…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="person">All</button><button class="ms-action muted" data-act="none" data-ms="person">None</button></div>
+        <div class="ms-list" id="msPersonList"></div>
+      </div>
+    </div>
+
+    <!-- DMS -->
+    <div class="f-group ms-wrap" id="msDmsWrap">
+      <label class="f-label">DMS</label>
+      <div class="ms-trigger" id="msDmsTrigger" tabindex="0" style="min-width:120px;">
+        <span class="ms-text" id="msDmsText">All DMS</span>
+        <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg>
+      </div>
+      <div class="ms-panel" id="msDmsPanel">
+        <div class="ms-search-wrap"><input type="text" class="ms-search" id="msDmsSearch" placeholder="Search DMS…"></div>
+        <div class="ms-actions"><button class="ms-action" data-act="all" data-ms="dms">All</button><button class="ms-action muted" data-act="none" data-ms="dms">None</button></div>
+        <div class="ms-list" id="msDmsList"></div>
+      </div>
+    </div>
+
+    <!-- Account Stage -->
+    <div class="f-group">
+      <label class="f-label">Account Stage</label>
+      <select class="f-select" id="fStage" style="min-width:120px;">
+        <option value="">All Stages</option>
+        <option value="Live">Live</option>
+        <option value="OB">OB</option>
+      </select>
+    </div>
+
+    <button class="btn-reset" id="resetBtn">Reset</button>
+  </div>
+</div>
+
+<main>
+  <div id="errBox"></div>
+
+  <!-- ── KPI OVERVIEW ── -->
+  <div class="section-label">Overview · Month-on-Month</div>
+  <section class="kpis" id="kpiGrid"></section>
+
+  <!-- ── CHARTS ROW 1: Main trend ── -->
+  <div class="panel-grid">
+    <div class="panel p-full">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h3 id="trendTitle">Trend</h3>
+          <div class="panel-sub" id="trendSub">VINs · Images · by day/month</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="trend-tabs" id="trendRangeTabs">
+            <button class="trend-tab" data-tr="today">Today</button>
+            <button class="trend-tab" data-tr="yesterday">Yesterday</button>
+            <button class="trend-tab" data-tr="last_7">Last 7d</button>
+            <button class="trend-tab" data-tr="this_month">This month</button>
+            <button class="trend-tab" data-tr="last_month">Last month</button>
+            <button class="trend-tab sel" data-tr="last_3_months">Last 3 months</button>
+          </div>
+          <div class="trend-tabs" id="chartTypeTabs">
+            <button class="trend-tab sel" data-ct="line" title="Curve / Line chart">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="1,12 5,7 8,9 12,3 15,5"/></svg>
+              Curve
+            </button>
+            <button class="trend-tab" data-ct="bar" title="Bar chart">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="8" width="3" height="6" rx="1"/><rect x="6" y="4" width="3" height="10" rx="1"/><rect x="11" y="6" width="3" height="8" rx="1"/></svg>
+              Bar
+            </button>
+          </div>
+          <div id="metricChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+      </div>
+      <div class="chart-wrap tall"><canvas id="cTrend"></canvas></div>
+      <div class="trend-legend" id="trendLegend"></div>
+    </div>
+  </div>
+
+  <!-- ── ROW 3: VIN type breakdown ── -->
+  <div class="panel-grid">
+    <div class="panel p-full">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h3>VIN type breakdown</h3>
+          <div class="panel-sub" id="typeBreakSub">by type · grouped bars or curves</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="trend-tabs" id="typeRangeTabs">
+            <button class="trend-tab" data-tr="today">Today</button>
+            <button class="trend-tab" data-tr="yesterday">Yesterday</button>
+            <button class="trend-tab" data-tr="last_7">Last 7d</button>
+            <button class="trend-tab" data-tr="this_month">This month</button>
+            <button class="trend-tab" data-tr="last_month">Last month</button>
+            <button class="trend-tab sel" data-tr="last_3_months">Last 3 months</button>
+          </div>
+          <div class="trend-tabs" id="typeTabs">
+            <button class="trend-tab sel" data-t="bar">Bar</button>
+            <button class="trend-tab" data-t="line">Curve</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap tall"><canvas id="cTypeMom"></canvas></div>
+      <div class="trend-legend" id="typeLegend"></div>
+    </div>
+  </div>
+
+  <!-- ── ROW 4: User efficiency MOM (the heatmap table style) ── -->
+  <div class="panel-grid">
+    <div class="panel p-full">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h3>User efficiency MOM</h3>
+          <div class="panel-sub" id="userEffSub">VINs processed per person per month · click row to drill</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="trend-tabs" id="userRangeTabs">
+            <button class="trend-tab" data-ur="today">Today</button>
+            <button class="trend-tab" data-ur="yesterday">Yesterday</button>
+            <button class="trend-tab" data-ur="last_7">Last 7d</button>
+            <button class="trend-tab" data-ur="this_month">This month</button>
+            <button class="trend-tab" data-ur="last_month">Last month</button>
+            <button class="trend-tab sel" data-ur="all">All time</button>
+          </div>
+          <div class="trend-tabs" id="userChartTypeTabs">
+            <button class="trend-tab sel" data-uct="bar">Bar</button>
+            <button class="trend-tab" data-uct="line">Curve</button>
+          </div>
+          <div class="trend-tabs" id="userMetricTabs">
+            <button class="trend-tab sel" data-u="vins">VINs</button>
+            <button class="trend-tab" data-u="images">Images</button>
+            <button class="trend-tab" data-u="live">Live VINs</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap tall"><canvas id="cUserEff"></canvas></div>
+      <div id="userLegend" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:center;"></div>
+    </div>
+  </div>
+
+
+  <!-- ── ROW 5: DMS Analytics ── -->
+  <div class="section-label" style="margin-top:8px;">DMS Analytics</div>
+  <!-- hidden stubs keep existing JS handlers alive -->
+  <canvas id="cDmsTrend" style="display:none"></canvas>
+  <canvas id="cDmsType"  style="display:none"></canvas>
+  <div id="dmsLegend"    style="display:none"></div>
+  <div id="dmsRangeTabs" style="display:none"></div>
+  <div id="dmsChartTypeTabs" style="display:none"></div>
+  <div class="panel-grid">
+    <div class="panel p-full" style="padding:0;">
+      <div class="panel-header" style="padding:14px 18px 12px;border-bottom:1px solid var(--line);margin-bottom:0;">
+        <div class="panel-title-wrap">
+          <h3>DMS summary</h3>
+          <div class="panel-sub" id="dmsTableSub">VINs &middot; enterprises &middot; rooftops per DMS &middot; click row to drill</div>
+        </div>
+      </div>
+      <!-- scrollable data rows -->
+      <div class="table-scroll" style="max-height:360px;overflow-y:auto;" id="dmsScrollWrap">
+        <table id="dmsMainTable" style="width:100%;">
+          <thead id="dmsTHead"></thead>
+          <tbody id="dmsTBody"><tr><td colspan="9" style="padding:30px;text-align:center;color:var(--muted)">Loading...</td></tr></tbody>
+        </table>
+      </div>
+      <!-- fixed totals row always visible at bottom -->
+      <div style="border-top:2px solid var(--line-2);">
+        <table id="dmsTotTable" style="width:100%;">
+          <tbody id="dmsTFoot"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ROW 6: Account movement summary ── -->
+  <div class="section-label" style="margin-top:8px;">Account Movement</div>
+  <div class="panel-grid" id="acctMovGrid">
+    <!-- KPI chips -->
+    <div class="panel p-full">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h3>Enterprise account changes</h3>
+          <div class="panel-sub" id="acctMovSub">comparing selected period vs equivalent previous period</div>
+        </div>
+      </div>
+      <!-- Summary chips row -->
+      <div id="acctMovChips" style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px;"></div>
+      <!-- Two tables side by side -->
+      <div style="display:grid;grid-template-columns:1fr 2px 1fr;gap:16px;align-items:start;">
+        <!-- Added -->
+        <div>
+          <div style="font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--green);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);"></span>
+            Added / Returned <span id="acctAddedCount" style="margin-left:4px;"></span>
+          </div>
+          <div class="table-scroll" style="max-height:280px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>Enterprise</th><th class="num">Segment</th><th class="num">VINs (current)</th><th class="num">CSM</th></tr></thead>
+              <tbody id="acctAddedBody"><tr><td colspan="4" style="padding:20px;text-align:center;color:var(--muted)">Loading...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <!-- Removed -->
+        <div style="background:var(--line);align-self:stretch;border-radius:1px;"></div>
+        <div>
+          <div style="font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--red);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);"></span>
+            Removed / Inactive <span id="acctRemovedCount" style="margin-left:4px;"></span>
+          </div>
+          <div class="table-scroll" style="max-height:280px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>Enterprise</th><th class="num">Segment</th><th class="num">VINs (prev)</th><th class="num">CSM</th></tr></thead>
+              <tbody id="acctRemovedBody"><tr><td colspan="4" style="padding:20px;text-align:center;color:var(--muted)">Loading...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ROW 6: Enterprise deep-dive table ── -->
+  <div class="panel-grid">
+    <div class="panel p-full" style="padding:0;">
+      <div class="panel-header" style="padding:14px 18px 12px;border-bottom:1px solid var(--line);margin-bottom:0;">
+        <div class="panel-title-wrap"><h3>Enterprise summary</h3><div class="panel-sub" id="entTableSub">linked with Master · click row to drill into VINs</div></div>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="entSearch" placeholder="Search enterprise…" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:400 13px 'Inter';color:var(--ink);outline:none;width:200px;">
+        </div>
+      </div>
+      <div class="table-scroll" style="max-height:420px;overflow-y:auto;" id="entScrollWrap">
+        <table id="entMainTable">
+          <thead id="entTHead"></thead>
+          <tbody id="entTBody"><tr><td colspan="9" class="empty" style="padding:40px;text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <div style="border-top:2px solid var(--line-2);">
+        <table id="entTotTable" style="width:100%;">
+          <tbody id="entTFoot"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ROW 7: User efficiency summary ── -->
+  <div class="panel-grid" style="margin-top:0;">
+    <div class="panel p-full" style="padding:0;">
+      <div class="panel-header" style="padding:14px 18px 12px;border-bottom:1px solid var(--line);margin-bottom:0;">
+        <div class="panel-title-wrap"><h3>User efficiency summary</h3><div class="panel-sub" id="userTableSub">VINs · images · live per person · click row to drill</div></div>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="userSearch" placeholder="Search person…" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:400 13px 'Inter';color:var(--ink);outline:none;width:200px;">
+        </div>
+      </div>
+      <div class="table-scroll" style="max-height:420px;overflow-y:auto;">
+        <table id="userSummaryTable">
+          <thead id="userTHead"></thead>
+          <tbody id="userTBody"><tr><td colspan="8" class="empty" style="padding:40px;text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <div style="border-top:2px solid var(--line-2);">
+        <table style="width:100%;"><tbody id="userTFoot"></tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ROW 8: Daily pivot table ── -->
+  <div class="section-label" style="margin-top:8px;">Daily pivot · Account &times; Person &times; Date</div>
+  <div class="panel-grid">
+    <div class="panel p-full" style="padding:0;">
+      <div class="panel-header" style="padding:14px 18px 12px;border-bottom:1px solid var(--line);margin-bottom:0;flex-wrap:wrap;gap:10px;">
+        <div class="panel-title-wrap">
+          <h3>VINs by Account &amp; Person</h3>
+          <div class="panel-sub" id="pivotSub">last 7 days · count of VINs per day</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <!-- Type chips multi-select -->
+          <div id="pivotTypeChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+          <!-- Date range tabs -->
+          <div class="trend-tabs" id="pivotRangeTabs">
+            <button class="trend-tab" data-pr="last_7">Last 7d</button>
+            <button class="trend-tab sel" data-pr="this_month">This month</button>
+            <button class="trend-tab" data-pr="last_month">Last month</button>
+          </div>
+          <!-- Search -->
+          <input type="text" id="pivotSearch" placeholder="Search account…" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:400 13px 'Inter';color:var(--ink);outline:none;width:180px;">
+        </div>
+      </div>
+      <!-- Pivot table scrolls both ways, tfoot fixed below -->
+      <div id="pivotScrollWrap" style="overflow:auto;max-height:480px;position:relative;">
+        <table id="pivotTable" style="border-collapse:collapse;white-space:nowrap;font-size:12px;table-layout:fixed;">
+          <thead id="pivotTHead"></thead>
+          <tbody id="pivotTBody"><tr><td style="padding:30px;text-align:center;color:var(--muted)">Loading...</td></tr></tbody>
+        </table>
+      </div>
+      <div style="border-top:2px solid var(--line-2);overflow-x:auto;" id="pivotFootWrap">
+        <table id="pivotFootTable" style="border-collapse:collapse;white-space:nowrap;font-size:12px;table-layout:fixed;">
+          <tbody id="pivotTFoot"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <!-- ── NDA Aging Table ── -->
+  <div class="section-label" style="margin-top:8px;">No Data Available · Account Aging</div>
+  <div class="panel-grid">
+    <div class="panel p-full" style="padding:0;">
+      <div class="panel-header" style="padding:14px 18px 12px;border-bottom:1px solid var(--line);margin-bottom:0;flex-wrap:wrap;gap:10px;">
+        <div class="panel-title-wrap">
+          <h3>NDA accounts</h3>
+          <div class="panel-sub" id="ndaSub">accounts with No Data Available VINs · aging since last NDA date</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div class="trend-tabs" id="ndaAgingFilter">
+            <button class="trend-tab sel" data-aging="all">All</button>
+            <button class="trend-tab" data-aging="7">7+ days</button>
+            <button class="trend-tab" data-aging="14">14+ days</button>
+            <button class="trend-tab" data-aging="30">30+ days</button>
+          </div>
+          <button id="ndaCsvBtn" style="display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:7px;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font:600 13px 'Inter';cursor:pointer;white-space:nowrap;">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h10v8l-3 3H3z"/><polyline points="10,11 10,14 13,11"/><line x1="6" y1="6" x2="10" y2="6"/><line x1="6" y1="9" x2="9" y2="9"/></svg>
+            Download CSV
+          </button>
+          <button id="ndaEmailBtn" style="display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:7px;background:var(--accent);color:#fff;border:none;font:600 13px 'Inter';cursor:pointer;white-space:nowrap;">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="14" height="10" rx="2"/><polyline points="1,5 8,9 15,5"/></svg>
+            Email list
+          </button>
+        </div>
+      </div>
+      <div class="table-scroll" id="ndaScrollWrap" style="overflow-y:auto;">
+        <table>
+          <thead id="ndaTHead"></thead>
+          <tbody id="ndaTBody"><tr><td colspan="6" style="padding:30px;text-align:center;color:var(--muted)">Loading...</td></tr></tbody>
+        </table>
+      </div>
+      <div style="border-top:2px solid var(--line-2);">
+        <table style="width:100%;"><tbody id="ndaTFoot"></tbody></table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ----------------------------------------
+// CONFIG
+// ----------------------------------------
+const SHEET_ID = '1_IwAbspIesz7p3VQ75MWPu-LkUQTvdE5yvamt816db0';
+
+// ----------------------------------------
+// UTILS
+// ----------------------------------------
+const $ = id => document.getElementById(id);
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num  = n => (n==null||isNaN(+n))?'—':(+n).toLocaleString();
+const numK = n => { if(!n) return '0'; if(n>=1000000) return (n/1000000).toFixed(1)+'M'; if(n>=1000) return (n/1000).toFixed(1)+'K'; return n.toLocaleString(); };
+const fmtShort = d => d?d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'';
+let isDark = true;
+
+// ----------------------------------------
+// STATE
+// ----------------------------------------
+let RAW_VIN = [];    // parsed rows from Data VIN Level-1
+let MASTER = [];     // parsed rows from Master
+let MASTER_MAP = {}; // enterpriseId -> masterRow
+const charts = {};
+const MONTHS_ORDER = [];
+
+const F = { from:null, to:null, preset:'last_30', seg:null, type:null, person:null, stage:'', entname:null, rooftop:null, dms:null };
+
+// ----------------------------------------
+// CARD-LEVEL FILTER OVERRIDE
+// ----------------------------------------
+// Cards with their own tabs/chips (Trend, VIN type breakdown, User efficiency,
+// DMS, Daily Pivot) normally inherit the main top-bar filters. The moment a
+// user touches one of that card's own controls, the card "detaches" from the
+// main filters and switches to the full unfiltered dataset (RAW_VIN) instead
+// of window._lastFilteredRows. Touching ANY main filter control again resets
+// every card back to inheriting the main filters.
+const cardOverride = new Set(); // card keys: 'trend','typeMom','user','dms','pivot'
+
+function detachCard(key){ cardOverride.add(key); }
+function resetCardOverrides(){ cardOverride.clear(); }
+function cardRows(key){ return cardOverride.has(key) ? RAW_VIN : (window._lastFilteredRows||[]); }
+
+let trendRange = 'last_3_months'; // owns the trend chart date range independently
+let userRange = 'all';
+let userChartMode = 'bar';
+let userPersonHidden = new Set();
+let dmsRange = 'all';
+let dmsChartMode = 'bar';
+let dmsHidden = new Set();
+let trendChartType = 'line'; // 'line' or 'bar'
+// trendMetrics: Set of active metrics — vins, images, enterprises, rooftops
+let trendMetrics = new Set(['vins','images']);
+let typeChartMode = 'bar'; // 'bar' = grouped bars, 'line' = curves
+let typeRange = 'last_3_months';
+let userMetric = 'vins';
+let entSortState = { col:'totalVins', dir:'desc' };
+
+// ----------------------------------------
+// CSV PARSER
+// ----------------------------------------
+function parseCSVRow(row){
+  const out=[]; let cur='',inQ=false;
+  for(let i=0;i<row.length;i++){
+    const ch=row[i];
+    if(ch==='"'){if(inQ&&row[i+1]==='"'){cur+='"';i++;}else inQ=!inQ;}
+    else if(ch===','&&!inQ){out.push(cur);cur='';}
+    else cur+=ch;
+  }
+  out.push(cur);return out;
+}
+function parseCSV(text){
+  const lines=text.trim().split('\n');
+  if(!lines.length)return[];
+  const headers=parseCSVRow(lines[0]).map(h=>h.trim());
+  return lines.slice(1).filter(l=>l.trim()).map(line=>{
+    const vals=parseCSVRow(line);
+    const obj={};
+    headers.forEach((h,i)=>{ obj[h]=(vals[i]??'').trim(); });
+    return obj;
+  });
+}
+
+// ----------------------------------------
+// DATE UTILS
+// ----------------------------------------
+function parseDate(s){
+  if(!s||!s.trim())return null;
+  const str=s.trim();
+  // Format: 13-Jun-26 or 13-Jun-2026
+  const m1=str.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})$/);
+  if(m1){
+    const months={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+    const yr=m1[3].length===2?2000+parseInt(m1[3]):parseInt(m1[3]);
+    return new Date(yr, months[m1[2]], parseInt(m1[1]));
+  }
+  // Format: 2026-06-13 or 2026/06/13
+  const m2=str.match(/^(\d{4})[\-\/](\d{2})[\-\/](\d{2})/);
+  if(m2) return new Date(+m2[1],+m2[2]-1,+m2[3]);
+  // Format: 13/06/2026 or 06/13/2026 — try ISO first
+  const d=new Date(str);
+  if(!isNaN(d.getTime())) return midnight(d);
+  return null;
+}
+function midnight(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+const PLABELS={all:'All time',today:'Today',yesterday:'Yesterday',last_7:'Last 7 days',this_month:'This month',last_month:'Last month',last_30:'Last 30 days',last_3_months:'Last 3 months',last_6_months:'Last 6 months',this_year:'This year',custom:'Custom range'};
+
+function presetRange(p){
+  const now=new Date(), tod=midnight(now);
+  const ago=n=>{const d=new Date(tod);d.setDate(tod.getDate()-n);return d;};
+  if(p==='all')              return{from:null,to:null};
+  if(p==='today')            return{from:new Date(tod),to:new Date(tod)};
+  if(p==='yesterday')        return{from:ago(1),to:ago(1)};
+  if(p==='last_7')           return{from:ago(6),to:new Date(tod)};
+  if(p==='last_30')          return{from:ago(29),to:new Date(tod)};
+  if(p==='this_month')       return{from:new Date(now.getFullYear(),now.getMonth(),1),to:new Date(tod)};
+  if(p==='last_month')       return{from:new Date(now.getFullYear(),now.getMonth()-1,1),to:new Date(now.getFullYear(),now.getMonth(),0)};
+  if(p==='last_3_months')    return{from:new Date(now.getFullYear(),now.getMonth()-3,1),to:new Date(tod)};
+  if(p==='last_6_months')    return{from:new Date(now.getFullYear(),now.getMonth()-6,1),to:new Date(tod)};
+  if(p==='this_year')        return{from:new Date(now.getFullYear(),0,1),to:new Date(tod)};
+  return{from:null,to:null};
+}
+
+function passesDateFilter(d){
+  if(!d)return false;
+  if(F.from && d<F.from)return false;
+  if(F.to   && d>new Date(F.to.getTime()+86399999))return false;
+  return true;
+}
+
+// ----------------------------------------
+// LOADING UI
+// ----------------------------------------
+function setLoading(on,msg='Loading…',pct=0){
+  $('loadMsg').textContent=msg;
+  $('progressBar').style.width=pct+'%';
+  $('loadOverlay').classList.toggle('show',on);
+}
+function showErr(msg){$('errBox').innerHTML=msg?`<div class="err">${esc(msg)}</div>`:'';}
+
+// ----------------------------------------
+// DATA FETCH
+// ----------------------------------------
+async function fetchCSV(sheetName, pct){
+  setLoading(true,`Loading "${sheetName}"…`,pct);
+  // Use export endpoint with hardcoded gid — this bypasses any active Google Sheets
+  // row filters entirely. gviz/tq respects filters and returns filtered rows only.
+  const GID_MAP = {
+    'Master':           '342878907',
+    'Data VIN Level-1': '1350286518',
+  };
+  const gid = GID_MAP[sheetName];
+  const url = gid
+    ? `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&_=${Date.now()}`
+    : `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}&tq=select%20*&_=${Date.now()}`;
+  const resp=await fetch(url,{cache:'no-store'});
+  if(!resp.ok)throw new Error(`HTTP ${resp.status} for "${sheetName}". Publish the sheet publicly first (File → Share → Publish to web).`);
+  return resp.text();
+}
+
+async function loadAll(){
+  $('syncBtn').disabled=true; $('syncBtn').textContent='Syncing…';
+  showErr('');
+  try{
+    setLoading(true,'Loading Master sheet…',10);
+    const masterText=await fetchCSV('Master',10);
+    MASTER=parseCSV(masterText);
+    MASTER_MAP={};
+    const catalogueEids=new Set(); // Team IDs where Stage=Catalogue
+    MASTER.forEach(r=>{
+      // Key by Team ID (rooftop-level, unique) — falls back to Enterprise ID
+      const tid=(r['Team ID']||'').trim();
+      const eid=(r['Enterprise ID']||'').trim();
+      const key=tid||eid;
+      if(!key) return;
+      MASTER_MAP[key]=r;
+      if((r['Stage']||'').trim().toLowerCase()==='catalogue') catalogueEids.add(key);
+    });
+    window._catalogueEids=catalogueEids;
+
+    setLoading(true,'Loading VIN Level-1 data…',35);
+    const vinText=await fetchCSV('Data VIN Level-1',35);
+    setLoading(true,'Parsing rows…',60);
+    const rawRows=parseCSV(vinText);
+
+    // Attach parsed date + master data to each row
+    setLoading(true,'Building dataset…',75);
+    RAW_VIN=[];
+    const allDates=new Set();
+    for(const r of rawRows){
+      const d=parseDate(r['Date']);
+      r._date=d;
+      // Store local date key to avoid UTC timezone shift (e.g. IST UTC+5:30)
+      r._dateKey=d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:null;
+      r._month=d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`:null;
+      // Enrich from Master
+      const mid=(r['Enterprise ID']||'').trim();
+      const mtid=(r['Team ID']||'').trim();
+      const mkey=mtid&&MASTER_MAP[mtid]?mtid:mid; // prefer Team ID lookup
+      const m=MASTER_MAP[mkey];
+      r._masterStage=(m&&m['Account Stage'])||'';
+      r._masterSegment=(m&&(m['customer_segment']||r['customer_segment']))||r['customer_segment']||'';
+      r._dms=(r['DMS']||'').trim();
+      // Catalogue: check if this specific rooftop (Team ID) or enterprise is in Catalogue stage
+      r._catalogueStage=(window._catalogueEids&&(window._catalogueEids.has(mtid)||window._catalogueEids.has(mid)))?'Catalogue':'';
+      RAW_VIN.push(r);
+      if(r._month) allDates.add(r._month);
+    }
+
+    // Build sorted months list
+    MONTHS_ORDER.length=0;
+    [...allDates].sort().forEach(m=>MONTHS_ORDER.push(m));
+
+    // Populate multi-selects
+    populateFilters();
+
+    setLoading(true,'Rendering…',90);
+    $('syncInfo').textContent=`Synced ${new Date().toLocaleTimeString()} · ${num(RAW_VIN.length)} VINs`;
+    refresh();
+  }catch(err){
+    showErr(err.message);
+    console.error(err);
+  }finally{
+    setLoading(false,'Done',100);
+    $('syncBtn').disabled=false; $('syncBtn').textContent='Sync';
+  }
+}
+
+// ----------------------------------------
+// FILTER POPULATION
+// ----------------------------------------
+function dedupeCI(arr){
+  // Keep first occurrence of each value when compared case-insensitively
+  const seen = new Map(); // lowercase -> canonical
+  arr.forEach(v => {
+    const k = v.toLowerCase().trim();
+    if(!seen.has(k)) seen.set(k, v);
+  });
+  return [...seen.values()].sort((a,b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}
+
+function getOptionVals(field, rows){
+  // Extract unique values for a filter field from a given row set
+  switch(field){
+    case 'entname': return dedupeCI(rows.map(r=>(r['Account Name']||'').trim()).filter(Boolean));
+    case 'rooftop': return dedupeCI(rows.map(r=>(r['Team ID']||'').trim()).filter(Boolean));
+    case 'seg':     return dedupeCI(rows.map(r=>r._masterSegment).filter(s=>s&&s!=='#N/A'));
+    case 'type':    return dedupeCI(rows.map(r=>r['Type']).filter(Boolean));
+    case 'person':  return dedupeCI(rows.map(r=>r['Person Responsible']).filter(Boolean));
+    case 'dms':     return dedupeCI(rows.map(r=>(r['DMS']||'').trim()).filter(Boolean));
+    default:        return [];
+  }
+}
+
+function getMsForField(field){
+  return ALL_MS.find(ms=>ms.field===field);
+}
+
+// Called once on initial load — sets options from full dataset, show/hide search based on count
+function populateFilters(){
+  ALL_MS.forEach(ms=>{
+    const vals = getOptionVals(ms.field, RAW_VIN);
+    ms.setOptions(vals, vals.length+' options', vals.length+' options'); // label overridden below
+    // Show/hide search input based on count
+    const def = ALL_MS_DEFS.find(d=>d.field===ms.field);
+    if(def && def.searchId){
+      const el = $(def.searchId);
+      if(el && el.parentElement) el.parentElement.style.display = vals.length > 3 ? '' : 'none';
+    }
+  });
+  // Set readable plural labels
+  const labels = {entname:'enterprises',rooftop:'rooftops',seg:'segments',type:'types',person:'persons',dms:'DMS'};
+  ALL_MS.forEach(ms=>{ ms.pluralLabel = labels[ms.field]||ms.field; ms.singularLabel = labels[ms.field]||ms.field; ms.refreshTrigger(); });
+}
+
+// Cascade: when one filter changes, recompute options for all OTHER filters
+// using rows that pass all filters EXCEPT the one being recalculated
+function cascadeFilters(changedField){
+  ALL_MS.forEach(ms=>{
+    if(ms.field === changedField) return; // don't touch the one that just changed
+    // Build a "partial" filter — everything except this field and date (date doesn't affect options)
+    const partialRows = RAW_VIN.filter(r=>{
+      // Check all filters except ms.field (and except date for speed)
+      for(const other of ALL_MS){
+        if(other.field === ms.field) continue; // skip self
+        const sel = F[other.field];
+        if(!sel || sel.size === 0) continue; // all = no restriction
+        if(!setHasCI(sel, getRowVal(r, other.field))) return false;
+      }
+      if(F.stage && r._masterStage.toLowerCase().trim() !== F.stage.toLowerCase().trim()) return false;
+      return true;
+    });
+
+    const newVals = getOptionVals(ms.field, partialRows);
+
+    // Preserve existing selection — keep only values that still exist
+    const curSel = F[ms.field];
+    if(curSel !== null && curSel !== undefined){
+      const stillValid = new Set([...curSel].filter(v=>
+        newVals.some(nv=>nv.toLowerCase().trim()===v.toLowerCase().trim())
+      ));
+      F[ms.field] = stillValid.size === newVals.length ? null : stillValid;
+    }
+
+    // Update the dropdown options
+    ms.setOptionsKeepSel(newVals);
+
+    // Show/hide search
+    const def = ALL_MS_DEFS.find(d=>d.field===ms.field);
+    if(def && def.searchId){
+      const el = $(def.searchId);
+      if(el && el.parentElement) el.parentElement.style.display = newVals.length > 3 ? '' : 'none';
+    }
+  });
+}
+
+function getRowVal(r, field){
+  switch(field){
+    case 'entname': return (r['Account Name']||'').trim();
+    case 'rooftop': return (r['Team ID']||'').trim();
+    case 'seg':     return r._masterSegment||'';
+    case 'type':    return r['Type']||'';
+    case 'person':  return r['Person Responsible']||'';
+    case 'dms':     return (r['DMS']||'').trim();
+    default:        return '';
+  }
+}
+
+// ----------------------------------------
+// FILTERING
+// ----------------------------------------
+// Case-insensitive Set lookup helper
+function setHasCI(set, val){
+  if(!set||set.size===0) return false;
+  const lv=(val||'').toLowerCase().trim();
+  for(const s of set){ if(s.toLowerCase().trim()===lv) return true; }
+  return false;
+}
+
+function passesFilters(r){
+  if(F.from||F.to){ if(!r._date||!passesDateFilter(r._date)) return false; }
+  if(F.seg     && F.seg.size>0     && !setHasCI(F.seg,     r._masterSegment))           return false;
+  if(F.type    && F.type.size>0    && !setHasCI(F.type,    r['Type']))                  return false;
+  if(F.person  && F.person.size>0  && !setHasCI(F.person,  r['Person Responsible']))    return false;
+  if(F.stage   && r._masterStage.toLowerCase().trim()!==F.stage.toLowerCase().trim())   return false;
+  if(F.entname && F.entname.size>0 && !setHasCI(F.entname, r['Account Name']))          return false;
+  if(F.rooftop && F.rooftop.size>0 && !setHasCI(F.rooftop, r['Team ID']))               return false;
+  if(F.dms     && F.dms.size>0     && !setHasCI(F.dms,     r['DMS']))                   return false;
+  return true;
+}
+
+// ----------------------------------------
+// AGGREGATION
+// ----------------------------------------
+function aggregate(rows){
+  const monthMap={};
+  const entMap={};
+  const personMonthMap={};
+  let totalVins=0,totalImages=0;
+  const allEnts=new Set(), allRooftops=new Set();
+
+  for(const r of rows){
+    const mk=r._month;
+    const entId=(r['Enterprise ID']||'').trim();
+    const teamId=(r['Team ID']||'').trim();
+    const person=(r['Person Responsible']||'(unassigned)').trim();
+    const type=(r['Type']||'').trim();
+    const imgs=parseInt(r['Image Count'])||0;
+
+    totalVins++;
+    totalImages+=imgs;
+    allEnts.add(entId);
+    allRooftops.add(teamId);
+
+    if(mk){
+      if(!monthMap[mk]) monthMap[mk]={vins:0,images:0,ents:new Set(),rooftops:new Set(),typeMap:{}};
+      monthMap[mk].vins++;
+      monthMap[mk].images+=imgs;
+      if(entId) monthMap[mk].ents.add(entId);
+      if(teamId) monthMap[mk].rooftops.add(teamId);
+      monthMap[mk].typeMap[type]=(monthMap[mk].typeMap[type]||0)+1;
+    }
+
+    // per-enterprise
+    if(entId){
+      if(!entMap[entId]) entMap[entId]={totalVins:0,totalImages:0,rooftops:new Set(),typeMap:{},dmsSet:{}};
+      entMap[entId].totalVins++;
+      entMap[entId].totalImages+=imgs;
+      if(teamId) entMap[entId].rooftops.add(teamId);
+      entMap[entId].typeMap[type]=(entMap[entId].typeMap[type]||0)+1;
+      const rowDms=(r['DMS']||'').trim(); if(rowDms) entMap[entId].dmsSet[rowDms]=(entMap[entId].dmsSet[rowDms]||0)+1;
+    }
+
+    // per-person per-month
+    if(!personMonthMap[person]) personMonthMap[person]={};
+    if(mk){
+      if(!personMonthMap[person][mk]) personMonthMap[person][mk]={vins:0,images:0,live:0};
+      personMonthMap[person][mk].vins++;
+      personMonthMap[person][mk].images+=imgs;
+      if(type==='Live') personMonthMap[person][mk].live++;
+    }
+  }
+
+  // Flatten monthMap
+  const months={};
+  for(const [mk,v] of Object.entries(monthMap)){
+    months[mk]={ vins:v.vins, images:v.images, ents:v.ents.size, rooftops:v.rooftops.size, typeMap:v.typeMap };
+  }
+
+  // Flatten entMap
+  const ents={};
+  for(const [id,v] of Object.entries(entMap)){
+    const m=MASTER_MAP[id]||{};
+    ents[id]={
+      name:(m['Enterprise Name']||RAW_VIN.find(r=>(r['Enterprise ID']||'').trim()===id)?.['Account Name']||id),
+      totalVins:v.totalVins, totalImages:v.totalImages,
+      rooftops:v.rooftops.size,
+      segment:(m['customer_segment']||''),
+      stage:(m['Account Stage']||''),
+      csm:(m['CSM']||''),
+      typeMap:v.typeMap,
+      liveVins:v.typeMap['Live']||0,
+      dmsDownload:v.typeMap['DMS Download']||0,
+      dmsName:Object.keys(v.dmsSet).sort((a,b)=>v.dmsSet[b]-v.dmsSet[a])[0]||'',
+    };
+  }
+
+  return{ totalVins, totalImages, totalEnts:allEnts.size, totalRooftops:allRooftops.size, months, ents, personMonthMap };
+}
+
+function r_name(rows, entId){
+  const r=rows.find(r=>(r['Enterprise ID']||'').trim()===entId);
+  return r?r['Account Name']||'':'';
+}
+
+// ----------------------------------------
+// CHART HELPERS
+// ----------------------------------------
+Chart.defaults.font.family="'Inter',sans-serif";
+function getPal(){
+  const s=getComputedStyle(document.documentElement);
+  const g=k=>s.getPropertyValue('--'+k).trim();
+  return{ink:g('ink'),muted:g('muted'),line:g('line'),accent:g('accent'),
+    green:g('green'),amber:g('amber'),red:g('red'),orange:g('orange'),
+    purple:g('purple'),cyan:g('cyan'),surface:g('surface')};
+}
+function killChart(id){if(charts[id]){charts[id].destroy();delete charts[id];}}
+function hexToRgba(hex,a){
+  const h=String(hex||'').replace('#','');
+  if(h.length!==6)return`rgba(107,158,255,${a})`;
+  return`rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`;
+}
+
+function mkMonthLabels(months){
+  return months.map(mk=>{
+    const [y,m]=mk.split('-');
+    return new Date(+y,+m-1,1).toLocaleDateString('en-US',{month:'short',year:'2-digit'});
+  });
+}
+
+function mkDelta(curr,prev){
+  if(prev==null||prev===0)return{pct:null,dir:'flat'};
+  const pct=((curr-prev)/prev)*100;
+  return{pct:Math.abs(pct).toFixed(1),dir:pct>0?'up':pct<0?'down':'flat'};
+}
+
+// ----------------------------------------
+// RENDER KPIs
+// ----------------------------------------
+function renderKPIs(k, months, momMonths){
+  // momMonths: aggregated WITHOUT date filter — used for MOM delta only.
+  // k: the fully filtered aggregate — main values shown in cards.
+  const sortedAll=MONTHS_ORDER.filter(mk=>momMonths[mk]);
+  const latestMk=sortedAll[sortedAll.length-1]||null;
+  const prevMk=latestMk?(sortedAll[sortedAll.indexOf(latestMk)-1]||null):null;
+  const cur=latestMk&&momMonths[latestMk]?momMonths[latestMk]:{vins:0,images:0,ents:0,rooftops:0};
+  const prev=prevMk&&momMonths[prevMk]?momMonths[prevMk]:null;
+  const prevLabel=prev?('vs '+fmtMk(prevMk)):'vs prev month';
+  const curLabel=latestMk?fmtMk(latestMk):'latest';
+
+  // Determine label for card: if date filter is a single period use that, else "in view"
+  const hasDateFilter = !!(F.from || F.to);
+  const periodLabel = hasDateFilter ? (PLABELS[F.preset]||'filtered') : (curLabel);
+
+  function kpiHtml(label,value,cls,delta,sub){
+    let dHtml;
+    if(delta.pct!=null){
+      const dir=delta.dir==='up'?'up':'down';
+      dHtml='<div class="kpi-delta '+dir+'">'+(dir==='up'?'↑':'↓')+' '+delta.pct+'%</div>';
+    } else {
+      dHtml='<div class="kpi-delta flat">no prev data</div>';
+    }
+    return '<div class="kpi"><div class="kpi-label">'+esc(label)+'</div>'
+      +'<div class="kpi-value '+cls+'">'+esc(value)+'</div>'
+      +dHtml+'<div class="kpi-sub">'+esc(sub)+'</div></div>';
+  }
+
+  // Main values = filtered totals (respects date filter)
+  const filtVins   = k.totalVins;
+  const filtImages = k.totalImages;
+  const filtEnts   = k.totalEnts;
+  const filtRoofs  = k.totalRooftops;
+  const filtAvg    = filtVins ? (filtImages/filtVins).toFixed(1) : null;
+
+  // Active persons in current filtered view
+  const activePersons = Object.keys(k.personMonthMap).filter(p=>p!=='(unassigned)').length;
+
+  // MOM deltas always compare latest full month vs previous full month (unfiltered by date)
+  const prevPersons = prev ? (()=>{
+    let c=0;
+    Object.entries(k.personMonthMap).forEach(([p,mm])=>{
+      if(p!=='(unassigned)'&&prevMk&&mm[prevMk]&&mm[prevMk].vins>0) c++;
+    });
+    return c;
+  })() : null;
+
+  const curAvg  = cur.vins  ? (cur.images  / cur.vins).toFixed(1)  : null;
+  const prevAvg = prev&&prev.vins ? (prev.images / prev.vins).toFixed(1) : null;
+  const avgDelta = (curAvg!=null&&prevAvg!=null)
+    ? mkDelta(parseFloat(curAvg), parseFloat(prevAvg))
+    : {pct:null, dir:'flat'};
+
+  $('kpiGrid').innerHTML=[
+    kpiHtml('VINs · '+periodLabel,       num(filtVins),     'green',  mkDelta(cur.vins,     prev&&prev.vins),     prevLabel),
+    kpiHtml('Images · '+periodLabel,     numK(filtImages),  'cyan',   mkDelta(cur.images,   prev&&prev.images),   prevLabel),
+    kpiHtml('Enterprises · '+periodLabel,num(filtEnts),     'blue',   mkDelta(cur.ents,     prev&&prev.ents),     prev?('prev: '+prev.ents+' · '+prevLabel):prevLabel),
+    kpiHtml('Rooftops · '+periodLabel,   num(filtRoofs),    'purple', mkDelta(cur.rooftops, prev&&prev.rooftops), prev?('prev: '+prev.rooftops+' · '+prevLabel):prevLabel),
+    kpiHtml('Avg Images / VIN',          filtAvg!=null?filtAvg:'—','amber', avgDelta,        prevLabel),
+    kpiHtml('Active Persons',            num(activePersons),'',       prevPersons!=null?mkDelta(activePersons,prevPersons):{pct:null,dir:'flat'}, prevPersons!=null?('prev: '+prevPersons+' · '+prevLabel):prevLabel),
+  ].join('');
+}
+function fmtMk(mk){
+  if(!mk)return'—';
+  const [y,m]=mk.split('-');
+  return new Date(+y,+m-1,1).toLocaleDateString('en-US',{month:'short',year:'numeric'});
+}
+
+// ----------------------------------------
+// TREND CHART  (day or month granularity based on range)
+// ----------------------------------------
+function buildTrendBuckets(rows, range){
+  // Returns array of {label, vins, images}
+  // <=30 day ranges  -> one bucket per day
+  // month+ ranges    -> one bucket per month
+  const now=new Date(), tod=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const ago=n=>{const d=new Date(tod);d.setDate(tod.getDate()-n);return d;};
+
+  let from, to, granularity;
+  if(range==='today')         { from=new Date(tod); to=new Date(tod); granularity='day'; }
+  else if(range==='yesterday'){ from=ago(1); to=ago(1); granularity='day'; }
+  else if(range==='last_7')   { from=ago(6); to=new Date(tod); granularity='day'; }
+  else if(range==='this_month'){ from=new Date(now.getFullYear(),now.getMonth(),1); to=new Date(tod); granularity='day'; }
+  else if(range==='last_month'){ from=new Date(now.getFullYear(),now.getMonth()-1,1); to=new Date(now.getFullYear(),now.getMonth(),0); granularity='day'; }
+  else if(range==='last_3_months'){ from=new Date(now.getFullYear(),now.getMonth()-2,1); to=new Date(tod); granularity='month'; }
+  else if(range==='last_6_months'){ from=new Date(now.getFullYear(),now.getMonth()-5,1); to=new Date(tod); granularity='month'; }
+  else { from=new Date(now.getFullYear(),0,1); to=new Date(tod); granularity='month'; } // all/year
+
+  const buckets=[];
+  function localKey(d){
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  }
+  if(granularity==='day'){
+    const cur=new Date(from);
+    while(cur<=to){
+      const d=new Date(cur);
+      buckets.push({
+        label:d.toLocaleDateString('en-US',{month:'short',day:'numeric'}),
+        key:localKey(d),
+        vins:0,images:0,ents:new Set(),_rooftops:new Set(),typeMap:{},personMap:{}
+      });
+      cur.setDate(cur.getDate()+1);
+    }
+    for(const r of rows){
+      if(!r._date) continue;
+      const key=r._dateKey;
+      const b=buckets.find(b=>b.key===key);
+      if(b){
+        b.vins++;
+        b.images+=parseInt(r['Image Count'])||0;
+        if(r['Enterprise ID']) b.ents.add(r['Enterprise ID']);
+        if(r['Team ID']) b._rooftops.add(r['Team ID']);
+        const t=r['Type']||'Unknown';
+        b.typeMap[t]=(b.typeMap[t]||0)+1;
+        const p=r['Person Responsible']||'(unassigned)';
+        if(r['Team ID']){
+          if(!b.personMap[p]) b.personMap[p]=new Set();
+          b.personMap[p].add(r['Team ID']);
+        }
+      }
+    }
+  } else {
+    const cur=new Date(from.getFullYear(),from.getMonth(),1);
+    const endMo=new Date(to.getFullYear(),to.getMonth(),1);
+    while(cur<=endMo){
+      const mk=cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0');
+      const sameYear=cur.getFullYear()===now.getFullYear();
+      buckets.push({
+        label:cur.toLocaleDateString('en-US',sameYear?{month:'short'}:{month:'short',year:'2-digit'}),
+        key:mk, vins:0, images:0, ents:new Set(), _rooftops:new Set(), typeMap:{}, personMap:{}
+      });
+      cur.setMonth(cur.getMonth()+1);
+    }
+    for(const r of rows){
+      if(!r._month) continue;
+      const b=buckets.find(b=>b.key===r._month);
+      if(b){
+        b.vins++;
+        b.images+=parseInt(r['Image Count'])||0;
+        if(r['Enterprise ID']) b.ents.add(r['Enterprise ID']);
+        if(r['Team ID']) b._rooftops.add(r['Team ID']);
+        const t=r['Type']||'Unknown';
+        b.typeMap[t]=(b.typeMap[t]||0)+1;
+        const p=r['Person Responsible']||'(unassigned)';
+        if(r['Team ID']){
+          if(!b.personMap[p]) b.personMap[p]=new Set();
+          b.personMap[p].add(r['Team ID']);
+        }
+      }
+    }
+  }
+  // Convert Sets to counts, flatten personMap to rooftop counts per person
+  buckets.forEach(b=>{
+    b.enterprises=b.ents.size;
+    b.rooftops=b._rooftops.size;
+    b.personRooftops={};
+    Object.entries(b.personMap).forEach(([p,set])=>{ b.personRooftops[p]=set.size; });
+  });
+  return {buckets, granularity, from, to};
+}
+
+// Metric definitions for the trend chart
+const TREND_METRIC_DEFS = [
+  {key:'vins',       label:'VINs',        color:'#6b9eff', field:'vins'},
+  {key:'images',     label:'Images',      color:'#22d3ee', field:'images'},
+  {key:'enterprises',label:'Enterprises', color:'#c084fc', field:'enterprises'},
+  {key:'rooftops',   label:'Rooftops',    color:'#f5c265', field:'rooftops'},
+];
+
+function renderMetricChips(){
+  const wrap=$('metricChips');
+  if(!wrap) return;
+  wrap.innerHTML=TREND_METRIC_DEFS.map(m=>{
+    const on=trendMetrics.has(m.key);
+    return '<div class="metric-chip '+(on?'on':'off')+'" data-mk="'+m.key+'" style="'+(on?'color:'+m.color+';border-color:'+m.color+'':'')+'">'
+      +'<span class="chip-dot" style="background:'+m.color+'"></span>'+m.label+'</div>';
+  }).join('');
+  wrap.querySelectorAll('.metric-chip').forEach(chip=>{
+    chip.addEventListener('click',()=>{
+      detachCard('trend');
+      const key=chip.dataset.mk;
+      if(trendMetrics.has(key)){
+        // Only remove if at least 1 other metric will remain
+        if(trendMetrics.size>1) trendMetrics.delete(key);
+      } else {
+        trendMetrics.add(key);
+      }
+      renderMetricChips();
+      killChart('cTrend');
+      renderTrend(cardRows('trend'));
+    });
+  });
+}
+
+function renderTrend(rows){
+  killChart('cTrend');
+  if(!rows||!rows.length) return;
+  const {buckets, granularity} = buildTrendBuckets(rows, trendRange);
+  if(!buckets.length) return;
+
+  const PAL=getPal();
+  const labels=buckets.map(b=>b.label);
+  const ptBorder=isDark?PAL.ink:'#fff';
+  const ctx=$('cTrend').getContext('2d');
+
+  // Build datasets for each active metric
+  // Use left Y axis for VINs/Enterprises/Rooftops, right Y for Images (scale differs)
+  const activeMetrics=TREND_METRIC_DEFS.filter(m=>trendMetrics.has(m.key));
+  const hasImages=trendMetrics.has('images');
+  const hasNonImages=activeMetrics.some(m=>m.key!=='images');
+  const useY2=hasImages&&hasNonImages; // dual axis when mixing images with others
+
+  const isBar = trendChartType === 'bar';
+  const datasets=activeMetrics.map((m,i)=>{
+    const data=buckets.map(b=>b[m.field]||0);
+    const isImg=m.key==='images';
+    const isSingle=activeMetrics.length===1;
+    const g=ctx.createLinearGradient(0,0,0,340);
+    g.addColorStop(0,hexToRgba(m.color,.22));g.addColorStop(1,hexToRgba(m.color,0));
+    if(isBar){
+      return {
+        label:m.label, data,
+        backgroundColor:hexToRgba(m.color,.75),
+        borderColor:m.color, borderWidth:1,
+        borderRadius:4, maxBarThickness:activeMetrics.length>1?18:36,
+        yAxisID:useY2&&isImg?'y2':'y',
+        datalabels:{
+          anchor:'end', align:'end', clamp:true,
+          color:PAL.muted, font:{family:"'JetBrains Mono',monospace",size:9,weight:'600'},
+          formatter:v=>v>0?numK(v):'', padding:{top:2}
+        }
+      };
+    }
+    return {
+      label:m.label, data, borderColor:m.color,
+      backgroundColor:isSingle?g:'transparent',
+      yAxisID:useY2&&isImg?'y2':'y',
+      borderWidth:2.2, tension:0.35,
+      pointRadius:granularity==='day'?3:4, pointHoverRadius:7,
+      pointBackgroundColor:m.color, pointBorderColor:ptBorder, pointBorderWidth:0,
+      fill:isSingle,
+      datalabels:{
+        anchor:'end', align:i%2===0?'top':'bottom', clamp:true,
+        color:m.color, font:{family:"'JetBrains Mono',monospace",size:9,weight:'600'},
+        formatter:v=>v>0?numK(v):'', padding:{top:2,bottom:2}
+      }
+    };
+  });
+
+  const scales={
+    x:{offset:true,grid:{display:false},
+       stacked:isBar&&activeMetrics.length>1,
+       ticks:{font:{size:11},color:PAL.muted,autoSkip:true,maxRotation:granularity==='day'?30:0,maxTicksLimit:granularity==='day'?31:13}},
+    y:{position:'left',grid:{color:PAL.line,drawBorder:false},beginAtZero:true,
+       stacked:isBar&&activeMetrics.length>1,
+       ticks:{font:{size:11},color:PAL.muted,precision:0,padding:8,callback:v=>numK(v)}}
+  };
+  if(useY2&&!isBar){
+    scales.y2={position:'right',grid:{display:false},beginAtZero:true,
+      ticks:{font:{size:11},color:'#22d3ee',precision:0,padding:8,callback:v=>numK(v)}};
+  }
+
+  const TYPE_COLORS_TOOLTIP = {
+    'Live':'#4ade80','Console Upload':'#6b9eff','Console Download':'#22d3ee',
+    'DMS Download':'#f5c265','No Data Available':'#76767e'
+  };
+
+  charts.cTrend=new Chart($('cTrend'),{
+    type:isBar?'bar':'line',plugins:[ChartDataLabels],
+    data:{labels,datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      layout:{padding:{top:24,left:8,right:8}},
+      plugins:{legend:{display:false},
+        tooltip:{
+          backgroundColor:isDark?'#1c1c1f':'#ffffff',
+          titleColor:isDark?'#f0efe9':'#0b0b0c',
+          bodyColor:isDark?'#b0b0b8':'#404045',
+          borderColor:isDark?'#2a2a2f':'#e8e6df',
+          borderWidth:1,
+          padding:{top:10,bottom:10,left:12,right:12},
+          displayColors:true, boxPadding:5, cornerRadius:8,
+          callbacks:{
+            label: ctx => {
+              const base = ctx.dataset.label+': '+ctx.parsed.y.toLocaleString();
+              return base;
+            },
+            afterBody: items => {
+              if(!items.length) return [];
+              const idx = items[0].dataIndex;
+              const bucket = buckets[idx];
+              if(!bucket) return [];
+              const ttLines = [];
+
+              // VIN type breakdown — fixed display order
+              const vinItem = items.find(i=>i.dataset.label==='VINs');
+              if(vinItem && bucket.typeMap && Object.keys(bucket.typeMap).length){
+                const TYPE_ORDER = ['DMS Download','Console Upload','Console Download','DMS Upload','Live'];
+                const allTypes = Object.keys(bucket.typeMap);
+                const ordered = TYPE_ORDER.filter(t => bucket.typeMap[t]);
+                const others  = allTypes.filter(t => !TYPE_ORDER.includes(t) && bucket.typeMap[t])
+                                        .sort((a,b) => bucket.typeMap[b] - bucket.typeMap[a]);
+                ttLines.push('', '  VIN breakdown by type:');
+                [...ordered, ...others].forEach(type => {
+                  const count = bucket.typeMap[type] || 0;
+                  const pct = bucket.vins ? ((count/bucket.vins)*100).toFixed(0) : 0;
+                  ttLines.push('  '+type+': '+count.toLocaleString()+' ('+pct+'%)');
+                });
+              }
+
+              // Rooftops per person breakdown
+              const roofItem = items.find(i=>i.dataset.label==='Rooftops');
+              if(roofItem && bucket.personRooftops && Object.keys(bucket.personRooftops).length){
+                const sorted = Object.entries(bucket.personRooftops).sort((a,b)=>b[1]-a[1]);
+                ttLines.push('', '  Rooftops by person:');
+                sorted.forEach(([person, count]) => {
+                  const pct = bucket.rooftops ? ((count/bucket.rooftops)*100).toFixed(0) : 0;
+                  ttLines.push('  '+person+': '+count+' rooftop'+(count!==1?'s':'')+' ('+pct+'%)');
+                });
+              }
+
+              return ttLines;
+            }
+          }
+        },
+        datalabels:{display:true}},
+      scales
+    }
+  });
+
+  // Legend strip
+  $('trendLegend').innerHTML=activeMetrics.map(m=>{
+    const total=buckets.reduce((s,b)=>s+(b[m.field]||0),0);
+    return '<div class="trend-legend-item">'
+      +'<span class="ldot" style="background:'+m.color+'"></span>'
+      +'<span>'+m.label+': </span><span class="lval">'+numK(total)+'</span></div>';
+  }).join('');
+
+  const rangeLabels={'today':'Today','yesterday':'Yesterday','last_7':'Last 7 days',
+    'this_month':'This month','last_month':'Last month','last_3_months':'Last 3 months'};
+  $('trendSub').textContent=(rangeLabels[trendRange]||trendRange)+' · by '+(granularity==='day'?'day':'month')+' · '+buckets.length+' data points';
+  $('trendTitle').textContent='Trend';
+}
+
+// ----------------------------------------
+// ENT / ROOFTOP MOM BARS
+// ----------------------------------------
+function renderMomBar(canvasId, sortedMk, values, color, labelCb){
+  if(!$(canvasId)) return; // canvas removed from DOM
+  killChart(canvasId);
+  const PAL=getPal();
+  const labels=mkMonthLabels(sortedMk);
+  charts[canvasId]=new Chart($(canvasId),{
+    type:'bar',plugins:[ChartDataLabels],
+    data:{labels,datasets:[{data:values,backgroundColor:hexToRgba(color,.75),borderColor:color,
+      borderWidth:1,borderRadius:4,maxBarThickness:36,
+      datalabels:{anchor:'end',align:'end',color:PAL.muted,
+        font:{family:"'JetBrains Mono',monospace",size:9,weight:'600'},
+        formatter:v=>v>0?v.toLocaleString():'',clamp:true}}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      layout:{padding:{top:20}},
+      plugins:{legend:{display:false},
+        tooltip:{backgroundColor:PAL.ink,titleColor:isDark?'#0b0b0c':'#fff',bodyColor:isDark?'#0b0b0c':'#fff',padding:10,cornerRadius:6,
+          callbacks:{label:ctx=>labelCb?labelCb(ctx):`${ctx.parsed.y.toLocaleString()}`}},
+        datalabels:{display:true}},
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:10},color:PAL.muted,maxRotation:0,autoSkip:true}},
+        y:{grid:{color:PAL.line,drawBorder:false},beginAtZero:true,
+           ticks:{font:{size:10},color:PAL.muted,precision:0,padding:6,callback:v=>v.toLocaleString()}}}
+    }
+  });
+}
+
+function renderEntMom(months){
+  const sortedMk=MONTHS_ORDER.filter(mk=>months[mk]);
+  const PAL=getPal();
+  renderMomBar('cEntMom',sortedMk,sortedMk.map(mk=>months[mk].ents),PAL.accent);
+  renderMomBar('cRoofMom',sortedMk,sortedMk.map(mk=>months[mk].rooftops),PAL.purple);
+}
+
+// ----------------------------------------
+// TYPE BREAKDOWN MOM
+// ----------------------------------------
+const TYPE_COLORS_KEY=['Live','Console Upload','Console Download','DMS Download','No Data Available','Others'];
+function typeColor(t,PAL){
+  if(t==='Live')return PAL.green;
+  if(t==='Console Upload')return PAL.accent;
+  if(t==='Console Download')return PAL.cyan;
+  if(t==='DMS Download')return PAL.amber;
+  if(t==='No Data Available')return PAL.muted;
+  return PAL.red;
+}
+
+// TYPE ORDER for consistent display
+const TYPE_DISPLAY_ORDER = ['DMS Download','Console Upload','Console Download','Live','No Data Available'];
+
+// Track which types are hidden in the type breakdown chart
+let typeHidden = new Set(); // set of hidden type labels
+
+function renderTypeMom(rows){
+  killChart('cTypeMom');
+  if(!rows||!rows.length) return;
+
+  const {buckets, granularity} = buildTrendBuckets(rows, typeRange);
+  if(!buckets.length) return;
+
+  const PAL=getPal();
+  const labels=buckets.map(b=>b.label);
+  const ptBorder=isDark?PAL.ink:'#fff';
+
+  // Collect and order types
+  const allTypeSet=new Set();
+  buckets.forEach(b=>Object.keys(b.typeMap||{}).forEach(t=>allTypeSet.add(t)));
+  const orderedTypes=TYPE_DISPLAY_ORDER.filter(t=>allTypeSet.has(t));
+  const otherTypes=[...allTypeSet].filter(t=>!TYPE_DISPLAY_ORDER.includes(t)&&t).sort();
+
+  // Final type list (merge others if >1)
+  let typeList=[...orderedTypes];
+  let othersData=null;
+  if(otherTypes.length===1){ typeList.push(otherTypes[0]); }
+  else if(otherTypes.length>1){
+    typeList.push('Others');
+    othersData=buckets.map(b=>otherTypes.reduce((s,t)=>s+((b.typeMap&&b.typeMap[t])||0),0));
+  }
+
+  const isLine = typeChartMode==='line';
+  const visibleCount = typeList.filter(t=>!typeHidden.has(t)).length;
+
+  const makeDs = (t, color, dataOverride) => {
+    const data = dataOverride || buckets.map(b=>b.typeMap&&b.typeMap[t]?b.typeMap[t]:0);
+    const hidden = typeHidden.has(t);
+    return {
+      label:t, data,
+      hidden,
+      backgroundColor: isLine ? 'transparent' : hexToRgba(color, hidden?.3:.8),
+      borderColor: color,
+      borderWidth: isLine ? 2 : 1,
+      borderRadius: isLine ? 0 : 4,
+      maxBarThickness: 24,
+      tension: 0.35,
+      pointRadius: isLine ? 3 : 0,
+      pointHoverRadius: isLine ? 6 : 0,
+      pointBackgroundColor: color,
+      pointBorderColor: ptBorder,
+      fill: false,
+      datalabels:{
+        display: !hidden,
+        anchor: isLine ? 'end' : 'end',
+        align: isLine ? 'top' : 'end',
+        clamp: true,
+        color: PAL.muted,
+        font:{family:"'JetBrains Mono',monospace", size:9, weight:'600'},
+        formatter: v => v > 0 ? numK(v) : '',
+        padding:{top:1,bottom:1},
+      },
+    };
+  };
+
+  const datasets=typeList.map(t=>{
+    const color = t==='Others' ? PAL.red : typeColor(t,PAL);
+    return makeDs(t, color, t==='Others'?othersData:null);
+  });
+
+  charts.cTypeMom=new Chart($('cTypeMom'),{
+    type: isLine?'line':'bar', plugins:[ChartDataLabels],
+    data:{labels,datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      layout:{padding:{top:24,left:4,right:4}},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          backgroundColor:isDark?'#1c1c1f':'#ffffff',
+          titleColor:isDark?'#f0efe9':'#0b0b0c',
+          bodyColor:isDark?'#b0b0b8':'#404045',
+          borderColor:isDark?'#2a2a2f':'#e8e6df', borderWidth:1,
+          padding:{top:10,bottom:10,left:12,right:12},
+          displayColors:true,boxPadding:5,cornerRadius:8,
+          filter: item => !datasets[item.datasetIndex].hidden,
+          callbacks:{label:ctx=>ctx.dataset.label+': '+ctx.parsed.y.toLocaleString()}
+        },
+        datalabels:{display:true}
+      },
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:10},color:PAL.muted,maxRotation:granularity==='day'?30:0,autoSkip:true,maxTicksLimit:granularity==='day'?31:13}},
+        y:{grid:{color:PAL.line,drawBorder:false},beginAtZero:true,
+           ticks:{font:{size:10},color:PAL.muted,precision:0,padding:6,callback:v=>numK(v)}}
+      }
+    }
+  });
+
+  // Render clickable legend chips
+  const legend=$('typeLegend');
+  legend.innerHTML=typeList.map(t=>{
+    const color = t==='Others' ? PAL.red : typeColor(t,PAL);
+    const hidden = typeHidden.has(t);
+    return '<div class="type-legend-chip '+(hidden?'inactive':'active')+'" data-type="'+esc(t)+'" style="color:'+color+';border-color:'+(hidden?'var(--line)':color)+'">'
+      +'<span class="tl-dot" style="background:'+color+'"></span>'
+      +esc(t)+'</div>';
+  }).join('');
+
+  legend.querySelectorAll('.type-legend-chip').forEach(chip=>{
+    chip.addEventListener('click',()=>{
+      detachCard('typeMom');
+      const t=chip.dataset.type;
+      const currentlyHidden=typeHidden.has(t);
+      // Don't allow hiding all — must keep at least 1 visible
+      if(!currentlyHidden && typeList.filter(x=>!typeHidden.has(x)).length<=1) return;
+      if(currentlyHidden) typeHidden.delete(t); else typeHidden.add(t);
+      renderTypeMom(cardRows('typeMom'));
+    });
+  });
+
+  const rangeLabels={'today':'Today','yesterday':'Yesterday','last_7':'Last 7 days',
+    'this_month':'This month','last_month':'Last month','last_3_months':'Last 3 months'};
+  if($('typeBreakSub')) $('typeBreakSub').textContent=(rangeLabels[typeRange]||typeRange)+' · by '+(granularity==='day'?'day':'month')+' · '+(isLine?'curves':'grouped bars');
+}
+
+// ----------------------------------------
+// AVG IMAGES PER VIN
+// ----------------------------------------
+function renderImgPerVin(months){
+  if(!$('cImgPerVin')) return;
+  killChart('cImgPerVin');
+  const sortedMk=MONTHS_ORDER.filter(mk=>months[mk]);
+  if(!sortedMk.length)return;
+  const PAL=getPal();
+  const vals=sortedMk.map(mk=>months[mk].vins?+(months[mk].images/months[mk].vins).toFixed(1):0);
+  const ctx=$('cImgPerVin').getContext('2d');
+  const g=ctx.createLinearGradient(0,0,0,340);
+  g.addColorStop(0,hexToRgba(PAL.amber,.3));g.addColorStop(1,hexToRgba(PAL.amber,0));
+  charts.cImgPerVin=new Chart($('cImgPerVin'),{
+    type:'line',plugins:[ChartDataLabels],
+    data:{labels:mkMonthLabels(sortedMk),datasets:[{
+      label:'Avg Images/VIN',data:vals,borderColor:PAL.amber,backgroundColor:g,
+      borderWidth:2.2,tension:0.4,pointRadius:4,pointHoverRadius:7,
+      pointBackgroundColor:PAL.amber,pointBorderColor:isDark?PAL.ink:'#fff',fill:true,
+      datalabels:{anchor:'end',align:'top',clamp:true,color:PAL.amber,
+        font:{family:"'JetBrains Mono',monospace",size:10,weight:'700'},
+        formatter:v=>v>0?v:''}}]},
+    options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:24,left:4,right:4}},
+      plugins:{legend:{display:false},tooltip:{backgroundColor:PAL.ink,titleColor:isDark?'#0b0b0c':'#fff',bodyColor:isDark?'#0b0b0c':'#fff',padding:10,cornerRadius:6},datalabels:{display:true}},
+      scales:{x:{grid:{display:false},ticks:{font:{size:10},color:PAL.muted,maxRotation:0,autoSkip:true}},
+              y:{grid:{color:PAL.line,drawBorder:false},beginAtZero:true,ticks:{font:{size:10},color:PAL.muted,padding:6}}}}
+  });
+}
+
+// ----------------------------------------
+// USER HEATMAP
+// ----------------------------------------
+function renderUserHeatmap(personMonthMap){
+  renderUserChart();
+}
+
+function renderUserChart(){
+  killChart('cUserEff');
+  const canvas=$('cUserEff');
+  if(!canvas) return;
+  const rows=cardRows('user');
+  if(!rows.length) return;
+
+  const {buckets, granularity}=buildTrendBuckets(rows, userRange);
+  if(!buckets.length) return;
+
+  // Aggregate per-person per-bucket
+  const personData={}; // person -> array of values per bucket
+  for(const r of rows){
+    const p=(r['Person Responsible']||'').trim();
+    if(!p||p==='(unassigned)') continue;
+    let bKey=null;
+    if(granularity==='day'&&r._date) bKey=r._dateKey;
+    else if(granularity==='month'&&r._month) bKey=r._month;
+    if(!bKey) continue;
+    const b=buckets.find(bk=>bk.key===bKey);
+    if(!b) continue;
+    if(!personData[p]) personData[p]={};
+    if(!personData[p][bKey]) personData[p][bKey]={vins:0,images:0,live:0};
+    personData[p][bKey].vins++;
+    personData[p][bKey].images+=parseInt(r['Image Count'])||0;
+    if(r['Type']==='Live') personData[p][bKey].live++;
+  }
+
+  const persons=Object.keys(personData).sort();
+  if(!persons.length) return;
+
+  const PAL=getPal();
+  const isLine=userChartMode==='line';
+  const ptBorder=isDark?PAL.ink:'#fff';
+  const labels=buckets.map(b=>b.label);
+
+  const datasets=persons.map((p,i)=>{
+    const col=PERSON_COLORS[i%PERSON_COLORS.length];
+    const data=buckets.map(b=>{
+      const d=personData[p]&&personData[p][b.key];
+      return d?d[userMetric]||0:0;
+    });
+    const hidden=userPersonHidden.has(p);
+    return {
+      label:p, data, hidden,
+      backgroundColor: isLine?'transparent':hexToRgba(col, hidden?.2:.75),
+      borderColor: col,
+      borderWidth: isLine?2:1,
+      borderRadius: isLine?0:4,
+      maxBarThickness: 20,
+      tension: 0.35,
+      pointRadius: isLine?3:0,
+      pointHoverRadius: isLine?6:0,
+      pointBackgroundColor: col,
+      pointBorderColor: ptBorder,
+      fill: false,
+      spanGaps: false,
+      datalabels:{
+        display: !hidden,
+        anchor: isLine?'end':'end',
+        align: isLine?'top':'end',
+        clamp: true,
+        color: PAL.muted,
+        font:{family:"'JetBrains Mono',monospace",size:9,weight:'600'},
+        formatter: v=>v>0?numK(v):'',
+        padding:{top:1,bottom:1},
+      },
+    };
+  });
+
+  charts.cUserEff=new Chart(canvas,{
+    type: isLine?'line':'bar', plugins:[ChartDataLabels],
+    data:{labels,datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      layout:{padding:{top:24,left:4,right:4}},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          backgroundColor:isDark?'#1c1c1f':'#ffffff',
+          titleColor:isDark?'#f0efe9':'#0b0b0c',
+          bodyColor:isDark?'#b0b0b8':'#404045',
+          borderColor:isDark?'#2a2a2f':'#e8e6df',borderWidth:1,
+          padding:{top:10,bottom:10,left:12,right:12},
+          displayColors:true,boxPadding:5,cornerRadius:8,
+          filter:item=>!datasets[item.datasetIndex].hidden,
+          callbacks:{label:ctx=>ctx.dataset.label+': '+ctx.parsed.y.toLocaleString()}
+        },
+        datalabels:{display:true}
+      },
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:10},color:PAL.muted,maxRotation:granularity==='day'?30:0,autoSkip:true,maxTicksLimit:granularity==='day'?31:13}},
+        y:{grid:{color:PAL.line,drawBorder:false},beginAtZero:true,
+           ticks:{font:{size:10},color:PAL.muted,precision:0,padding:6,callback:v=>numK(v)}}
+      }
+    }
+  });
+
+  // Clickable legend chips
+  const legend=$('userLegend');
+  if(legend){
+    legend.innerHTML=persons.map((p,i)=>{
+      const col=PERSON_COLORS[i%PERSON_COLORS.length];
+      const hidden=userPersonHidden.has(p);
+      return '<div class="type-legend-chip '+(hidden?'inactive':'active')+'" data-person="'+esc(p)+'" style="color:'+col+';border-color:'+(hidden?'var(--line)':col)+'">'
+        +'<span class="tl-dot" style="background:'+col+'"></span>'+esc(p)+'</div>';
+    }).join('');
+    legend.querySelectorAll('.type-legend-chip').forEach(chip=>{
+      chip.addEventListener('click',()=>{
+        detachCard('user');
+        const p=chip.dataset.person;
+        const hidden=userPersonHidden.has(p);
+        if(!hidden&&persons.filter(x=>!userPersonHidden.has(x)).length<=1) return;
+        if(hidden) userPersonHidden.delete(p); else userPersonHidden.add(p);
+        renderUserChart();
+      });
+    });
+  }
+
+  const rangeLabels={'today':'Today','yesterday':'Yesterday','last_7':'Last 7 days',
+    'this_month':'This month','last_month':'Last month','all':'All time'};
+  const metricLabel=userMetric==='vins'?'VINs':userMetric==='images'?'Images':'Live VINs';
+  $('userEffSub').textContent=(rangeLabels[userRange]||userRange)+' · '+metricLabel+' per person · by '+(granularity==='day'?'day':'month')+' · click legend to filter';
+}
+
+
+// ----------------------------------------
+// PERSON TREND LINE
+// ----------------------------------------
+const PERSON_COLORS=['#6b9eff','#4ade80','#f5c265','#c084fc','#38bdf8','#f87171','#fb923c','#a3e635','#e879f9','#67e8f9'];
+
+function renderPersonTrend(personMonthMap){
+  if(!$('cPersonTrend')) return;
+  killChart('cPersonTrend');
+  const sortedMk=MONTHS_ORDER.filter(mk=>mk);
+  const persons=Object.keys(personMonthMap).filter(p=>p!=='(unassigned)').sort();
+  if(!persons.length||!sortedMk.length)return;
+  const PAL=getPal();
+  const ptBorder=isDark?PAL.ink:'#fff';
+
+  const datasets=persons.map((p,i)=>{
+    const col=PERSON_COLORS[i%PERSON_COLORS.length];
+    const data=sortedMk.map(mk=>{
+      const d=personMonthMap[p]&&personMonthMap[p][mk];
+      return d?d[userMetric]||0:null;
+    });
+    return{label:p,data,borderColor:col,backgroundColor:'transparent',
+      borderWidth:2,tension:0.35,pointRadius:3,pointHoverRadius:6,
+      pointBackgroundColor:col,pointBorderColor:ptBorder,pointBorderWidth:0,
+      spanGaps:false,
+      datalabels:{
+        anchor:'end',align:'top',clamp:true,color:col,
+        font:{family:"'JetBrains Mono',monospace",size:9,weight:'600'},
+        formatter:v=>v>0?numK(v):'',padding:{top:1}
+      }};
+  });
+
+  charts.cPersonTrend=new Chart($('cPersonTrend'),{
+    type:'line',plugins:[ChartDataLabels],
+    data:{labels:mkMonthLabels(sortedMk),datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      layout:{padding:{top:20,left:4,right:4}},
+      plugins:{
+        legend:{display:false},
+        tooltip:{backgroundColor:PAL.ink,titleColor:isDark?'#0b0b0c':'#fff',bodyColor:isDark?'#0b0b0c':'#fff',
+          padding:10,displayColors:true,boxPadding:4,cornerRadius:6,
+          callbacks:{label:ctx=>`${ctx.dataset.label}: ${ctx.parsed.y!=null?ctx.parsed.y.toLocaleString():'—'}`}},
+        datalabels:{display:true}
+      },
+      scales:{
+        x:{offset:true,grid:{display:false},ticks:{font:{size:11},color:PAL.muted,autoSkip:true,maxRotation:0}},
+        y:{grid:{color:PAL.line,drawBorder:false},beginAtZero:true,
+           ticks:{font:{size:11},color:PAL.muted,precision:0,padding:8,callback:v=>numK(v)}}
+      }
+    }
+  });
+
+  $('personTrendLegend').innerHTML=persons.map((p,i)=>
+    `<div class="trend-legend-item" style="cursor:pointer" onclick="drillPerson('${esc(p)}')">
+      <span class="ldot line" style="background:${PERSON_COLORS[i%PERSON_COLORS.length]}"></span>
+      <span>${esc(p)}</span>
+    </div>`
+  ).join('');
+  $('personTrendSub').textContent=`${userMetric==='vins'?'VINs':userMetric==='images'?'images':'live VINs'} per person per month`;
+}
+
+// ----------------------------------------
+// ENTERPRISE TABLE
+// ----------------------------------------
+let entTableData=[];
+function renderEntTable(ents){
+  entTableData=Object.entries(ents).map(([id,v])=>({id,...v}));
+  sortAndRenderEntTable();
+}
+
+function sortAndRenderEntTable(){
+  const q=($('entSearch').value||'').toLowerCase();
+  let data=entTableData.filter(r=>!q||(r.name+r.id+r.csm+r.dmsName).toLowerCase().includes(q));
+  data.sort((a,b)=>{
+    const av=a[entSortState.col]||0, bv=b[entSortState.col]||0;
+    const cmp=typeof av==='number'?av-bv:String(av).localeCompare(String(bv));
+    return entSortState.dir==='desc'?-cmp:cmp;
+  });
+
+  // Columns: removed Stage + Rooftops, added DMS + DMS Download
+  const cols=[
+    {key:'name',       label:'Enterprise',    cls:''},
+    {key:'segment',    label:'Segment',       cls:'num'},
+    {key:'dmsName',    label:'DMS',           cls:'num'},
+    {key:'totalVins',  label:'Total VINs',    cls:'num'},
+    {key:'liveVins',   label:'Live VINs',     cls:'num'},
+    {key:'dmsDownload',label:'DMS Download',  cls:'num'},
+    {key:'totalImages',label:'Images',        cls:'num'},
+    {key:'csm',        label:'CSM',           cls:''},
+  ];
+
+  $('entTHead').innerHTML='<tr>'+cols.map(c=>{
+    const isSorted=entSortState.col===c.key;
+    return '<th class="sortable '+(isSorted?'sorted ':'')+c.cls+'" data-sort="'+c.key+'">'+esc(c.label)+'<span class="sort-ind">'+(isSorted?(entSortState.dir==='desc'?'↓':'↑'):'↕')+'</span></th>';
+  }).join('')+'</tr>';
+
+  $('entTBody').innerHTML=!data.length
+    ?('<tr><td colspan="'+cols.length+'" style="padding:40px;text-align:center;color:var(--muted)">No results</td></tr>')
+    :data.map(r=>{
+      const segPill=r.segment?('<span class="pill '+(r.segment==='Ent'?'live':r.segment==='SMB'?'upload':'other')+'">'+esc(r.segment)+'</span>'):'—';
+      return '<tr data-eid="'+esc(r.id)+'" style="cursor:pointer">'
+        +'<td class="copy-cell" data-copy="'+esc(r.name)+'" title="'+esc(r.name)+'">'+esc(r.name||r.id)+'</td>'
+        +'<td class="td-num">'+segPill+'</td>'
+        +'<td class="td-num mono">'+esc(r.dmsName||'—')+'</td>'
+        +'<td class="td-num mono" style="color:var(--accent)">'+num(r.totalVins)+'</td>'
+        +'<td class="td-num mono" style="color:var(--green)">'+num(r.liveVins)+'</td>'
+        +'<td class="td-num mono" style="color:var(--amber)">'+num(r.dmsDownload)+'</td>'
+        +'<td class="td-num mono">'+numK(r.totalImages)+'</td>'
+        +'<td>'+esc(r.csm||'—')+'</td>'
+        +'</tr>';
+    }).join('');
+
+  // Sort click
+  $('entTHead').querySelectorAll('th.sortable').forEach(th=>{
+    th.addEventListener('click',()=>{
+      const col=th.dataset.sort;
+      if(entSortState.col===col) entSortState.dir=entSortState.dir==='desc'?'asc':'desc';
+      else{entSortState.col=col;entSortState.dir='desc';}
+      sortAndRenderEntTable();
+    });
+  });
+
+  // Totals row
+  if($('entTFoot')){
+    const totVins=data.reduce((s,r)=>s+r.totalVins,0);
+    const totLive=data.reduce((s,r)=>s+r.liveVins,0);
+    const totDmsDl=data.reduce((s,r)=>s+r.dmsDownload,0);
+    const totImgs=data.reduce((s,r)=>s+r.totalImages,0);
+    $('entTFoot').innerHTML='<tr style="font-weight:600;background:var(--surface-2)">'
+      +'<td class="mono" style="font-size:11px;letter-spacing:.06em;color:var(--muted);padding:10px 14px">TOTAL ('+data.length+')</td>'
+      +'<td class="td-num">—</td>'
+      +'<td class="td-num">—</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(totVins)+'</td>'
+      +'<td class="td-num mono" style="color:var(--green)">'+num(totLive)+'</td>'
+      +'<td class="td-num mono" style="color:var(--amber)">'+num(totDmsDl)+'</td>'
+      +'<td class="td-num mono">'+numK(totImgs)+'</td>'
+      +'<td>—</td>'
+      +'</tr>';
+    // Sync column widths
+    setTimeout(()=>{
+      const ths=$('entTHead').querySelectorAll('th');
+      const tds=$('entTFoot').querySelectorAll('td');
+      if(ths.length===tds.length) ths.forEach((th,i)=>{tds[i].style.width=th.offsetWidth+'px';tds[i].style.minWidth=th.offsetWidth+'px';});
+    },50);
+  }
+
+  $('entTableSub').textContent=data.length+' enterprises · linked with Master · click row to drill';
+}
+
+// ----------------------------------------
+// DRILL MODALS
+// ----------------------------------------
+function drillEnt(entId){
+  const filtered=RAW_VIN.filter(r=>passesFilters(r)&&(r['Enterprise ID']||'').trim()===entId);
+  const m=MASTER_MAP[entId]||{};
+  const name=m['Enterprise Name']||entId;
+  openModal(`${name}`,`${filtered.length} VINs in view · Enterprise ${entId}`,filtered,'ent');
+}
+
+function drillPerson(person){
+  const filtered=RAW_VIN.filter(r=>passesFilters(r)&&(r['Person Responsible']||'').trim()===person);
+  openModal(person,`${filtered.length} VINs processed`,filtered,'person');
+}
+
+let _modalRows=[];
+function openModal(title,sub,rows,mode){
+  _modalRows=rows;
+  $('modalTitle').textContent=title;
+  $('modalSub').textContent=sub.toUpperCase();
+  const totalVins=rows.length;
+  const totalImages=rows.reduce((s,r)=>s+(parseInt(r['Image Count'])||0),0);
+  const liveVins=rows.filter(r=>r['Type']==='Live').length;
+  $('modalStats').innerHTML=[
+    ['VINs',num(totalVins),''],
+    ['Images',numK(totalImages),''],
+    ['Live VINs',num(liveVins),'green'],
+    ['Avg Imgs/VIN',totalVins?(totalImages/totalVins).toFixed(1):'—',''],
+  ].map(([l,v,c])=>`<div><div class="modal-stat-label">${esc(l)}</div><div class="modal-stat-value" style="${c?'color:var(--'+c+')':''}">${v}</div></div>`).join('');
+
+  const cols=['Date','Account Name','VIN / Stock No.','Image Count','Type','Person Responsible','customer_segment'];
+  const displayRows=rows.slice(0,500);
+  $('modalBody').innerHTML=`<table>
+    <thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${displayRows.map(r=>`<tr>${cols.map(c=>{
+      const v=r[c]||'';
+      if(c==='Type')return`<td><span class="pill ${v==='Live'?'live':v==='Console Upload'?'upload':'other'}">${esc(v||'—')}</span></td>`;
+      if(c==='Image Count')return`<td class="td-num mono">${num(parseInt(v)||0)}</td>`;
+      return`<td title="${esc(v)}">${esc(v||'—')}</td>`;
+    }).join('')}</tr>`).join('')}</tbody>
+  </table>`;
+
+  $('modal').classList.add('show');
+}
+
+$('modal').addEventListener('click',e=>{if(e.target===$('modal'))$('modal').classList.remove('show');});
+$('modalClose').addEventListener('click',()=>$('modal').classList.remove('show'));
+
+// ----------------------------------------
+// MAIN PAINT
+// ----------------------------------------
+// ----------------------------------------
+// DMS ANALYTICS
+// ----------------------------------------
+const DMS_COLORS = ['#6b9eff','#4ade80','#f5c265','#c084fc','#38bdf8','#f87171','#fb923c','#a3e635','#22d3ee','#818cf8','#fbbf24'];
+
+function renderDmsAnalytics(){
+  var rows = cardRows('dms');
+  if(!rows.length) return;
+
+  // Aggregate per DMS
+  var dmsMap = {};
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i];
+    var dms=(r['DMS']||'').trim(); if(!dms) continue;
+    if(!dmsMap[dms]) dmsMap[dms]={vins:0,images:0,ents:{},teams:{},typeMap:{}};
+    dmsMap[dms].vins++;
+    dmsMap[dms].images+=parseInt(r['Image Count'])||0;
+    if(r['Enterprise ID']) dmsMap[dms].ents[r['Enterprise ID']]=1;
+    if(r['Team ID'])        dmsMap[dms].teams[r['Team ID']]=1;
+    var t=r['Type']||'Unknown';
+    dmsMap[dms].typeMap[t]=(dmsMap[dms].typeMap[t]||0)+1;
+  }
+  var dmsList=Object.keys(dmsMap).map(function(k){
+    var v=dmsMap[k];
+    return {name:k, vins:v.vins, images:v.images,
+      ents:Object.keys(v.ents).length, rooftops:Object.keys(v.teams).length,
+      typeMap:v.typeMap};
+  }).sort(function(a,b){return b.vins-a.vins;});
+  if(!dmsList.length) return;
+
+  if(!$('dmsTHead')||!$('dmsTBody')) return;
+
+  var cols=['DMS','Enterprises','Rooftops','Total VINs','Images','Live','Console Upload','Console Download','DMS Download'];
+  $('dmsTHead').innerHTML='<tr>'+cols.map(function(col){
+    return '<th class="'+(col!=='DMS'?'num':'')+' sortable" data-dcol="'+esc(col)+'">'+esc(col)+'<span class="sort-ind">&#x21D5;</span></th>';
+  }).join('')+'</tr>';
+
+  function getVal(d,col){
+    if(col==='DMS') return d.name;
+    if(col==='Enterprises') return d.ents;
+    if(col==='Rooftops') return d.rooftops;
+    if(col==='Total VINs') return d.vins;
+    if(col==='Images') return d.images;
+    return d.typeMap[col]||0;
+  }
+
+  var dmsSort={col:'Total VINs',dir:'desc'};
+
+  function renderRows(){
+    var sorted=[].concat(dmsList).sort(function(a,b){
+      var av=getVal(a,dmsSort.col), bv=getVal(b,dmsSort.col);
+      var cmp=typeof av==='string'?av.localeCompare(bv):av-bv;
+      return dmsSort.dir==='desc'?-cmp:cmp;
+    });
+
+    $('dmsTBody').innerHTML=sorted.map(function(d){
+      var live=d.typeMap['Live']||0;
+      var cu=d.typeMap['Console Upload']||0;
+      var cd=d.typeMap['Console Download']||0;
+      var dd=d.typeMap['DMS Download']||0;
+      return ['<tr style="cursor:pointer" data-dms="'+esc(d.name)+'">',
+        '<td><b>'+esc(d.name)+'</b></td>',
+        '<td class="td-num">'+num(d.ents)+'</td>',
+        '<td class="td-num">'+num(d.rooftops)+'</td>',
+        '<td class="td-num mono" style="color:var(--accent)">'+num(d.vins)+'</td>',
+        '<td class="td-num mono">'+numK(d.images)+'</td>',
+        '<td class="td-num" style="color:var(--green)">'+num(live)+'</td>',
+        '<td class="td-num" style="color:var(--accent)">'+num(cu)+'</td>',
+        '<td class="td-num" style="color:var(--cyan)">'+num(cd)+'</td>',
+        '<td class="td-num" style="color:var(--amber)">'+num(dd)+'</td>',
+        '</tr>'].join('');
+    }).join('');
+
+    // Click to drill
+    $('dmsTBody').querySelectorAll('tr[data-dms]').forEach(function(tr){
+      tr.addEventListener('click',function(){drillDms(tr.dataset.dms);});
+    });
+
+    // Totals footer
+    var totVins=0,totImages=0,totEnts=new Set(),totRoofs=new Set(),totLive=0,totCU=0,totCD=0,totDD=0;
+    rows.forEach(function(r){
+      var dms=(r['DMS']||'').trim(); if(!dms) return;
+      totVins++;
+      totImages+=parseInt(r['Image Count'])||0;
+      if(r['Enterprise ID']) totEnts.add(r['Enterprise ID']);
+      if(r['Team ID']) totRoofs.add(r['Team ID']);
+      var t=r['Type']||'';
+      if(t==='Live') totLive++;
+      if(t==='Console Upload') totCU++;
+      if(t==='Console Download') totCD++;
+      if(t==='DMS Download') totDD++;
+    });
+    if($('dmsTFoot')) $('dmsTFoot').innerHTML='<tr style="font-weight:600;background:var(--surface-2);border-top:2px solid var(--line-2);">'
+      +'<td style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">TOTAL</td>'
+      +'<td class="td-num">'+num(totEnts.size)+'</td>'
+      +'<td class="td-num">'+num(totRoofs.size)+'</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(totVins)+'</td>'
+      +'<td class="td-num mono">'+numK(totImages)+'</td>'
+      +'<td class="td-num" style="color:var(--green)">'+num(totLive)+'</td>'
+      +'<td class="td-num" style="color:var(--accent)">'+num(totCU)+'</td>'
+      +'<td class="td-num" style="color:var(--cyan)">'+num(totCD)+'</td>'
+      +'<td class="td-num" style="color:var(--amber)">'+num(totDD)+'</td>'
+      +'</tr>';
+
+    // Update sort indicators
+    $('dmsTHead').querySelectorAll('th.sortable').forEach(function(th){
+      th.classList.toggle('sorted',th.dataset.dcol===dmsSort.col);
+      var ind=th.querySelector('.sort-ind');
+      if(ind) ind.innerHTML=th.dataset.dcol===dmsSort.col?(dmsSort.dir==='desc'?'&#x2193;':'&#x2191;'):'&#x21D5;';
+    });
+
+    // Sync totals table column widths to match header
+    setTimeout(function(){
+      var mainThs=$('dmsTHead').querySelectorAll('th');
+      var totTds=$('dmsTFoot').querySelectorAll('td');
+      if(mainThs.length&&totTds.length===mainThs.length){
+        mainThs.forEach(function(th,i){
+          totTds[i].style.width=th.offsetWidth+'px';
+          totTds[i].style.minWidth=th.offsetWidth+'px';
+        });
+      }
+    },50);
+  }
+
+  renderRows();
+
+  // Sort on header click
+  $('dmsTHead').querySelectorAll('th.sortable').forEach(function(th){
+    th.addEventListener('click',function(){
+      if(dmsSort.col===th.dataset.dcol) dmsSort.dir=dmsSort.dir==='desc'?'asc':'desc';
+      else{dmsSort.col=th.dataset.dcol; dmsSort.dir='desc';}
+      renderRows();
+    });
+  });
+
+  if($('dmsTableSub')) $('dmsTableSub').textContent=dmsList.length+' DMS systems in view - click row to drill';
+}
+
+function drillDms(dmsName){
+  var filtered=(window._lastFilteredRows||[]).filter(function(r){
+    return ((r['DMS']||'').trim()===dmsName);
+  });
+  openModal(dmsName, filtered.length+' VINs', filtered, 'dms');
+}
+
+
+// ----------------------------------------
+// ACCOUNT MOVEMENT
+// ----------------------------------------
+function renderAccountMovement(){
+  var chips=$('acctMovChips'), addedBody=$('acctAddedBody'), removedBody=$('acctRemovedBody');
+  var addedCount=$('acctAddedCount'), removedCount=$('acctRemovedCount'), sub=$('acctMovSub');
+  if(!chips||!addedBody||!removedBody) return;
+
+  var allRows=RAW_VIN;
+  var fFrom=F.from, fTo=F.to;
+
+  // Need a date range to compare against
+  if(!fFrom&&!fTo){
+    chips.innerHTML='<div style="color:var(--muted);font-size:13px;padding:8px 0">Select a date range filter to see account movement</div>';
+    addedBody.innerHTML='<tr><td colspan="4" style="padding:20px;text-align:center;color:var(--muted)">Select date range</td></tr>';
+    removedBody.innerHTML='<tr><td colspan="4" style="padding:20px;text-align:center;color:var(--muted)">Select date range</td></tr>';
+    if(sub) sub.textContent='select a date range above to compare periods';
+    return;
+  }
+
+  // Current period
+  var curFrom=fFrom||new Date(0), curTo=fTo||new Date();
+  var curToDisplay=new Date(curTo.getTime());
+  curTo=new Date(curTo.getTime()+86399999); // end of day for filtering
+
+  // Previous period: same number of days, immediately before curFrom (no overlap, no gap)
+  var periodDays=Math.round((curToDisplay.getTime()-curFrom.getTime())/86400000)+1;
+  var prevTo=new Date(curFrom.getTime()-86400000); // day before curFrom
+  var prevFrom=new Date(prevTo.getTime()-(periodDays-1)*86400000); // same length
+
+  // Collect enterprise IDs active in each period (respecting other filters but ignoring date)
+  function getEntsInPeriod(from, to){
+    var ents={};
+    for(var i=0;i<allRows.length;i++){
+      var r=allRows[i];
+      if(!r._date) continue;
+      var d=r._date.getTime();
+      if(d<from.getTime()||d>to.getTime()) continue;
+      // Apply non-date filters
+      if(F.seg&&F.seg.size>0&&!setHasCI(F.seg,r._masterSegment)) continue;
+      if(F.type&&F.type.size>0&&!setHasCI(F.type,r['Type'])) continue;
+      if(F.person&&F.person.size>0&&!setHasCI(F.person,r['Person Responsible'])) continue;
+      if(F.stage&&r._masterStage.toLowerCase().trim()!==F.stage.toLowerCase().trim()) continue;
+      if(F.entname&&F.entname.size>0&&!setHasCI(F.entname,r['Account Name'])) continue;
+      if(F.dms&&F.dms.size>0&&!setHasCI(F.dms,r['DMS'])) continue;
+      var eid=(r['Enterprise ID']||'').trim(); if(!eid) continue;
+      if(!ents[eid]) ents[eid]={vins:0,name:r['Account Name']||eid};
+      ents[eid].vins++;
+    }
+    return ents;
+  }
+
+  var curEnts=getEntsInPeriod(curFrom, curTo);
+  var prevEnts=getEntsInPeriod(prevFrom, prevTo);
+  var curIds=Object.keys(curEnts);
+  var prevIds=Object.keys(prevEnts);
+
+  // Added: in current but NOT in previous
+  var added=curIds.filter(function(id){return !prevEnts[id];}).map(function(id){
+    var m=MASTER_MAP[id]||{};
+    return {id:id, name:m['Enterprise Name']||curEnts[id].name||id,
+      segment:m['customer_segment']||'', csm:m['CSM']||'', vins:curEnts[id].vins};
+  }).sort(function(a,b){return b.vins-a.vins;});
+
+  // Removed: in previous but NOT in current
+  var removed=prevIds.filter(function(id){return !curEnts[id];}).map(function(id){
+    var m=MASTER_MAP[id]||{};
+    return {id:id, name:m['Enterprise Name']||prevEnts[id].name||id,
+      segment:m['customer_segment']||'', csm:m['CSM']||'', vins:prevEnts[id].vins};
+  }).sort(function(a,b){return b.vins-a.vins;});
+
+  // Continued: in both
+  var continued=curIds.filter(function(id){return !!prevEnts[id];});
+
+  // Format period labels
+  function fmtPeriod(from,to){
+    return from.toLocaleDateString('en-GB',{day:'2-digit',month:'short'})
+      +' - '+to.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  }
+  var curLabel=fmtPeriod(curFrom, curToDisplay);
+  var prevLabel=fmtPeriod(prevFrom, prevTo);
+
+  // Summary chips
+  chips.innerHTML=[
+    {label:'Current period', val:curIds.length, sub:curLabel, color:'var(--accent)'},
+    {label:'Previous period', val:prevIds.length, sub:prevLabel, color:'var(--muted)'},
+    {label:'Added', val:added.length, sub:'active in current, not in prev', color:'var(--green)'},
+    {label:'Removed', val:removed.length, sub:'active in prev, not in current', color:'var(--red)'},
+    {label:'Continued', val:continued.length, sub:'active in both periods', color:'var(--amber)'},
+  ].map(function(k){
+    return '<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:14px 18px;min-width:150px;">'
+      +'<div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)">'+k.label+'</div>'
+      +'<div style="font-size:30px;font-weight:600;color:'+k.color+';margin-top:8px;font-variant-numeric:tabular-nums;">'+k.val+'</div>'
+      +'<div style="font-size:10px;color:var(--muted);margin-top:4px;">'+k.sub+'</div>'
+      +'</div>';
+  }).join('');
+
+  if(addedCount) addedCount.textContent='('+added.length+')';
+  if(removedCount) removedCount.textContent='('+removed.length+')';
+
+  function makeRows(list, vinLabel){
+    if(!list.length) return '<tr><td colspan="4" style="padding:20px;text-align:center;color:var(--muted)">None</td></tr>';
+    return list.map(function(r){
+      var segPill=r.segment?('<span class="pill '+(r.segment==='Ent'?'live':r.segment==='SMB'?'upload':'other')+'">'+esc(r.segment)+'</span>'):'—';
+      return '<tr style="cursor:pointer" data-eid="'+esc(r.id)+'">'
+        +'<td title="'+esc(r.name)+'">'+esc(r.name)+'</td>'
+        +'<td class="td-num">'+segPill+'</td>'
+        +'<td class="td-num mono" style="color:var(--accent)">'+num(r.vins)+'</td>'
+        +'<td>'+esc(r.csm||'—')+'</td>'
+        +'</tr>';
+    }).join('');
+  }
+
+  addedBody.innerHTML=makeRows(added, 'VINs (current)');
+  removedBody.innerHTML=makeRows(removed, 'VINs (prev)');
+
+  // Click to drill
+  [addedBody, removedBody].forEach(function(tbody){
+    tbody.querySelectorAll('tr[data-eid]').forEach(function(tr){
+      tr.addEventListener('click',function(){drillEnt(tr.dataset.eid);});
+    });
+  });
+
+  if(sub) sub.textContent='Current: '+curLabel+' vs Prev: '+prevLabel;
+}
+
+
+// ----------------------------------------
+// USER EFFICIENCY SUMMARY TABLE
+// ----------------------------------------
+let userTableData = [];
+let userSortState = {col:'totalVins', dir:'desc'};
+
+function renderUserSummaryTable(rows){
+  // Aggregate per person from filtered rows
+  const personMap = {};
+  for(const r of rows){
+    const p=(r['Person Responsible']||'').trim(); if(!p||p==='(unassigned)') continue;
+    if(!personMap[p]) personMap[p]={vins:0,images:0,live:0,cu:0,cd:0,dd:0,others:0,rooftops:new Set()};
+    personMap[p].vins++;
+    personMap[p].images+=parseInt(r['Image Count'])||0;
+    const t=r['Type']||'';
+    if(t==='Live')             personMap[p].live++;
+    else if(t==='Console Upload')   personMap[p].cu++;
+    else if(t==='Console Download') personMap[p].cd++;
+    else if(t==='DMS Download')     personMap[p].dd++;
+    else                            personMap[p].others++;
+    if(r['Team ID'])           personMap[p].rooftops.add(r['Team ID']);
+  }
+  userTableData=Object.entries(personMap).map(([name,v])=>({
+    name, totalVins:v.vins, totalImages:v.images,
+    dmsDl:v.dd, consoleUpload:v.cu, consoleDl:v.cd, liveVins:v.live, others:v.others,
+    rooftops:v.rooftops.size,
+    avgImgs:v.vins?Math.round(v.images/v.vins):0,
+  }));
+  sortAndRenderUserTable();
+}
+
+function sortAndRenderUserTable(){
+  if(!$('userTHead')||!$('userTBody')) return;
+  const q=($('userSearch').value||'').toLowerCase();
+  let data=userTableData.filter(r=>!q||r.name.toLowerCase().includes(q));
+  data.sort((a,b)=>{
+    const av=a[userSortState.col]||0, bv=b[userSortState.col]||0;
+    const cmp=typeof av==='number'?av-bv:String(av).localeCompare(String(bv));
+    return userSortState.dir==='desc'?-cmp:cmp;
+  });
+
+  const cols=[
+    {key:'name',         label:'Person',          cls:''},
+    {key:'totalVins',    label:'Total VINs',       cls:'num'},
+    {key:'totalImages',  label:'Images',           cls:'num'},
+    {key:'dmsDl',        label:'DMS Download',     cls:'num'},
+    {key:'consoleUpload',label:'Console Upload',   cls:'num'},
+    {key:'consoleDl',    label:'Console Download', cls:'num'},
+    {key:'liveVins',     label:'Live VINs',        cls:'num'},
+    {key:'others',       label:'Others',           cls:'num'},
+    {key:'avgImgs',      label:'Avg Imgs/VIN',     cls:'num'},
+    {key:'rooftops',     label:'Rooftops',         cls:'num'},
+  ];
+
+  $('userTHead').innerHTML='<tr>'+cols.map(col=>{
+    const isSorted=userSortState.col===col.key;
+    return '<th class="sortable '+(isSorted?'sorted ':'')+col.cls+'" data-usort="'+col.key+'">'
+      +esc(col.label)+'<span class="sort-ind">'+(isSorted?(userSortState.dir==='desc'?'↓':'↑'):'↕')+'</span></th>';
+  }).join('')+'</tr>';
+
+  $('userTBody').innerHTML=!data.length
+    ?('<tr><td colspan="'+cols.length+'" style="padding:40px;text-align:center;color:var(--muted)">No results</td></tr>')
+    :data.map(r=>'<tr style="cursor:pointer" data-person="'+esc(r.name)+'">'
+      +'<td>'+esc(r.name)+'</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(r.totalVins)+'</td>'
+      +'<td class="td-num mono">'+numK(r.totalImages)+'</td>'
+      +'<td class="td-num mono" style="color:var(--amber)">'+num(r.dmsDl)+'</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(r.consoleUpload)+'</td>'
+      +'<td class="td-num mono" style="color:var(--cyan)">'+num(r.consoleDl)+'</td>'
+      +'<td class="td-num mono" style="color:var(--green)">'+num(r.liveVins)+'</td>'
+      +'<td class="td-num mono">'+num(r.others)+'</td>'
+      +'<td class="td-num mono">'+num(r.avgImgs)+'</td>'
+      +'<td class="td-num">'+num(r.rooftops)+'</td>'
+      +'</tr>'
+    ).join('');
+
+  // Sort click
+  $('userTHead').querySelectorAll('th.sortable').forEach(th=>{
+    th.addEventListener('click',()=>{
+      const col=th.dataset.usort;
+      if(userSortState.col===col) userSortState.dir=userSortState.dir==='desc'?'asc':'desc';
+      else{userSortState.col=col; userSortState.dir='desc';}
+      sortAndRenderUserTable();
+    });
+  });
+
+  // Drill on row click
+  $('userTBody').querySelectorAll('tr[data-person]').forEach(tr=>{
+    tr.addEventListener('click',()=>drillPerson(tr.dataset.person));
+  });
+
+  // Totals row
+  if($('userTFoot')){
+    const tV=data.reduce((s,r)=>s+r.totalVins,0);
+    const tI=data.reduce((s,r)=>s+r.totalImages,0);
+    const tDD=data.reduce((s,r)=>s+r.dmsDl,0);
+    const tCU=data.reduce((s,r)=>s+r.consoleUpload,0);
+    const tCD=data.reduce((s,r)=>s+r.consoleDl,0);
+    const tL=data.reduce((s,r)=>s+r.liveVins,0);
+    const tOth=data.reduce((s,r)=>s+r.others,0);
+    const tAvg=tV?Math.round(tI/tV):0;
+    $('userTFoot').innerHTML='<tr style="font-weight:600;background:var(--surface-2)">'
+      +'<td class="mono" style="font-size:11px;letter-spacing:.06em;color:var(--muted);padding:10px 14px">TOTAL ('+data.length+')</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(tV)+'</td>'
+      +'<td class="td-num mono">'+numK(tI)+'</td>'
+      +'<td class="td-num mono" style="color:var(--amber)">'+num(tDD)+'</td>'
+      +'<td class="td-num mono" style="color:var(--accent)">'+num(tCU)+'</td>'
+      +'<td class="td-num mono" style="color:var(--cyan)">'+num(tCD)+'</td>'
+      +'<td class="td-num mono" style="color:var(--green)">'+num(tL)+'</td>'
+      +'<td class="td-num mono">'+num(tOth)+'</td>'
+      +'<td class="td-num mono">'+num(tAvg)+'</td>'
+      +'<td class="td-num">—</td>'
+      +'</tr>';
+    // Sync col widths
+    setTimeout(()=>{
+      const ths=$('userTHead').querySelectorAll('th');
+      const tds=$('userTFoot').querySelectorAll('td');
+      if(ths.length===tds.length) ths.forEach((th,i)=>{tds[i].style.width=th.offsetWidth+'px';tds[i].style.minWidth=th.offsetWidth+'px';});
+    },50);
+  }
+
+  if($('userTableSub')) $('userTableSub').textContent=data.length+' persons in view · click row to drill';
+}
+
+
+// ----------------------------------------
+// DAILY PIVOT TABLE
+// ----------------------------------------
+const PIVOT_TYPES = ['DMS Download','Console Upload','Console Download','Live','Others'];
+let pivotActiveTypes = new Set(PIVOT_TYPES); // all on by default
+let pivotRange = 'this_month';
+let pivotSearch = '';
+let pivotSort = {col:'total', dir:'desc'}; // col: 'acct' | 'person' | date string | 'total'
+
+function getPivotDates(){
+  const now=new Date(), tod=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const ago=n=>{const d=new Date(tod);d.setDate(d.getDate()-n);return d;};
+  let from, to;
+  if(pivotRange==='last_7'){from=ago(6);to=new Date(tod);}
+  else if(pivotRange==='this_month'){from=new Date(now.getFullYear(),now.getMonth(),1);to=new Date(tod);}
+  else if(pivotRange==='last_month'){from=new Date(now.getFullYear(),now.getMonth()-1,1);to=new Date(now.getFullYear(),now.getMonth(),0);}
+  else{from=ago(6);to=new Date(tod);}
+  // Build array of date strings (local, not UTC, to avoid timezone shift)
+  const dates=[];
+  const cur=new Date(from);
+  while(cur<=to){
+    dates.push(cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0')+'-'+String(cur.getDate()).padStart(2,'0'));
+    cur.setDate(cur.getDate()+1);
+  }
+  return {dates, from, to};
+}
+
+function renderPivotTable(){
+  const {dates, from, to} = getPivotDates();
+  const rows = cardRows('pivot');
+
+  // Render type chips
+  const chipsEl = $('pivotTypeChips');
+  if(chipsEl && !chipsEl.dataset.inited){
+    chipsEl.dataset.inited='1';
+    chipsEl.innerHTML = PIVOT_TYPES.map(t=>{
+      const on = pivotActiveTypes.has(t);
+      const col = t==='DMS Download'?'var(--amber)':t==='Console Upload'?'var(--accent)':t==='Console Download'?'var(--cyan)':t==='Live'?'var(--green)':'var(--muted)';
+      return '<div class="type-legend-chip '+(on?'active':'inactive')+'" data-ptype="'+esc(t)+'" style="color:'+col+';border-color:'+(on?col:'var(--line)')+'">'
+        +'<span class="tl-dot" style="background:'+col+'"></span>'+esc(t)+'</div>';
+    }).join('');
+    chipsEl.querySelectorAll('.type-legend-chip').forEach(chip=>{
+      chip.addEventListener('click',()=>{
+        detachCard('pivot');
+        const t=chip.dataset.ptype;
+        if(pivotActiveTypes.has(t)){if(pivotActiveTypes.size>1)pivotActiveTypes.delete(t);}
+        else pivotActiveTypes.add(t);
+        // Re-render chips state
+        chipsEl.querySelectorAll('.type-legend-chip').forEach(c2=>{
+          const on2=pivotActiveTypes.has(c2.dataset.ptype);
+          c2.classList.toggle('active',on2);
+          c2.classList.toggle('inactive',!on2);
+          const col2=c2.style.color; // keep existing color
+          c2.style.borderColor=on2?col2:'var(--line)';
+        });
+        renderPivotBody(dates, cardRows('pivot'));
+      });
+    });
+  }
+
+  renderPivotBody(dates, rows);
+  if($('pivotSub')) $('pivotSub').textContent=
+    ({last_7:'Last 7 days',this_month:'This month',last_month:'Last month'}[pivotRange]||pivotRange)
+    +' · '+dates.length+' days · '+[...pivotActiveTypes].join(', ');
+}
+
+function markGaps(cells, dates, todayKey){
+  // D-1 rule: once an account has had activity, every subsequent zero day
+  // is a gap (carries forward through consecutive silent days) until
+  // activity resumes. First column is never flagged (no prior day to compare).
+  // Today's date is NEVER flagged — the day isn't over yet, so a blank
+  // cell there just means "no data submitted so far today", not a real gap.
+  let everActive=false;
+  return cells.map((v,i)=>{
+    const isToday = dates && todayKey && dates[i]===todayKey;
+    const gap = v===0 && everActive && !isToday;
+    if(v>0) everActive=true;
+    return {v, gap};
+  });
+}
+
+function renderPivotBody(dates, allRows){
+  const thead=$('pivotTHead'), tbody=$('pivotTBody'), tfoot=$('pivotTFoot');
+  if(!thead||!tbody||!tfoot) return;
+
+  const q=pivotSearch.toLowerCase();
+  const knownTypes=new Set(['DMS Download','Console Upload','Console Download','Live']);
+
+  function matchesType(r){
+    const t=r['Type']||'';
+    if(pivotActiveTypes.has(t)) return true;
+    if(pivotActiveTypes.has('Others') && !knownTypes.has(t)) return true;
+    return false;
+  }
+
+  const filtered = allRows.filter(r=>{
+    if(!r._date) return false;
+    const dk=r._dateKey;
+    if(!dk||dk<dates[0]||dk>dates[dates.length-1]) return false;
+    return matchesType(r);
+  });
+
+  const pivot={};
+  const pivotNDA={}; // acct -> date -> nda count
+  for(const r of filtered){
+    const acct=(r['Account Name']||r['Enterprise ID']||'(unknown)').trim();
+    if(q && !acct.toLowerCase().includes(q)) continue;
+    const person=(r['Person Responsible']||'(unassigned)').trim();
+    const dk=r._dateKey;
+    if(!dk) continue;
+    if(!pivot[acct]) pivot[acct]={};
+    if(!pivot[acct][person]) pivot[acct][person]={};
+    // Only count real VINs (exclude NDA rows — they have VIN="NA")
+    if(r['Type']!=='No Data Available'){
+      pivot[acct][person][dk]=(pivot[acct][person][dk]||0)+1;
+    }
+    // Track NDA separately for distinct marking
+    if(r['Type']==='No Data Available'){
+      if(!pivotNDA[acct]) pivotNDA[acct]={};
+      pivotNDA[acct][dk]=(pivotNDA[acct][dk]||0)+1;
+    }
+  }
+
+  const accts=Object.keys(pivot).sort();
+  const now=new Date();
+  const todayKey=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+  const NUM_W=40, ACCT_W=210, PERSON_W=130, COL_W=76, TOT_W=70;
+  const totalWidth=NUM_W+ACCT_W+PERSON_W+(dates.length*COL_W)+TOT_W;
+
+  // Match footer table width to main table so columns align
+  const mainTable=$('pivotTable'), footTable=$('pivotFootTable');
+  if(mainTable) mainTable.style.width=totalWidth+'px';
+  if(footTable) footTable.style.width=totalWidth+'px';
+
+  // Sync horizontal scroll: scroll wrap drives footer wrap
+  const sw=$('pivotScrollWrap'), fw=$('pivotFootWrap');
+  if(sw&&fw&&!sw._syncDone){
+    sw._syncDone=true;
+    sw.addEventListener('scroll',()=>{fw.scrollLeft=sw.scrollLeft;});
+  }
+
+  // ── Header ──
+  function sortInd(col){
+    if(pivotSort.col!==col) return '<span class="sort-ind">↕</span>';
+    return '<span class="sort-ind">'+(pivotSort.dir==='desc'?'↓':'↑')+'</span>';
+  }
+  thead.innerHTML='<tr>'
+    +'<th class="pivot-th sticky-left" style="width:'+NUM_W+'px;text-align:center;cursor:default;">#</th>'
+    +'<th class="pivot-th sticky-left'+(pivotSort.col==='acct'?' sorted':'')+'" data-psort="acct" style="width:'+ACCT_W+'px;left:'+NUM_W+'px;text-align:left;">Account'+sortInd('acct')+'</th>'
+    +'<th class="pivot-th'+(pivotSort.col==='person'?' sorted':'')+'" data-psort="person" style="width:'+PERSON_W+'px;text-align:left;">Person'+sortInd('person')+'</th>'
+    +dates.map(d=>{
+      const dt=new Date(d+'T00:00:00');
+      const isToday=d===todayKey;
+      const label=dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
+      const sorted=pivotSort.col===d?' sorted':'';
+      return '<th class="pivot-th date-col'+sorted+(isToday?' is-today':'')+'" data-psort="'+d+'" style="width:'+COL_W+'px;">'
+        +label+(isToday?'<span class="today-dot"></span>':'')+sortInd(d)+'</th>';
+    }).join('')
+    +'<th class="pivot-th total-col'+(pivotSort.col==='total'?' sorted':'')+'" data-psort="total" style="width:'+TOT_W+'px;">Total'+sortInd('total')+'</th>'
+    +'</tr>';
+
+  // Wire sort clicks NOW — thead.innerHTML is set, so these th elements are live
+  thead.querySelectorAll('th[data-psort]').forEach(function(th){
+    th.addEventListener('click',function(){
+      const col=th.dataset.psort;
+      if(pivotSort.col===col) pivotSort.dir=pivotSort.dir==='desc'?'asc':'desc';
+      else { pivotSort.col=col; pivotSort.dir=(col==='acct'||col==='person')?'asc':'desc'; }
+      renderPivotBody(dates, cardRows('pivot'));
+    });
+  });
+
+  if(!accts.length){
+    tbody.innerHTML='<tr><td colspan="'+(dates.length+4)+'" style="padding:36px;text-align:center;color:var(--muted)">No data for this range / filter</td></tr>';
+    tfoot.innerHTML=''; return;
+  }
+
+  // ── Build ──
+  const dateColTotals={};
+  dates.forEach(d=>dateColTotals[d]=0);
+  let grandTotal=0;
+  const bodyRows=[];
+
+  for(const acct of accts){
+    const persons=Object.keys(pivot[acct]).sort();
+    const acctDateTotals={};
+    dates.forEach(d=>acctDateTotals[d]=0);
+    const subRows=[];
+    for(const person of persons){
+      const dm=pivot[acct][person];
+      let rt=0;
+      const cells=dates.map(d=>{
+        const v=dm[d]||0;
+        rt+=v; acctDateTotals[d]+=v; dateColTotals[d]+=v; grandTotal+=v;
+        return v;
+      });
+      subRows.push({person,cells,rowTotal:rt});
+    }
+    const acctCells=dates.map(d=>acctDateTotals[d]);
+    const acctRowTotal=subRows.reduce((s,r)=>s+r.rowTotal,0);
+    bodyRows.push({acct,acctCells,acctRowTotal,subRows});
+  }
+
+  // ── Sort bodyRows ──
+  bodyRows.sort(function(a,b){
+    let av, bv;
+    if(pivotSort.col==='acct')        { av=a.acct.toLowerCase(); bv=b.acct.toLowerCase(); }
+    else if(pivotSort.col==='person') { av=(a.subRows[0]&&a.subRows[0].person||'').toLowerCase(); bv=(b.subRows[0]&&b.subRows[0].person||'').toLowerCase(); }
+    else if(pivotSort.col==='total')  { av=a.acctRowTotal; bv=b.acctRowTotal; }
+    else { // date column key
+      const di=dates.indexOf(pivotSort.col);
+      av=di>=0?a.acctCells[di]:0; bv=di>=0?b.acctCells[di]:0;
+    }
+    const cmp = typeof av==='string' ? av.localeCompare(bv) : av-bv;
+    return pivotSort.dir==='desc' ? -cmp : cmp;
+  });
+
+  // ── Render body ──
+  function cellHtml(v, gap, isToday, ndaCount){
+    // NDA rows have VIN="NA" — they are mutually exclusive with real VINs.
+    // v = total count (real VINs only, since NDA rows are tracked separately in pivotNDA)
+    const hasNda = ndaCount>0;
+    const cls='pivot-td num-cell '+(v>0?'has-val':(gap?'gap-cell':(hasNda?'nda-cell':'zero')))+(isToday?' is-today':'');
+    const ndaBadge='<span class="nda-label" title="'+ndaCount+' No Data Available VINs">NDA</span>';
+    let inner='';
+    if(v>0){
+      inner=String(v);
+      if(hasNda) inner+=' '+ndaBadge; // rare: same day has both real + NDA
+    } else if(hasNda){
+      inner=ndaBadge; // pure NDA day — no real VINs
+    } else if(gap){
+      inner='<span class="gap-dot" title="No activity since last active day"></span>';
+    }
+    return '<td class="'+cls+'" style="width:'+COL_W+'px;">'+inner+'</td>';
+  }
+
+  let rowNum=0;
+  tbody.innerHTML=bodyRows.map(({acct,acctCells,acctRowTotal,subRows})=>{
+    rowNum++;
+    const single=subRows.length===1;
+    const rowCells=single?subRows[0].cells:acctCells;
+    const marked=markGaps(rowCells, dates, todayKey);
+
+    const mainRow='<tr class="pivot-acct-row'+(rowNum%2===0?' alt':'')+'">'
+      +'<td class="pivot-td sticky-left row-num" style="width:'+NUM_W+'px;">'+rowNum+'</td>'
+      +'<td class="pivot-td sticky-left acct-cell" style="width:'+ACCT_W+'px;left:'+NUM_W+'px;" title="'+esc(acct)+'">'+esc(acct)+'</td>'
+      +'<td class="pivot-td person-cell" style="width:'+PERSON_W+'px;">'+esc(single?subRows[0].person:'')+'</td>'
+      +marked.map(({v,gap},i)=>{const ndaC=(pivotNDA[acct]&&pivotNDA[acct][dates[i]])||0; return cellHtml(v,gap,dates[i]===todayKey,ndaC);}).join('')
+      +'<td class="pivot-td total-cell" style="width:'+TOT_W+'px;">'+acctRowTotal+'</td>'
+      +'</tr>';
+
+    const subHtml=single?'':subRows.map(({person,cells,rowTotal})=>
+      '<tr class="pivot-sub-row">'
+      +'<td class="pivot-td sticky-left" style="width:'+NUM_W+'px;"></td>'
+      +'<td class="pivot-td sticky-left sub-indent" style="width:'+ACCT_W+'px;left:'+NUM_W+'px;"></td>'
+      +'<td class="pivot-td person-cell sub-person" style="width:'+PERSON_W+'px;">'+esc(person)+'</td>'
+      +cells.map((v,i)=>'<td class="pivot-td num-cell sub-num '+(v>0?'has-val':'zero')+(dates[i]===todayKey?' is-today':'')+'" style="width:'+COL_W+'px;">'+(v>0?v:'')+'</td>').join('')
+      +'<td class="pivot-td total-cell sub-total" style="width:'+TOT_W+'px;">'+rowTotal+'</td>'
+      +'</tr>'
+    ).join('');
+
+    return mainRow+subHtml;
+  }).join('');
+
+  // ── Footer ──
+  tfoot.innerHTML='<tr>'
+    +'<td class="pf-cell pf-sigma" style="width:'+NUM_W+'px;">&Sigma;</td>'
+    +'<td class="pf-cell pf-label" style="width:'+ACCT_W+'px;">TOTAL <span class="pf-count">('+accts.length+')</span></td>'
+    +'<td class="pf-cell" style="width:'+PERSON_W+'px;"></td>'
+    +dates.map(d=>'<td class="pf-cell pf-num'+(d===todayKey?' is-today':'')+'" style="width:'+COL_W+'px;">'+(dateColTotals[d]>0?dateColTotals[d]:'&middot;')+'</td>').join('')
+    +'<td class="pf-cell pf-grand" style="width:'+TOT_W+'px;">'+grandTotal+'</td>'
+    +'</tr>';
+}
+
+
+// ----------------------------------------
+// NDA AGING TABLE
+// ----------------------------------------
+let ndaAgingMin = 0; // days filter: 0=all, 7=7+, etc.
+
+function renderNdaTable(){
+  if(!$('ndaTHead')||!$('ndaTBody')) return;
+  // Use full RAW_VIN regardless of date filter — we want real last-data date ever
+  const today = new Date();
+
+  // Build NDA map keyed by lowercase account name (case-insensitive dedup)
+  // Only Catalogue stage accounts (Team ID level check, not EID level)
+  const acctMap = {};
+  for(const r of RAW_VIN){
+    if(r['Type']!=='No Data Available') continue;
+    const acct=(r['Account Name']||'').trim(); if(!acct) continue;
+    if(!r._catalogueStage||r._catalogueStage.trim().toLowerCase()!=='catalogue') continue;
+    const key=acct.toLowerCase();
+    if(!acctMap[key]) acctMap[key]={displayName:acct,lastRealDate:null,lastNdaDate:null,csm:'',segment:'',eid:'',tid:'',entName:''};
+    if(!acctMap[key].tid) acctMap[key].tid=(r['Team ID']||'').trim();
+    if(!acctMap[key].entName){const mm=MASTER_MAP[(r['Team ID']||'').trim()]||MASTER_MAP[(r['Enterprise ID']||'').trim()];acctMap[key].entName=(mm&&mm['Enterprise Name'])||'';}
+    if(r._date&&(!acctMap[key].lastNdaDate||r._date>acctMap[key].lastNdaDate))
+      acctMap[key].lastNdaDate=r._date;
+    if(!acctMap[key].csm) acctMap[key].csm=(r['CSM']||'');
+    if(!acctMap[key].segment) acctMap[key].segment=r._masterSegment||'';
+    if(!acctMap[key].eid) acctMap[key].eid=(r['Enterprise ID']||'').trim();
+  }
+
+  // Find last real VIN date for each account (case-insensitive match)
+  for(const r of RAW_VIN){
+    if(r['Type']==='No Data Available') continue;
+    const acct=(r['Account Name']||'').trim();
+    const key=acct.toLowerCase();
+    if(!acctMap[key]) continue;
+    if(r._date&&(!acctMap[key].lastRealDate||r._date>acctMap[key].lastRealDate))
+      acctMap[key].lastRealDate=r._date;
+  }
+
+  // Apply non-date filters
+  let list = Object.entries(acctMap).map(([key,v])=>{
+    if(F.seg&&F.seg.size>0&&!setHasCI(F.seg,v.segment)) return null;
+    if(F.entname&&F.entname.size>0&&!setHasCI(F.entname,v.displayName)) return null;
+
+    // Days since last REAL data
+    const daysSinceReal = v.lastRealDate
+      ? Math.floor((today - v.lastRealDate) / 86400000)
+      : null;
+
+    // Only include if no real data recently — or never had real data
+    // (If lastRealDate is null, they've never had real VINs — always show)
+    return {
+      name: v.displayName,
+      lastRealDate: v.lastRealDate,
+      lastNdaDate:  v.lastNdaDate,
+      days:         daysSinceReal,
+      csm:          v.csm,
+      segment:      v.segment,
+      eid:          v.eid,
+      tid:          v.tid,
+      entName:      v.entName
+    };
+  }).filter(Boolean);
+
+  // Apply aging filter
+  list = list.filter(d => ndaAgingMin===0 || (d.days===null) || d.days>=ndaAgingMin);
+
+  // Sort: accounts with no real data ever first, then by most days since real data
+  list.sort((a,b)=>(b.days===null?99999:b.days)-(a.days===null?99999:a.days));
+
+  window._ndaList = list;
+
+  function agingBadge(days){
+    if(days===null){
+      return '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--red)">'
+        +'<span style="width:7px;height:7px;border-radius:50%;background:var(--red);display:inline-block;flex-shrink:0;"></span>'
+        +'Never</span>';
+    }
+    const col = days>=30?'var(--red)':days>=14?'var(--amber)':'var(--green)';
+    return '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:'+col+'">'
+      +'<span style="width:7px;height:7px;border-radius:50%;background:'+col+';display:inline-block;flex-shrink:0;"></span>'
+      +days+'d</span>';
+  }
+
+  $('ndaTHead').innerHTML='<tr>'
+    +'<th class="num">#</th>'
+    +'<th>Enterprise</th>'
+    +'<th>Account</th>'
+    +'<th class="num">Segment</th>'
+    +'<th class="num">Enterprise ID</th>'
+    +'<th class="num">Team ID</th>'
+    +'<th class="num">Last real data</th>'
+    +'<th class="num">Days without data</th>'
+    +'<th>CSM</th>'
+    +'</tr>';
+
+  if(!list.length){
+    $('ndaTBody').innerHTML='<tr><td colspan="9" style="padding:30px;text-align:center;color:var(--muted)">No NDA accounts in current filter</td></tr>';
+    $('ndaTFoot').innerHTML='';
+    if($('ndaSub')) $('ndaSub').textContent='No NDA accounts in current view';
+    return;
+  }
+
+  $('ndaTBody').innerHTML=list.map((d,i)=>{
+    const segPill=d.segment?('<span class="pill '+(d.segment==='Ent'?'live':d.segment==='SMB'?'upload':'other')+'">'+esc(d.segment)+'</span>'):'—';
+    const lastReal=d.lastRealDate
+      ?d.lastRealDate.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})
+      :'<span style="color:var(--red);font-size:11px;">Never had real data</span>';
+    const consoleUrl='https://console.spyne.ai/home?team_id=%5B'+encodeURIComponent(d.tid)+'%5D&enterprise_id='+encodeURIComponent(d.eid);
+    const openIcon=d.tid
+      ?'<a href="'+consoleUrl+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" '
+        +'title="Open in Spyne Console" style="display:inline-flex;align-items:center;margin-left:5px;color:var(--accent);opacity:.75;vertical-align:middle;">'
+        +'<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+        +'<path d="M7 3H3a1 1 0 00-1 1v9a1 1 0 001 1h9a1 1 0 001-1V9"/>'
+        +'<polyline points="10 1 15 1 15 6"/><line x1="15" y1="1" x2="8" y2="8"/>'
+        +'</svg></a>'
+      :'';
+    return '<tr style="cursor:pointer" data-eid="'+esc(d.eid)+'">'
+      +'<td class="td-num" style="color:var(--muted);font-size:11px;">'+(i+1)+'</td>'
+      +'<td style="font-size:12px;color:var(--muted);">'+esc(d.entName||'—')+'</td>'
+      +'<td><b>'+esc(d.name)+'</b></td>'
+      +'<td class="td-num">'+segPill+'</td>'
+      +'<td class="td-num mono" style="font-size:11px;color:var(--muted);">'+esc(d.eid||'—')+'</td>'
+      +'<td class="td-num" style="white-space:nowrap;">'
+        +'<span class="mono" style="font-size:11px;color:var(--muted);">'+esc(d.tid||'—')+'</span>'+openIcon+'</td>'
+      +'<td class="td-num mono">'+lastReal+'</td>'
+      +'<td class="td-num">'+agingBadge(d.days)+'</td>'
+      +'<td>'+esc(d.csm||'—')+'</td>'
+      +'</tr>';
+  }).join('');
+
+  $('ndaTBody').querySelectorAll('tr[data-eid]').forEach(tr=>{
+    tr.addEventListener('click',()=>{if(tr.dataset.eid) drillEnt(tr.dataset.eid);});
+  });
+
+  const never=list.filter(d=>d.days===null).length;
+  const over30=list.filter(d=>d.days!==null&&d.days>=30).length;
+  const over14=list.filter(d=>d.days!==null&&d.days>=14&&d.days<30).length;
+  const under14=list.filter(d=>d.days!==null&&d.days<14).length;
+
+  if($('ndaTFoot')) $('ndaTFoot').innerHTML='<tr style="font-weight:600;background:var(--surface-2)">'
+    +'<td class="mono" style="font-size:11px;letter-spacing:.06em;color:var(--muted);padding:10px 14px" colspan="3">TOTAL ('+list.length+' accounts)</td>'
+    +'<td class="td-num">—</td>'
+    +'<td class="td-num">—</td>'
+    +'<td class="td-num">—</td>'
+    +'<td class="td-num" style="font-size:11px;">'
+      +(never?'<span style="color:var(--red)">'+never+'</span> never &nbsp;':'')
+      +'<span style="color:var(--red)">'+over30+'</span> &ge;30d &nbsp;'
+      +'<span style="color:var(--amber)">'+over14+'</span> 14-29d &nbsp;'
+      +'<span style="color:var(--green)">'+under14+'</span> &lt;14d'
+    +'</td>'
+    +'<td>—</td>'
+    +'</tr>';
+
+  if($('ndaSub')) $('ndaSub').textContent=list.length+' accounts with NDA · '
+    +(never?never+' never had real data · ':'')+over30+' critical ≥30d · '+over14+' warning 14-29d · '+under14+' recent <14d';
+
+  // Adjust scroll container height to fit content (max 10 rows, then scroll)
+  setTimeout(()=>{
+    const wrap=$('ndaScrollWrap');
+    if(!wrap) return;
+    const rows=wrap.querySelectorAll('tbody tr');
+    const thead=wrap.querySelector('thead');
+    if(!rows.length) return;
+    const rowH=rows[0].offsetHeight||40;
+    const headH=thead?thead.offsetHeight:38;
+    const MAX_ROWS=15;
+    const visRows=Math.min(rows.length, MAX_ROWS);
+    wrap.style.maxHeight=(headH + visRows*rowH + 4)+'px';
+  }, 60);
+
+  setTimeout(()=>{
+    const ths=$('ndaTHead').querySelectorAll('th');
+    const tds=$('ndaTFoot').querySelectorAll('td');
+    if(tds.length>=ths.length) ths.forEach((th,i)=>{if(tds[i]){tds[i].style.width=th.offsetWidth+'px';tds[i].style.minWidth=th.offsetWidth+'px';}});
+  },60);
+}
+
+function paint(){
+  const filtered=RAW_VIN.filter(passesFilters);
+  const k=aggregate(filtered);
+
+  // For MOM delta: ignore the date filter so prev month always exists even when
+  // the user picks "This month" or "Last 7 days". Still respect segment/type/person/stage.
+  const savedFrom=F.from, savedTo=F.to;
+  F.from=null; F.to=null;
+  const noDateFiltered=RAW_VIN.filter(passesFilters);
+  F.from=savedFrom; F.to=savedTo;
+  const kAll=aggregate(noDateFiltered);
+
+  // Store filtered rows for trend chart tab re-renders
+  window._lastFilteredRows=filtered;
+  window._lastFilteredMonths=k.months;
+
+  renderKPIs(k, k.months, kAll.months);
+  renderMetricChips();
+  renderTrend(filtered);
+  renderTypeMom(filtered);
+  renderUserChart();
+  renderDmsAnalytics();
+  renderAccountMovement();
+  renderEntTable(k.ents);
+  renderUserSummaryTable(filtered);
+  renderPivotTable();
+  renderNdaTable();
+}
+
+function refresh(){
+  resetCardOverrides(); // touching any main filter re-attaches every card
+  Object.keys(charts).forEach(id=>killChart(id));
+  paint();
+}
+
+// ----------------------------------------
+// MULTI-SELECT COMPONENT
+// ----------------------------------------
+function createMS(triggerId,panelId,textId,listId,searchInputId){
+  const trigger=$(triggerId),panel=$(panelId),text=$(textId),list=$(listId);
+  // Guard: if any required element is missing, return a no-op stub
+  if(!trigger||!panel||!text||!list){
+    console.warn('createMS: missing element(s) for',triggerId);
+    return {field:null,pluralLabel:'items',singularLabel:'item',onChange:null,
+      setOptions(){},setOptionsKeepSel(){},close(){},refreshTrigger(){}};
+  }
+  const searchEl=searchInputId?$(searchInputId):null;
+  let options=[],searchQ='';
+  // sel===null means "all selected"; sel===Set means explicit selection
+  // NONE state: sel = empty Set (size 0) -> nothing passes filter
+  const ms={
+    field:null,singularLabel:'item',pluralLabel:'items',
+    onChange:null,
+    setOptions(items,singular,plural){
+      options=items.slice();ms.singularLabel=singular||'item';ms.pluralLabel=plural||'items';
+      F[ms.field]=null; // reset to all on repopulate
+      renderList();refreshTrigger();
+    },
+    // Update options without resetting selection (used for cascade)
+    setOptionsKeepSel(items){
+      options=items.slice();
+      renderList();refreshTrigger();
+    },
+    close(){panel.classList.remove('open');trigger.classList.remove('open');},
+    refreshTrigger(){refreshTrigger();}
+  };
+  function open(){
+    panel.classList.add('open');trigger.classList.add('open');
+    searchQ='';if(searchEl){searchEl.value='';}
+    renderList();
+    if(searchEl) setTimeout(()=>searchEl.focus(),30);
+  }
+  function isOpen(){return panel.classList.contains('open');}
+  function getSel(){return F[ms.field];} // null=all, Set=explicit (may be empty=none)
+  function isAllSelected(){const sel=getSel();return sel===null;}
+  function isChecked(v){
+    const sel=getSel();
+    if(sel===null) return true;           // all selected
+    return sel.has(v);                    // explicit check
+  }
+  function refreshTrigger(){
+    const sel=getSel();
+    if(sel===null){text.textContent='All '+ms.pluralLabel;return;}
+    if(sel.size===0){text.textContent='None selected';return;}
+    if(sel.size===options.length){text.textContent='All '+ms.pluralLabel;return;}
+    if(sel.size===1){text.textContent=[...sel][0]||'(blank)';return;}
+    text.innerHTML=sel.size+' selected <span class="ms-pill">'+(options.length-sel.size)+' hidden</span>';
+  }
+  function getFiltered(){
+    return searchQ ? options.filter(v=>v.toLowerCase().includes(searchQ.toLowerCase())) : options;
+  }
+  function renderList(){
+    const filtered=getFiltered();
+    if(!filtered.length){list.innerHTML='<div class="ms-empty">No matches</div>';return;}
+    list.innerHTML=filtered.map(v=>{
+      const checked=isChecked(v);
+      return'<label class="ms-item"><input type="checkbox" data-val="'+esc(v)+'" '+(checked?'checked':'')+'>'
+        +'<span class="ms-item-label" title="'+esc(v)+'">'+esc(v||'(blank)')+'</span></label>';
+    }).join('');
+    list.querySelectorAll('input').forEach(cb=>{
+      cb.addEventListener('change',e=>{e.stopPropagation();toggle(cb.dataset.val,cb.checked);});
+    });
+  }
+  function toggle(val,on){
+    let sel=getSel();
+    // If currently all-selected (null), clicking one off -> start with all, remove that one
+    if(sel===null) sel=new Set(options);
+    else sel=new Set(sel);
+    if(on) sel.add(val); else sel.delete(val);
+    // Back to all? reset to null
+    F[ms.field]=sel.size===options.length?null:sel;
+    refreshTrigger();ms.onChange&&ms.onChange();
+  }
+  trigger.addEventListener('click',e=>{e.stopPropagation();if(isOpen())ms.close();else open();});
+  panel.addEventListener('click',e=>e.stopPropagation());
+  panel.addEventListener('mousedown',e=>e.stopPropagation());
+  if(searchEl) searchEl.addEventListener('input',()=>{searchQ=searchEl.value;renderList();});
+  // Action buttons: All / None / Select matching (when searching)
+  panel.querySelectorAll('.ms-action').forEach(b=>{
+    b.addEventListener('click',e=>{
+      e.stopPropagation();
+      if(b.dataset.act==='all'){
+        F[ms.field]=null; // all
+        refreshTrigger();renderList();ms.onChange&&ms.onChange();
+      }
+      if(b.dataset.act==='none'){
+        F[ms.field]=new Set(); // empty = none
+        refreshTrigger();renderList();ms.onChange&&ms.onChange();
+      }
+      if(b.dataset.act==='match'){
+        // Select only items matching current search
+        const matching=getFiltered();
+        F[ms.field]=new Set(matching);
+        refreshTrigger();renderList();ms.onChange&&ms.onChange();
+      }
+    });
+  });
+  return ms;
+}
+
+// All MS components — search IDs passed for all (search shown only when >3 options)
+const ALL_MS_DEFS = [
+  {field:'entname', triggerId:'msEntNameTrigger', panelId:'msEntNamePanel', textId:'msEntNameText', listId:'msEntNameList', searchId:'msEntNameSearch', wrapId:'msEntNameWrap'},
+  {field:'rooftop', triggerId:'msRooftopTrigger', panelId:'msRooftopPanel', textId:'msRooftopText', listId:'msRooftopList', searchId:'msRooftopSearch', wrapId:'msRooftopWrap'},
+  {field:'seg',     triggerId:'msSegTrigger',     panelId:'msSegPanel',     textId:'msSegText',     listId:'msSegList',     searchId:'msSegSearch',     wrapId:'msSegWrap'},
+  {field:'type',    triggerId:'msTypeTrigger',     panelId:'msTypePanel',    textId:'msTypeText',    listId:'msTypeList',    searchId:'msTypeSearch',    wrapId:'msTypeWrap'},
+  {field:'person',  triggerId:'msPersonTrigger',   panelId:'msPersonPanel',  textId:'msPersonText',  listId:'msPersonList',  searchId:'msPersonSearch',  wrapId:'msPersonWrap'},
+  {field:'dms',     triggerId:'msDmsTrigger',      panelId:'msDmsPanel',     textId:'msDmsText',     listId:'msDmsList',     searchId:'msDmsSearch',     wrapId:'msDmsWrap'},
+];
+const msEntName = createMS('msEntNameTrigger','msEntNamePanel','msEntNameText','msEntNameList','msEntNameSearch');
+msEntName.field='entname';
+const msRooftop = createMS('msRooftopTrigger','msRooftopPanel','msRooftopText','msRooftopList','msRooftopSearch');
+msRooftop.field='rooftop';
+const msSeg     = createMS('msSegTrigger','msSegPanel','msSegText','msSegList','msSegSearch');
+msSeg.field='seg';
+const msType    = createMS('msTypeTrigger','msTypePanel','msTypeText','msTypeList','msTypeSearch');
+msType.field='type';
+const msPerson  = createMS('msPersonTrigger','msPersonPanel','msPersonText','msPersonList','msPersonSearch');
+msPerson.field='person';
+const msDms     = createMS('msDmsTrigger','msDmsPanel','msDmsText','msDmsList','msDmsSearch');
+msDms.field='dms';
+const ALL_MS = [msEntName, msRooftop, msSeg, msType, msPerson, msDms];
+// Wire onChange for all — cascading filter update
+ALL_MS.forEach(ms => { ms.onChange = () => { cascadeFilters(ms.field); refresh(); }; });
+
+function msSetOptions(ms,field,items,allLabel){
+  // Legacy helper — cascade logic now handles this directly
+  ms.field=field;
+  const plural=allLabel.replace('All ','');
+  ms.pluralLabel=plural; ms.singularLabel=plural;
+  ms.setOptions(items,plural,plural);
+}
+
+document.addEventListener('mousedown',e=>{
+  ALL_MS_DEFS.forEach(def=>{
+    const wrap=$(def.wrapId);
+    if(wrap && !wrap.contains(e.target)){
+      const ms=getMsForField(def.field);
+      if(ms) ms.close();
+    }
+  });
+});
+
+// ----------------------------------------
+// DATE PICKER
+// ----------------------------------------
+function syncDateUI(){
+  const{preset,from,to}=F;
+  $('dtLabel').textContent=preset!=='custom'?PLABELS[preset]||'All time':
+    (from&&to)?fmtShort(from)+' → '+fmtShort(to):from?'From '+fmtShort(from):'Custom';
+  document.querySelectorAll('.dp-preset').forEach(b=>b.classList.toggle('sel',b.dataset.p===preset));
+  $('dpPreviewText').textContent=(from&&to)?fmtShort(from)+'  →  '+fmtShort(to):from?'From '+fmtShort(from):'Pick a date to begin';
+}
+
+const dtTrigger=$('dateTrigger'),dtPanel=$('datePanel');
+dtTrigger.addEventListener('click',e=>{
+  e.stopPropagation();
+  const op=!dtPanel.classList.contains('open');
+  dtPanel.classList.toggle('open',op);dtTrigger.classList.toggle('open',op);
+  if(op){cal.rangeStart=F.from?midnight(F.from):null;cal.rangeEnd=F.to?midnight(F.to):null;
+    cal.view=new Date((cal.rangeStart||new Date()).getFullYear(),(cal.rangeStart||new Date()).getMonth(),1);calRender();}
+});
+$('datePanel').addEventListener('click',e=>e.stopPropagation());
+$('datePanel').addEventListener('mousedown',e=>e.stopPropagation());
+document.addEventListener('mousedown',e=>{
+  if(!$('dateWrap').contains(e.target)){dtPanel.classList.remove('open');dtTrigger.classList.remove('open');}
+});
+document.querySelectorAll('.dp-preset').forEach(btn=>{
+  btn.addEventListener('click',e=>{
+    e.stopPropagation();
+    const p=btn.dataset.p;
+    if(p==='custom'){document.querySelectorAll('.dp-preset').forEach(b=>b.classList.toggle('sel',b.dataset.p==='custom'));return;}
+    const r=presetRange(p);
+    F.preset=p;F.from=r.from;F.to=r.to;
+    syncDateUI();dtPanel.classList.remove('open');dtTrigger.classList.remove('open');refresh();
+  });
+});
+$('dpClear').addEventListener('click',e=>{e.stopPropagation();cal.rangeStart=null;cal.rangeEnd=null;calRender();$('dpPreviewText').textContent='Pick a date to begin';});
+
+const cal={view:new Date(),rangeStart:null,rangeEnd:null};
+function calRender(){
+  const view=cal.view;
+  $('calLabel').textContent=view.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  const fw=view.getDay(),ld=new Date(view.getFullYear(),view.getMonth()+1,0).getDate(),pl=new Date(view.getFullYear(),view.getMonth(),0).getDate();
+  const cells=[];
+  for(let i=fw-1;i>=0;i--)cells.push({date:new Date(view.getFullYear(),view.getMonth()-1,pl-i),muted:true});
+  for(let d=1;d<=ld;d++)cells.push({date:new Date(view.getFullYear(),view.getMonth(),d),muted:false});
+  while(cells.length%7)cells.push({date:new Date(view.getFullYear(),view.getMonth()+1,cells.length-ld-fw+1),muted:true});
+  const today=midnight(new Date()),rs=cal.rangeStart?cal.rangeStart.getTime():null,re=cal.rangeEnd?cal.rangeEnd.getTime():null;
+  $('calDays').innerHTML=cells.map(({date,muted})=>{
+    const t=date.getTime();
+    const cls=[muted?'muted':'',rs&&t===rs?'start':'',re&&t===re?'end':'',rs&&re&&t>rs&&t<re?'in-range':'',t===today.getTime()?'today':''].filter(Boolean).join(' ');
+    return`<button class="cal-day ${cls}" data-ts="${t}" type="button">${date.getDate()}</button>`;
+  }).join('');
+}
+$('calDays').addEventListener('click',e=>{
+  const btn=e.target.closest('.cal-day');
+  if(!btn||btn.classList.contains('muted'))return;
+  const d=new Date(+btn.dataset.ts);
+  if(!cal.rangeStart||cal.rangeEnd){cal.rangeStart=d;cal.rangeEnd=null;}
+  else if(d<cal.rangeStart){cal.rangeEnd=cal.rangeStart;cal.rangeStart=d;}
+  else{cal.rangeEnd=d;F.preset='custom';F.from=cal.rangeStart;F.to=cal.rangeEnd;syncDateUI();dtPanel.classList.remove('open');dtTrigger.classList.remove('open');refresh();}
+  document.querySelectorAll('.dp-preset').forEach(b=>b.classList.toggle('sel',b.dataset.p==='custom'));
+  calRender();
+  $('dpPreviewText').textContent=cal.rangeEnd?fmtShort(cal.rangeStart)+'  →  '+fmtShort(cal.rangeEnd):'From '+fmtShort(cal.rangeStart);
+});
+$('calPrev').addEventListener('click',e=>{e.stopPropagation();cal.view=new Date(cal.view.getFullYear(),cal.view.getMonth()-1,1);calRender();});
+$('calNext').addEventListener('click',e=>{e.stopPropagation();cal.view=new Date(cal.view.getFullYear(),cal.view.getMonth()+1,1);calRender();});
+
+// ----------------------------------------
+// OTHER CONTROLS
+// ----------------------------------------
+$('chartTypeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('[data-ct]');if(!b)return;
+  detachCard('trend');
+  trendChartType=b.dataset.ct;
+  $('chartTypeTabs').querySelectorAll('[data-ct]').forEach(t=>t.classList.toggle('sel',t===b));
+  killChart('cTrend');renderTrend(cardRows('trend'));
+});
+$('trendRangeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('trend');
+  trendRange=b.dataset.tr;
+  $('trendRangeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  killChart('cTrend');renderTrend(cardRows('trend'));
+});
+$('typeRangeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('typeMom');
+  typeRange=b.dataset.tr;
+  $('typeRangeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  typeHidden=new Set();
+  killChart('cTypeMom');renderTypeMom(cardRows('typeMom'));
+});
+$('typeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('typeMom');
+  typeChartMode=b.dataset.t;
+  $('typeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  killChart('cTypeMom');renderTypeMom(cardRows('typeMom'));
+});
+$('userRangeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('user');
+  userRange=b.dataset.ur;
+  $('userRangeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  userPersonHidden=new Set();
+  renderUserChart();
+});
+$('userChartTypeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('user');
+  userChartMode=b.dataset.uct;
+  $('userChartTypeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  renderUserChart();
+});
+// Heatmap row click delegation
+document.addEventListener('click',e=>{
+  const row=e.target.closest('.hm-row[data-p]');
+  if(row) drillPerson(row.dataset.p);
+});
+$('userMetricTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('user');
+  userMetric=b.dataset.u;
+  $('userMetricTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  const k=aggregate(RAW_VIN.filter(passesFilters));
+  renderUserChart();
+});
+$('fStage').addEventListener('change',e=>{F.stage=e.target.value;refresh();});
+$('resetBtn').addEventListener('click',()=>{
+  F.from=null;F.to=null;F.preset='all';F.seg=null;F.type=null;F.person=null;F.stage='';F.entname=null;F.rooftop=null;F.dms=null;
+  $('fStage').value='';
+  ALL_MS.forEach(ms=>{F[ms.field]=null;ms.refreshTrigger();});
+  populateFilters(); // restore all options to full dataset
+  syncDateUI();refresh();
+});
+$('dmsRangeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('dms');
+  dmsRange=b.dataset.dr;
+  $('dmsRangeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  dmsHidden=new Set();
+  renderDmsAnalytics();
+});
+$('dmsChartTypeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('dms');
+  dmsChartMode=b.dataset.dct;
+  $('dmsChartTypeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  renderDmsAnalytics();
+});
+$('syncBtn').addEventListener('click',()=>loadAll());
+$('entSearch').addEventListener('input',()=>sortAndRenderEntTable());
+$('userSearch').addEventListener('input',()=>sortAndRenderUserTable());
+$('pivotRangeTabs').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  detachCard('pivot');
+  pivotRange=b.dataset.pr;
+  $('pivotRangeTabs').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  renderPivotTable();
+  renderNdaTable();
+});
+$('pivotSearch').addEventListener('input',e=>{
+  pivotSearch=e.target.value;
+  const {dates}=getPivotDates();
+  renderPivotBody(dates, cardRows('pivot'));
+});
+
+// NDA aging filter tabs
+$('ndaAgingFilter').addEventListener('click',e=>{
+  const b=e.target.closest('.trend-tab');if(!b)return;
+  ndaAgingMin=parseInt(b.dataset.aging)||0;
+  $('ndaAgingFilter').querySelectorAll('.trend-tab').forEach(t=>t.classList.toggle('sel',t===b));
+  renderNdaTable();
+});
+
+// NDA email button
+$('ndaEmailBtn').addEventListener('click',()=>{
+  const list=window._ndaList||[];
+  if(!list.length){alert('No NDA accounts to email.');return;}
+  const subject='NDA Accounts Requiring Attention - '+new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const critical=list.filter(d=>d.days>=30);
+  const warning=list.filter(d=>d.days>=14&&d.days<30);
+  const recent=list.filter(d=>d.days!==null&&d.days<14);
+  let body='Hi,\n\nPlease find below the list of accounts with No Data Available (NDA) VINs and their aging:\n\n';
+  if(critical.length){
+    body+='CRITICAL (30+ days) — '+critical.length+' accounts:\n';
+    critical.forEach(d=>{body+='  • '+d.name+' — '+d.days+'d | '+d.totalNDA+' NDA VINs | CSM: '+(d.csm||'—')+'\n';});
+    body+='\n';
+  }
+  if(warning.length){
+    body+='WARNING (14-29 days) — '+warning.length+' accounts:\n';
+    warning.forEach(d=>{body+='  • '+d.name+' — '+d.days+'d | '+d.totalNDA+' NDA VINs | CSM: '+(d.csm||'—')+'\n';});
+    body+='\n';
+  }
+  if(recent.length){
+    body+='RECENT (<14 days) — '+recent.length+' accounts:\n';
+    recent.forEach(d=>{body+='  • '+d.name+' — '+d.days+'d | '+d.totalNDA+' NDA VINs | CSM: '+(d.csm||'—')+'\n';});
+    body+='\n';
+  }
+  body+='Total: '+list.length+' accounts | '+list.reduce((s,r)=>s+r.totalNDA,0)+' NDA VINs\n\nSource: Spyne Catalog Dashboard\n';
+  const a=document.createElement('a');a.href='mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);document.body.appendChild(a);a.click();document.body.removeChild(a);
+});
+
+$('ndaCsvBtn').addEventListener('click',()=>{
+  const list=window._ndaList||[];
+  if(!list.length){alert('No NDA accounts to export.');return;}
+  const headers=['Account','Segment','NDA VINs','Last NDA Date','Days Since','CSM'];
+  const rows=list.map(d=>[
+    '"'+(d.name||'').replace(/"/g,'""')+'"',
+    '"'+(d.segment||'')+'"',
+    d.totalNDA,
+    d.lastNDA?d.lastNDA.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'',
+    d.days!==null?d.days:'',
+    '"'+(d.csm||'').replace(/"/g,'""')+'"'
+  ].join(','));
+  const csv=[headers.join(',')].concat(rows).join('\n');
+  const blob=new Blob([csv],{type:'text/csv'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='nda_accounts_'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+$('entTBody').addEventListener('click',e=>{const tr=e.target.closest('tr[data-eid]');if(tr)drillEnt(tr.dataset.eid);});
+$('exportBtn').addEventListener('click',()=>{
+  const rows=RAW_VIN.filter(passesFilters);
+  if(!rows.length)return;
+  const headers=['Date','Enterprise ID','Account Name','Team ID','VIN / Stock No.','Image Count','Type','Person Responsible','customer_segment'];
+  const csv=[headers.join(','),...rows.map(r=>headers.map(h=>{const v=r[h]||'';return v.includes(',')?`"${v}"`:v;}).join(','))].join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=`catalog_export_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+});
+
+// ----------------------------------------
+// COPY CELLS
+// ----------------------------------------
+let _ct=null;
+document.addEventListener('click',e=>{
+  const c=e.target.closest('.copy-cell');if(!c)return;
+  const txt=c.dataset.copy||c.textContent;
+  try{navigator.clipboard?.writeText(txt);}catch(err){}
+  const t=$('copyToastEl');
+  t.innerHTML=`<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="3,8 6.5,11.5 13,4"/></svg><span>Copied</span><span class="toast-val">${esc(txt.slice(0,36))}</span>`;
+  void t.offsetWidth;t.classList.add('show');clearTimeout(_ct);_ct=setTimeout(()=>t.classList.remove('show'),2200);
+});
+
+// ----------------------------------------
+// THEME
+// ----------------------------------------
+function applyTheme(dark){
+  isDark=dark;
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  $('themeIcon').textContent=dark?'☀':'☾';
+  $('themeLabel').textContent=dark?'Light':'Dark';
+  Object.keys(charts).forEach(id=>killChart(id));
+  if(RAW_VIN.length)paint();
+}
+$('themeBtn').addEventListener('click',()=>{applyTheme(!isDark);try{localStorage.setItem('catalogDash_theme',isDark?'dark':'light');}catch(e){}});
+try{const t=localStorage.getItem('catalogDash_theme');if(t==='light')applyTheme(false);}catch(e){}
+
+// ----------------------------------------
+// INIT
+// ----------------------------------------
+const _r0=presetRange('last_30');
+F.from=_r0.from;F.to=_r0.to;
+syncDateUI();
+loadAll();
+</script>
+</body>
+</html>

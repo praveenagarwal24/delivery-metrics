@@ -75,14 +75,24 @@ const ALLOWED_EMAILS = String(config.ALLOWED_EMAILS || '')
   .map(function (s) { return s.trim().toLowerCase(); })
   .filter(Boolean);
 
-// Approved viewers: the single source of truth is public/access.json (the list the
-// dashboard already manages). Only these addresses may sign in, so the data APIs
-// (/api/cost, /api/sheet) are protected too, not just the UI. Falls back to
-// domain-only if the file is missing/unreadable, so a bad file never locks everyone
-// out. Set APP_SECRETS.ENFORCE_ACCESS_LIST=false to disable (default on).
-function loadApprovedEmails() {
+// Per-page access: each "page" (a branch of the site) has its own allow-list file
+// under public/. Only addresses on a page's list may reach that page's routes, so
+// the data APIs are protected per page, not just the UI. A signed-in user may reach
+// a page only if they are on its list.
+//   main    -> public/access.json         (the whole dashboard + its /api/* data)
+//   catalog -> public/access-catalog.json (/catalog-dashboard only)
+// failOpen=true means a missing/unreadable file falls back to domain-only so a bad
+// file never locks everyone out (kept for the pre-existing main list). failOpen=false
+// means a missing file denies the page (used for catalog, an explicitly scoped list).
+// Set APP_SECRETS.ENFORCE_ACCESS_LIST=false to disable all list checks (default on).
+const PAGES = {
+  main:    { file: 'access.json',         failOpen: true  },
+  catalog: { file: 'access-catalog.json', failOpen: false }
+};
+
+function loadEmailSet(file) {
   try {
-    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'access.json'), 'utf8'));
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', file), 'utf8'));
     const list = Array.isArray(j) ? j : (j && j.users) || [];
     const s = new Set();
     list.forEach(function (u) {
@@ -91,13 +101,49 @@ function loadApprovedEmails() {
     });
     return s.size ? s : null;
   } catch (e) {
-    console.warn('[auth] could not read access.json allow-list; falling back to domain-only: ' + e.message);
+    console.warn('[auth] could not read ' + file + ' allow-list: ' + e.message);
     return null;
   }
 }
+
 const ENFORCE_ACCESS_LIST = String(config.ENFORCE_ACCESS_LIST == null ? 'true' : config.ENFORCE_ACCESS_LIST).toLowerCase() !== 'false';
-const APPROVED_EMAILS = ENFORCE_ACCESS_LIST ? loadApprovedEmails() : null;
-console.log('[auth] access list: ' + (APPROVED_EMAILS ? APPROVED_EMAILS.size + ' approved addresses (enforced)' : 'domain-only (' + (ENFORCE_ACCESS_LIST ? 'access.json unreadable' : 'enforcement disabled') + ')'));
+
+// Load each page's list once at startup (as today). page -> Set<email> | null.
+const PAGE_EMAILS = {};
+Object.keys(PAGES).forEach(function (page) {
+  PAGE_EMAILS[page] = ENFORCE_ACCESS_LIST ? loadEmailSet(PAGES[page].file) : null;
+  const set = PAGE_EMAILS[page];
+  console.log('[auth] ' + page + ' access: ' + (set
+    ? set.size + ' approved addresses (enforced)'
+    : 'domain-only (' + (ENFORCE_ACCESS_LIST ? PAGES[page].file + ' unreadable, failOpen=' + PAGES[page].failOpen : 'enforcement disabled') + ')'));
+});
+
+// Which page a request path belongs to. Anything under /catalog-dashboard is the
+// catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
+function pageForPath(p) {
+  return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
+}
+
+// May this email see this page? Honors ENFORCE_ACCESS_LIST and each page's failOpen.
+function emailAllowedForPage(email, page) {
+  if (!ENFORCE_ACCESS_LIST) return true;
+  const set = PAGE_EMAILS[page];
+  if (set) return set.has(email);
+  return !!(PAGES[page] && PAGES[page].failOpen); // no list loaded -> page's fallback
+}
+
+// A user allowed on at least one page may sign in; the per-path gate decides the rest.
+function emailAllowedAnywhere(email) {
+  return Object.keys(PAGES).some(function (page) { return emailAllowedForPage(email, page); });
+}
+
+// Where to land a user after sign-in when their target page is off-limits: the first
+// page they can see. Order defines precedence (main before catalog).
+function firstAllowedPath(email) {
+  if (emailAllowedForPage(email, 'main')) return '/';
+  if (emailAllowedForPage(email, 'catalog')) return '/catalog-dashboard';
+  return '/';
+}
 
 const oauth = new OAuth2Client(config.CLIENT_ID, config.CLIENT_SECRET, config.GOOGLE_REDIRECT_URI);
 
@@ -179,13 +225,16 @@ app.get('/api/auth/callback/google', async function (req, res) {
     if (ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0) {
       return res.status(403).send('Your account is not on the allow-list for this app.');
     }
-    if (APPROVED_EMAILS && !APPROVED_EMAILS.has(email)) {
-      return res.status(403).send('You are not on the access list for this dashboard. Ask praveen@spyne.ai for access.');
+    if (ENFORCE_ACCESS_LIST && !emailAllowedAnywhere(email)) {
+      return res.status(403).send('You are not on the access list for any dashboard. Ask praveen@spyne.ai for access.');
     }
 
     req.session.user = { email: email, name: p.name || email };
-    const dest = (req.session && typeof req.session.returnTo === 'string' && req.session.returnTo.charAt(0) === '/')
+    // Honor where they were headed, but only if they may actually see that page;
+    // otherwise send them to the first page they can access.
+    let dest = (req.session && typeof req.session.returnTo === 'string' && req.session.returnTo.charAt(0) === '/')
       ? req.session.returnTo : '/';
+    if (!emailAllowedForPage(email, pageForPath(dest))) dest = firstAllowedPath(email);
     req.session.returnTo = undefined;
     res.redirect(dest);
   } catch (e) {
@@ -205,6 +254,25 @@ app.use(function requireAuth(req, res, next) {
   // Remember where they were headed so the callback can send them back.
   if (req.method === 'GET') req.session.returnTo = req.originalUrl;
   return res.redirect('/api/auth/login');
+});
+
+/* ----- per-page gate: signed in is not enough; you must be on THIS page's list ----- */
+
+app.use(function requirePageAccess(req, res, next) {
+  const email = req.session.user.email;
+  const page = pageForPath(req.path);
+  if (emailAllowedForPage(email, page)) return next();
+  // A plain landing on "/" they can't see → bounce to a page they can (graceful default).
+  if (req.method === 'GET' && req.path === '/') return res.redirect(firstAllowedPath(email));
+  // An explicit page they lack, or a data call → say so, with links to what they can open.
+  if (req.method === 'GET' && req.accepts('html')) {
+    const links = Object.keys(PAGES)
+      .filter(function (pg) { return emailAllowedForPage(email, pg); })
+      .map(function (pg) { return '<a href="' + (pg === 'main' ? '/' : '/' + pg + '-dashboard') + '">' + pg + '</a>'; })
+      .join(' · ') || '(none — ask praveen@spyne.ai)';
+    return res.status(403).send('You are not on the access list for this page. You can open: ' + links);
+  }
+  return res.status(403).json({ error: 'Not on the access list for this page.' });
 });
 
 /* ----- cost from RDS: replaces the browser's BigQuery query (authenticated) ----- */

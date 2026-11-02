@@ -71,3 +71,30 @@ Spyne Delivery Metrics dashboard.
   `ALLOWED_EMAILS` is set in `APP_SECRETS`, the signed-in address must be on it.
 - `/health` returns `{ status, service, timestamp }`, is reachable without
   signing in, and never redirects.
+
+### Per-page access (branches)
+
+- The site has two **pages (branches)**, each with its own allow-list file under
+  `public/`, declared in the `PAGES` map in `server.js`:
+  - `main` → `public/access.json` — the whole dashboard and its data APIs
+    (`/api/cost`, `/api/sheet/*`, `/api/360/*`, the SPA shell, static assets).
+  - `catalog` → `public/access-catalog.json` — `/catalog-dashboard` only
+    (`public/catalog-dashboard.html`, a self-contained static page that reads its
+    Google Sheet directly via gviz; it uses **no** server-side `/api/*`).
+- `pageForPath()` routes any path under `/catalog-dashboard` to the `catalog`
+  branch; everything else is `main`.
+- **Sign-in** requires being on *at least one* page's list (the union). After
+  sign-in a user is sent to where they were headed if they may see it, else to the
+  first page they can (`firstAllowedPath`, main before catalog).
+- **Per request**, `requirePageAccess` (right after `requireAuth`) checks the
+  signed-in email against *that path's* page list. Not authorized: a bare `/` is
+  redirected to a page they can open; any other page or data call returns 403. So
+  a catalog-only user cannot read `/api/cost` etc., not just the main UI.
+- **Managing access** = edit the relevant `access-*.json`, commit, redeploy
+  (the lists are read once at startup, same as before). `access-catalog.json`
+  started as just `praveen@spyne.ai`; add catalog viewers there.
+- Each page's `failOpen` (in `PAGES`): `main` is `true` (a missing/unreadable
+  `access.json` falls back to domain-only so nobody is locked out — pre-existing
+  behavior); `catalog` is `false` (a missing file denies the page, keeping the
+  scoped list closed). `APP_SECRETS.ENFORCE_ACCESS_LIST=false` disables all list
+  checks (domain-only everywhere).
