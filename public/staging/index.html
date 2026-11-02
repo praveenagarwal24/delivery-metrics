@@ -2123,7 +2123,7 @@ function sparkline(series,metric,labels,counts,unit,extra){
   const _lp=Math.max.apply(null, vals.map(v=>fmt(metric,v).length));
   const padT = bars ? Math.min(H*0.5, 10+_lp*BAR_LABEL_FS*0.6) : 22;
   const n=series.length, base=H-padB;
-  const sc=makeScale(metric, vals, padT, base);   // main line keeps its own scale; Tech shows as a labelled row
+  const sc=makeScale(metric, vals.concat(exVals), padT, base);   // shared scale: Tech sits in the same chart as the main line
   const x=i=> n>1 ? padX+i*(W-padX*2)/(n-1) : W/2;
   const y=sc.y;
   const pts=idx.map(i=>[x(i),y(series[i]),i]);
@@ -2139,9 +2139,6 @@ function sparkline(series,metric,labels,counts,unit,extra){
       svg+='<rect x="'+(p[0]-bw/2).toFixed(1)+'" y="'+p[1].toFixed(1)+'" width="'+bw.toFixed(1)+
            '" height="'+h.toFixed(1)+'" rx="2" fill="'+c+'" opacity="'+(k===pts.length-1?".95":".55")+'"/>';
       svg+=barLabel(p[0], p[1], fmt(metric,series[p[2]]), c);
-      if(exOn && extra.values[p[2]]!=null)
-        svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.min(base-2,p[1]+9).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
-             'font-size="7" font-weight="600" fill="var(--muted)">'+fmt(metric,extra.values[p[2]])+'</text>';
     });
   } else {
   for(let k=1;k<pts.length;k++){
@@ -2154,17 +2151,30 @@ function sparkline(series,metric,labels,counts,unit,extra){
   pts.forEach((p,k)=>{
     const isLast=k===pts.length-1;
     const c=toneColor(k===0?tones[1]:tones[k]);
-    const techV = exOn ? extra.values[p[2]] : null;
     svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(isLast?3.6:2.3)+
          '" fill="'+(isLast?c:"var(--panel)")+'" stroke="'+c+'" stroke-width="1.8"/>';
-    /* delivery value on top; the period's Tech value sits in grey just below it. */
-    const vy = (techV!=null) ? Math.max(16,p[1]-16) : Math.max(11,p[1]-9);
-    svg+='<text x="'+p[0].toFixed(1)+'" y="'+vy.toFixed(1)+
+    svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.max(11,p[1]-9).toFixed(1)+
          '" text-anchor="middle" '+LABEL_HALO+'font-size="'+BAR_LABEL_FS+'" font-weight="'+(isLast?"700":"600")+
          '" fill="'+(k===0?"var(--ink-2)":c)+'">'+fmt(metric,series[p[2]])+'</text>';
-    if(techV!=null) svg+='<text x="'+p[0].toFixed(1)+'" y="'+(vy+8).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
-         'font-size="7.5" font-weight="600" fill="var(--muted)">'+fmt(metric,techV)+'</text>';
   });
+  }
+  /* Secondary series (Tech) on the SAME chart and scale: a muted dashed line with
+     every point labelled, so even where it sits low under a big spike the values
+     stay readable. A small legend marks the dashed line. */
+  if(exOn){
+    const exc="var(--ink-2)", ei=[]; extra.values.forEach((v,i)=>{ if(v!=null) ei.push(i); });
+    const ep=ei.map(i=>[x(i), y(extra.values[i]), i]);
+    if(ep.length>=2){
+      let d2=""; ep.forEach((p,k)=>{ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
+      svg+='<path d="'+d2.trim()+'" fill="none" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>';
+    }
+    ep.forEach(function(p){
+      svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="1.6" fill="'+exc+'"/>';
+      svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.min(base+12,p[1]+8).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
+           'font-size="7.5" font-weight="600" fill="'+exc+'">'+fmt(metric,extra.values[p[2]])+'</text>';
+    });
+    svg+='<g opacity=".9"><line x1="3" y1="6.5" x2="14" y2="6.5" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2"/>'+
+         '<text x="17" y="9" font-size="7.5" fill="var(--muted)">'+esc(extra.label||"Tech")+'</text></g>';
   }
   /* Hover strips, one per period, carrying the counts tooltip. */
   if(metric.tip && labels){
