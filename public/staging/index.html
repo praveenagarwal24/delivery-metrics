@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;450;500;600;700&display=swap" rel="stylesheet">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="engine-360.js"></script>
+<script src="../engine-360.js"></script>
 <style>
 :root{
   --canvas:#ECEFEE; --panel:#FFFFFF; --panel-sunk:#F4F6F5;
@@ -87,6 +87,30 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .msel-acts{display:flex;gap:14px;padding:2px 4px 8px;margin-bottom:4px;border-bottom:1px solid var(--hair-strong)}
 .msel-pop label{display:flex;align-items:center;gap:8px;padding:5px 4px;font-size:13px;color:var(--ink-2);cursor:pointer;border-radius:6px}
 .msel-pop label:hover{background:var(--panel-sunk)}
+/* Exclude enterprise (360), the same control as the Reports tab's */
+.ex-pop{width:290px;max-width:calc(100vw - 32px)}
+.ex-pop input[type=search]{width:100%;height:32px;border:1px solid var(--hair-strong);border-radius:7px;padding:0 9px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink);margin-bottom:6px}
+.ex-list{max-height:260px;overflow-y:auto}
+.ex-list label[hidden]{display:none}
+.ex-n{background:var(--down);color:#fff;border-radius:999px;font-size:11px;font-weight:600;padding:1px 7px;margin-right:2px}
+/* Top 5 enterprises pulling Fulfilment / SLA down (360, after the gap reasons) */
+.t5-sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:3px 0 10px;font-size:12.5px;color:var(--muted)}
+.t5{width:100%;border-collapse:collapse;font-size:13px}
+.t5 th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:6px;border-bottom:1px solid var(--hair)}
+.t5 td{padding:8px 6px;border-bottom:1px solid var(--hair);vertical-align:middle;text-align:left}
+.t5 tr:last-child td{border-bottom:0}
+.t5 .r{text-align:right}
+.t5 .rk{color:var(--muted);width:18px;font-variant-numeric:tabular-nums}
+.t5 .nm{font-weight:500;overflow-wrap:anywhere}
+.t5 .nm small{display:block;color:var(--muted);font-weight:400;font-size:11.5px;font-variant-numeric:tabular-nums}
+.t5 .imp{color:var(--down);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.t5 .barc{width:26%;min-width:60px}
+.t5 .barc i{display:block;height:8px;border-radius:4px;background:var(--panel-sunk);overflow:hidden}
+.t5 .barc i b{display:block;height:100%;background:var(--down);border-radius:4px}
+.t5-ex{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.t5-ex:hover{border-color:var(--down);color:var(--down)}
+.t5-foot{margin:8px 0 6px;padding-top:9px;border-top:1px dashed var(--hair-strong);font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between}
+.t5-foot b{color:var(--ink);font-variant-numeric:tabular-nums}
 
 /* ---------- section headings ---------- */
 .sec{margin:30px 0 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -236,8 +260,8 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 </style>
 </head>
 <body>
+<div style="background:#B45309;color:#fff;text-align:center;font:600 12px/1.6 system-ui,sans-serif;padding:3px 8px">STAGING — not the live Delivery Metrics page. Images: a SKU's day / week / month comes from its clock start (processedAt), not SKU created. Refreshed hourly.</div>
 
-<div style="background:#B45309;color:#fff;text-align:center;font:600 12px/1.6 system-ui,sans-serif;padding:3px 8px">STAGING — not the live Delivery Metrics page.</div>
 <header class="mast">
   <div class="mast-in">
     <div>
@@ -342,13 +366,16 @@ function mkMetrics(lastId,lastLabel,costLabel,slaHrs,combo){
 
 const PRODUCTS = [
   { id:"images", label:"Images", status:"live",
-    metrics:mkMetrics("fulfillment_pct","Fulfilment","Cost / image",6,
+    metrics:mkMetrics("complete_fulfillment_pct","Fulfilment","Cost / image",6,
       { num:"total_out", den:"total_in", numLabel:"Delivered", denLabel:"Total" }),
     quality:{ sheet:"image_qs", title:"Quality Chart" },
     incidents:{ sheet:"Image_ff", title:"What affected delivery" },
     /* Stage-by-stage TAT, last 4 complete weeks (card 13272 -> images_pipeline): one row per
        period (L4W, W-1..W-4) x segment x region_set. Stages add up to End-to-End per SKU. */
     pipeline:{ sheet:"images_pipeline", slaHrs:6 },
+    /* Input source (ai_sku.source). Cards 12998/13000/13001 carry a source_set column (sorted names
+       joined by commas, every combination); the lanes fetch only the selected set's rows. */
+    sources:["API","Android App","Console","FTP","iOS App"],
     lanes:[
       { id:"vin",    label:"VIN",     sheet:"images_vin",    color:"var(--s1)", blurb:"Every vehicle delivered" },
       /* tipUnit: card 13001 counts rooftops in its SLA/TAT columns, not SKUs */
@@ -457,7 +484,10 @@ const state = {
   data:{}, loading:false, error:null, synced:null, user:null, access:null, denied:false, loginLog:null,
   cost:null, costError:null, costLatest:null, extras:{}, programs:null, qualities:{},
   pipes:{}, pipePeriod:"L4W",
-  rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{}
+  rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
+  rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
+  rawExclIss:{}, exiOpen:false, exiQuery:"",   /* 360 Exclude issue: per product, the issue keys left out */
+  srcSel:{}, srcCols:{}
 };
 /* ---------- 360 from raw data (engine-360.js) ---------- */
 function rawOn(prod){ return !!(prod && prod.raw) && RAW360 && !!window.Engine360; }
@@ -469,8 +499,13 @@ function rawFilters(){
     types:   (types && types.size<rawAll('type').length) ? types : null,
     sources: (srcs && srcs.size<rawAll('source').length) ? srcs : null,
     regions: regionKey() ? new Set(activeRegions()) : null,
+    exclude: exclSet().size ? exclSet() : null,
+    excludeIssues: exclIssSet().size ? exclIssSet() : null,
   };
 }
+function exclSet(){ return state.rawExcl[state.product] || (state.rawExcl[state.product]=new Set()); }
+function exclIssSet(){ return state.rawExclIss[state.product] || (state.rawExclIss[state.product]=new Set()); }
+function issLabel(k){ const i=k.indexOf(Engine360.ISS_SEP); return k.slice(i+1)+' \u00b7 '+k.slice(0,i); }
 /* Same wording as the Reports tab when a filter leaves nothing to show. */
 function rawNothingSelected(){
   const t=state.rawTypes[state.product], s=state.rawSources[state.product];
@@ -518,7 +553,43 @@ function isAdmin(){ return !!(state.user && state.user.admin); }
    rooftop rows never overwrite images', and the two 360 modes never mix. */
 function curProduct(){ return PRODUCTS.find(p=>p.id===state.product)||{}; }
 function vfOn(){ return !!(curProduct().vfToggle && state.includeVF); }
-function key(laneId){ return state.product+(vfOn()?":vf":"")+":"+laneId; }
+function key(laneId){ return state.product+(vfOn()?":vf":"")+(srcOn()?"@"+srcKey():"")+":"+laneId; }
+/* ---------- Images input-source filter ---------- */
+function srcList(){ return curProduct().sources||null; }
+function srcSet(){
+  const id=state.product;
+  if(!state.srcSel[id]) state.srcSel[id]=new Set(srcList()||[]);
+  return state.srcSel[id];
+}
+/* On once the lane sheets are known to carry source_set (false = not there, e.g. before the cards ship). */
+function srcOn(){ return !!srcList() && state.srcCols[state.product]!==false; }
+function srcKey(){ return srcList().filter(x=>srcSet().has(x)).sort().join(","); }
+/* Column letter of source_set in a sheet (gviz queries address columns by letter), or null. */
+async function srcColumn(sheet){
+  const ck="col:"+sheet;
+  if(ck in state.srcCols) return state.srcCols[ck];
+  const t=await fetchTable(sheet,"select * limit 0");
+  const i=t.cols.findIndex(c=>String(c.label||"").trim()==="source_set");
+  return (state.srcCols[ck] = i<0 ? null : t.cols[i].id);
+}
+/* Lane rows for one source selection (sk): only that source_set's rows are fetched. */
+async function loadLaneRows(l, sk){
+  const sheet=laneSheet(l);
+  if(!srcList()) return loadSheet(sheet);
+  const c=await srcColumn(sheet).catch(()=>null);
+  if(!c){ state.srcCols[state.product]=false; return loadSheet(sheet); }
+  state.srcCols[state.product]=true;
+  return loadSheet(sheet, "select * where "+c+" = '"+sk.replace(/'/g,"")+"'");
+}
+/* The selection is captured before any await: overlapping loads (quick clicks in the Source
+   dropdown) each store their rows under the selection they were requested for, never under
+   whatever is selected when they come back. */
+async function loadLanes(prod){
+  const pid=prod.id, sk=srcList()?srcKey():"", vf=vfOn()?":vf":"";
+  const results=await Promise.all(prod.lanes.map(l=>loadLaneRows(l, sk)));
+  const tag=(srcList() && state.srcCols[pid]!==false) ? "@"+sk : "";
+  prod.lanes.forEach((l,i)=>{ state.data[pid+vf+tag+":"+l.id]=results[i]; });
+}
 function laneSheet(l){ return vfOn() ? l.sheet+"_vf" : l.sheet; }
 function raw(laneId){ return state.data[key(laneId)] || []; }
 function regSet(){
@@ -681,14 +752,14 @@ async function showApp(fresh){
 }
 
 /* ---------- data ---------- */
-function gvizBase(sheet){
+function gvizBase(sheet, tq){
   return "https://docs.google.com/spreadsheets/d/"+SHEET_ID+
-         "/gviz/tq?headers=1&sheet="+encodeURIComponent(sheet)+"&_="+Date.now();
+         "/gviz/tq?headers=1&sheet="+encodeURIComponent(sheet)+(tq?"&tq="+encodeURIComponent(tq):"")+"&_="+Date.now();
 }
 /* Opened straight off disk, the page has a null origin and Google refuses the
    cross-origin fetch. A <script> tag has no such limit, so fall back to JSONP. */
 let jsonpN=0;
-function loadViaJsonp(sheet){
+function loadViaJsonp(sheet, tq){
   return new Promise(function(resolve,reject){
     const cb="__gviz_cb_"+(++jsonpN);
     const s=document.createElement("script");
@@ -701,18 +772,40 @@ function loadViaJsonp(sheet){
       } else resolve(resp.table);
     };
     s.onerror=function(){ if(!settled){ cleanup(); reject(new Error("Couldn\u2019t reach Google Sheets \u2014 check the connection")); } };
-    s.src=gvizBase(sheet)+"&tqx=out:json;responseHandler:"+cb;
+    s.src=gvizBase(sheet, tq)+"&tqx=out:json;responseHandler:"+cb;
     document.head.appendChild(s);
     setTimeout(function(){ if(!settled){ cleanup(); reject(new Error("Sheet \u201c"+sheet+"\u201d timed out")); } },25000);
   });
 }
-async function fetchTable(sheet){
+/* Images tabs come live from ClickHouse via the server (/api/sheet/<tab>, refreshed every 15 min), in the same
+   table shape as gviz. The only queries the page sends these tabs are "limit 0" and "where <col> = '<source_set>'".
+   If the live copy isn't ready (or the page is opened off disk), the tab is read from the sheet as before. */
+const LIVE_SHEETS = ["images_vin","images_rt","images_region","images_pipeline"];
+let liveUpdated = null;
+async function fetchLive(sheet, tq){
+  const qs=new URLSearchParams();
+  if(tq && /limit\s+0\s*$/i.test(tq)) qs.set("limit","0");
+  else if(tq){
+    const m=/where\s+\S+\s*=\s*'([^']*)'/i.exec(tq);
+    if(!m) throw new Error("unsupported live query");
+    qs.set("source",m[1]);
+  }
+  const res=await fetch("/api/sheet/"+encodeURIComponent(STAGING?sheet+"_staging":sheet)+"?"+qs, {cache:"no-store", credentials:"same-origin"});   /* STAGING: logic under test */
+  if(!res.ok) throw new Error("HTTP "+res.status);
+  const t=await res.json();
+  if(t.updated) liveUpdated=t.updated;
+  return t;
+}
+async function fetchTable(sheet, tq){
+  if(LIVE_SHEETS.indexOf(sheet)>=0 && location.protocol.indexOf("http")===0){
+    try{ return await fetchLive(sheet, tq); }catch(e){ if(STAGING) throw new Error("Staging data not ready yet ("+e.message+") \u2014 it refreshes hourly"); /* fall through to the sheet */ }
+  }
   try{
-    const res=await fetch(gvizBase(sheet)+"&tqx=out:json");
+    const res=await fetch(gvizBase(sheet, tq)+"&tqx=out:json");
     if(!res.ok) throw new Error("HTTP "+res.status);
     return parseGviz(await res.text());
   }catch(e){
-    return loadViaJsonp(sheet);
+    return loadViaJsonp(sheet, tq);
   }
 }
 function parseGviz(text){
@@ -753,8 +846,8 @@ function toDate(v){
   const m=/^Date\((\d+),(\d+),(\d+)/.exec(String(v));
   return m ? new Date(+m[1],+m[2],+m[3]) : new Date(v);
 }
-async function loadSheet(sheet){
-  const table=await fetchTable(sheet);
+async function loadSheet(sheet, tq){
+  const table=await fetchTable(sheet, tq);
   const labels=table.cols.map((c,i)=>(c.label||c.id||("col"+i)).trim());
   return table.rows.map(r=>{
     const o={ v:{} };
@@ -783,8 +876,7 @@ async function loadAll(){
       await loadRaw(prod);
       computeRaw();
     } else {
-      const results=await Promise.all(prod.lanes.map(l=>loadSheet(laneSheet(l))));
-      prod.lanes.forEach((l,i)=>{ state.data[key(l.id)]=results[i]; });
+      await loadLanes(prod);
     }
     if(!state.regionsInit[state.product]){
       allRegions().forEach(r=>regSet().add(r));
@@ -1038,17 +1130,22 @@ function costSegmentOf(segment){
     return nv && (s.indexOf(nv)===0 || nv.indexOf(s)===0 || s.indexOf(nv)>=0); })) return k;
   return null;
 }
+/* Cost now comes from the server (/api/cost -> RDS), not the browser's BigQuery.
+   The request is same-origin and already behind the Spyne login gate. */
 async function loadCost(){
-  if(!COST || COST.enabled===false || !GOOGLE_CLIENT_ID) return null;
-  if(!BQ.token){
-    try{ BQ.token=await bqToken(false); }
-    catch(e){ return null; }          // no consent yet - offer the button instead
-  }
-  try{ return await bq(costSql()); }
-  catch(e){
-    if(e.expired){
-      try{ BQ.token=await bqToken(false); return await bq(costSql()); }catch(e2){ return null; }
+  if(!COST || COST.enabled===false) return null;
+  try{
+    const res=await fetch("/api/cost",{headers:{"Accept":"application/json"},cache:"no-store"});
+    if(!res.ok){
+      let msg="Cost service returned "+res.status;
+      try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
+      if(res.status!==401) state.costError=msg;   // 401 = session expired; the page redirects anyway
+      return null;
     }
+    const data=await res.json();
+    if(data && data.error){ state.costError=data.error; return null; }
+    return Array.isArray(data) ? data : null;
+  }catch(e){
     state.costError=e.message||String(e);
     try{ console.error("cost query failed:", state.costError); }catch(_){}
     return null;
@@ -1126,21 +1223,126 @@ async function loadExtra(prod){
       if(li<0) li=labels.findIndex((l,i)=>!num(i) && i!==pti && i!==pei && i!==cti);
       const pi=labels.findIndex((l,i)=>num(i)&&/^%$|pct|percent|share|rate/i.test(l));
       const ci=labels.findIndex((l,i)=>num(i)&&i!==pi);
+      /* Per-segment count/pct columns (ent_count/ent_pct, mid_*, resellers_*, smb_*)
+         let the segment chip rescope the card without a reload. Sheets without them
+         (every reasons sheet besides video_ff today) fall through to the overall pair. */
+      const segIdx={};
+      SEGMENTS.forEach(function(s){
+        if(!s.prefix) return;
+        const sc=low.indexOf(s.prefix+"count"), sp=low.indexOf(s.prefix+"pct");
+        if(sc>=0 && sp>=0) segIdx[s.id]={ci:sc, pi:sp};
+      });
+      /* pctWhole means the sheet already stores 1.58 for 1.58%. Guessing from
+         magnitude breaks below 1, where 0.28 would read as 28%. */
+      const scalePct = v => (v==null?null:(p.pctWhole ? v/100 : (v>1 ? v/100 : v)));
       out[p.sheet]=t.rows.map(function(r){
         const g=i=> (i>=0&&r.c&&r.c[i]&&r.c[i].v!=null) ? r.c[i].v : null;
-        let pct=g(pi);
-        /* pctWhole means the sheet already stores 1.58 for 1.58%. Guessing from
-           magnitude breaks below 1, where 0.28 would read as 28%. */
-        if(pct!=null) pct = p.pctWhole ? pct/100 : (pct>1 ? pct/100 : pct);
         let lab=g(li)==null?"":String(g(li)).trim();
         if(!lab || lab.toLowerCase()==="null") lab="Unspecified";
+        const seg={};
+        Object.keys(segIdx).forEach(function(id){
+          const sx=segIdx[id];
+          seg[id]={ count:Number(g(sx.ci))||0, pct:scalePct(g(sx.pi)) };
+        });
         return { pt:normGran(g(pti)), p:g(pei)==null?null:String(g(pei)).trim(),
                  cat:g(cti)==null?null:String(g(cti)).trim(),
-                 label:lab, count:Number(g(ci))||0, pct:pct };
+                 label:lab, count:Number(g(ci))||0, pct:scalePct(g(pi)), seg:seg };
       }).filter(x=>x.label);
     }catch(e){ out[p.sheet]=null; }
   }));
   return out;
+}
+/* 360 Exclude enterprise: the ticked enterprises are left out of every 360 number (engine-360.js
+   passes()). A tick means "leave out"; nothing ticked = none left out. Same as the Reports tab. */
+function exclHTML(){
+  const ex=exclSet(), n=ex.size, all=rawAll('ent');
+  const lab = !n ? 'None' : '<span class="ex-n">'+n+'</span> '+(n===1 ? esc([...ex][0]||'(blank)') : 'enterprises');
+  const q=state.exQuery.trim().toLowerCase();
+  const list=all.slice().sort((a,b)=>(ex.has(b)-ex.has(a)));
+  return '<div class="ctl"><span>Exclude enterprise</span><div class="msel" id="exMs">'+
+      '<button class="msel-btn" id="exBtn" aria-haspopup="true" aria-expanded="'+state.exOpen+'" title="Enterprises left out of every 360 number"><span>'+lab+'</span>'+
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg></button>'+
+      (state.exOpen ? '<div class="msel-pop ex-pop" role="dialog" aria-label="Exclude enterprise">'+
+          '<input type="search" id="exSearch" placeholder="Search enterprises\u2026" value="'+esc(state.exQuery)+'" aria-label="Search enterprises">'+
+          '<div class="msel-acts"><span style="font-size:12.5px;color:var(--muted)">'+(n ? n+' excluded' : all.length+' enterprises')+'</span>'+
+            '<button class="linky" data-exact="none" style="margin-left:auto">Clear all</button></div>'+
+          '<div class="ex-list">'+list.map(v=>'<label'+(q && !(v||'(blank)').toLowerCase().includes(q)?' hidden':'')+'><input type="checkbox" data-exent="'+esc(v)+'"'+(ex.has(v)?' checked':'')+'> '+esc(v||'(blank)')+'</label>').join("")+'</div>'+
+        '</div>' : '')+
+    '</div></div>';
+}
+/* 360 Exclude issue: not-delivered spins with a ticked issue are left out of every 360 number
+   (engine-360.js passes()). Same control as Exclude enterprise; options are every issue in the data. */
+function exclIssHTML(){
+  const ex=exclIssSet(), n=ex.size, all=rawAll('issue').sort((a,b)=>issLabel(a).localeCompare(issLabel(b)));
+  const lab = !n ? 'None' : '<span class="ex-n">'+n+'</span> '+(n===1 ? esc(issLabel([...ex][0])) : 'issues');
+  const q=state.exiQuery.trim().toLowerCase();
+  const list=all.slice().sort((a,b)=>(ex.has(b)-ex.has(a)));
+  return '<div class="ctl"><span>Exclude issue</span><div class="msel" id="exiMs">'+
+      '<button class="msel-btn" id="exiBtn" aria-haspopup="true" aria-expanded="'+state.exiOpen+'" title="Not-delivered spins with these issues are left out of every 360 number"><span>'+lab+'</span>'+
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg></button>'+
+      (state.exiOpen ? '<div class="msel-pop ex-pop" role="dialog" aria-label="Exclude issue">'+
+          '<input type="search" id="exiSearch" placeholder="Search issues\u2026" value="'+esc(state.exiQuery)+'" aria-label="Search issues">'+
+          '<div class="msel-acts"><span style="font-size:12.5px;color:var(--muted)">'+(n ? n+' excluded' : all.length+' issues')+'</span>'+
+            '<button class="linky" data-exiact="none" style="margin-left:auto">Clear all</button></div>'+
+          '<div class="ex-list">'+list.map(v=>'<label'+(q && !issLabel(v).toLowerCase().includes(q)?' hidden':'')+'><input type="checkbox" data-exiss="'+esc(v)+'"'+(ex.has(v)?' checked':'')+'> '+esc(issLabel(v))+'</label>').join("")+'</div>'+
+        '</div>' : '')+
+    '</div></div>';
+}
+/* 360: top 5 enterprises pulling Fulfilment / SLA down, for the gap-reasons period (same rows,
+   every filter). Each row's Exclude adds that enterprise to Exclude enterprise. */
+function top5HTML(){
+  const prod=curProduct();
+  if(!rawOn(prod) || !state.rawRows[prod.id]) return "";
+  const ps=periodsOf();
+  let per=ps.length?ps[ps.length-1]:null;
+  if(ps.indexOf(state.issuesPeriod[prod.id])>=0) per=state.issuesPeriod[prod.id];
+  const d=per ? Engine360.top5(state.rawRows[prod.id], rawFilters(), per, state.granularity, state.segment) : null;
+  if(!d) return "";
+  const n=v=>v.toLocaleString("en-IN");
+  const rowsHTML=function(list, kind){
+    if(!list.length) return '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">'+(kind==="ful"?"Every spin was delivered.":"No SLA breaches.")+'</td></tr>';
+    const max=list[0].lost||1;
+    return list.map(function(a,i){
+      const name=a.ent||"(blank)";
+      const detail = kind==="ful" ? n(a.total-a.delivered)+' of '+n(a.total)+' not delivered \u00b7 own '+a.own.toFixed(1)+'%'
+                                  : n(a.breached)+' of '+n(a.measured)+' over '+d.slaH+'h \u00b7 own '+a.own.toFixed(2)+'%';
+      const tip = kind==="ful" ? name+': '+n(a.total)+' spins \u00b7 '+n(a.delivered)+' delivered \u00b7 '+n(a.total-a.delivered)+' not delivered'
+                               : name+': '+n(a.measured)+' delivered \u00b7 '+n(a.measured-a.breached)+' within '+d.slaH+'h \u00b7 '+n(a.breached)+' over '+d.slaH+'h';
+      return '<tr title="'+esc(tip)+'"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(name)+'<small>'+detail+'</small></td>'+
+        '<td class="barc"><i><b style="width:'+(a.lost/max*100).toFixed(1)+'%"></b></i></td>'+
+        '<td class="r imp">\u2212'+a.lost.toFixed(2)+' pts</td>'+
+        '<td class="r"><button class="t5-ex" data-exadd="'+esc(a.ent)+'" title="Add '+esc(name)+' to Exclude enterprise">Exclude</button></td></tr>';
+    }).join("");
+  };
+  const sum=l=>l.reduce((a,x)=>a+x.lost,0);
+  const fulPct=d.total?d.delivered/d.total*100:null, slaPct=d.measured?d.within/d.measured*100:null;
+  const fRT=d.total-d.ful.reduce((a,x)=>a+x.total,0), fRD=d.delivered-d.ful.reduce((a,x)=>a+x.delivered,0);
+  const sRM=d.measured-d.sla.reduce((a,x)=>a+x.measured,0), sRB=(d.measured-d.within)-d.sla.reduce((a,x)=>a+x.breached,0);
+  /* Fulfilment · top issues (replaces the SLA card here; the Reports tab shows all three) */
+  const issRows = !d.iss.length ? '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">Every spin was delivered.</td></tr>'
+    : d.iss.map(function(a,i){ const max=d.iss[0].lost||1;
+        return '<tr title="'+esc(a.grp+': '+a.issue+' \u00b7 '+n(a.n)+' spins')+'"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.issue)+'<small>'+esc(a.grp)+' \u00b7 '+n(a.n)+' spins \u00b7 '+a.share.toFixed(1)+'% of not delivered</small></td>'+
+          '<td class="barc"><i><b style="width:'+(a.lost/max*100).toFixed(1)+'%"></b></i></td>'+
+          '<td class="r imp">\u2212'+a.lost.toFixed(2)+' pts</td>'+
+          '<td class="r"><button class="t5-ex" data-exissadd="'+esc(a.key)+'" title="Add '+esc(a.issue)+' to Exclude issue">Exclude</button></td></tr>'; }).join("");
+  const issCard = '<section class="rcard"><div class="rcard-hd"><h3>Fulfilment - Top Issue</h3><span class="rcard-rate">'+(fulPct==null?"\u2014":fulPct.toFixed(2)+"%")+'</span></div>'+
+      '<div class="t5-sub"><span>'+n(d.total-d.delivered)+' not delivered \u00b7 by issue</span><span>'+(fulPct==null?'':(100-fulPct).toFixed(2)+' pts below 100%')+'</span></div>'+
+      '<div style="overflow-x:auto"><table class="t5"><tr><th class="rk">#</th><th>Issue</th><th class="barc">Points lost</th><th class="r">Impact</th><th></th></tr><tbody>'+issRows+'</tbody></table></div>'+
+      (d.iss.length?'<div class="t5-foot"><span>Top '+d.iss.length+' = <b>'+sum(d.iss).toFixed(2)+'</b> of '+(100-fulPct).toFixed(2)+' pts lost</span>'+
+        (d.multi?'<span>'+n(d.multi)+' QC Failed spin'+(d.multi===1?'':'s')+' with more than one Blocker issue count under each</span>':'')+'</div>':'')+'</section>';
+  const card=function(title, pctV, sub1, sub2, body, foot){
+    return '<section class="rcard"><div class="rcard-hd"><h3>'+title+'</h3><span class="rcard-rate">'+(pctV==null?"\u2014":pctV.toFixed(2)+"%")+'</span></div>'+
+      '<div class="t5-sub"><span>'+sub1+'</span><span>'+sub2+'</span></div>'+
+      '<div style="overflow-x:auto"><table class="t5"><tr><th class="rk">#</th><th>Enterprise</th><th class="barc">Points lost</th><th class="r">Impact</th><th></th></tr><tbody>'+body+'</tbody></table></div>'+
+      (foot?'<div class="t5-foot">'+foot+'</div>':'')+'</section>';
+  };
+  return '<div class="sec"><h2>Who pulled Fulfilment down</h2><span class="note">Top 5 enterprises and issues by points lost \u00b7 '+
+      esc(periodLabel(per))+' (the gap-reasons period) \u00b7 follows every filter above \u00b7 Exclude adds an enterprise or issue to its Exclude filter</span></div>'+
+    '<div class="rgrid" style="--cols:2">'+
+      card("Fulfilment - Top Enterprise", fulPct, n(d.total)+' spins \u00b7 '+n(d.total-d.delivered)+' not delivered', fulPct==null?'':(100-fulPct).toFixed(2)+' pts below 100%',
+        rowsHTML(d.ful,"ful"), d.ful.length ? '<span>Top '+d.ful.length+' = <b>'+sum(d.ful).toFixed(2)+'</b> of '+(100-fulPct).toFixed(2)+' pts lost</span><span>Without them: <b>'+(fRT?(fRD/fRT*100).toFixed(2)+'%':'\u2014')+'</b></span>' : '')+
+      issCard+
+    '</div>';
 }
 function extraHTML(){
   const prod=PRODUCTS.find(p=>p.id===state.product);
@@ -1218,14 +1420,24 @@ function extraHTML(){
         ' logged</span></div><ul class="evs">'+items+'</ul></section>';
     }
     const tone = p.tone==="amber" ? "var(--warn)" : p.tone==="muted" ? "var(--muted)" : "var(--down)";
-    const rate = rawHead ? rawHead.rate : p.rate!=null ? p.rate : rows.reduce((a,r)=>a+(r.pct||0),0);
-    const total= rawHead ? rawHead.n : p.total!=null ? p.total : rows.reduce((a,r)=>a+(r.count||0),0);
-    const max  = Math.max.apply(null, rows.map(r=>r.count||0)) || 1;
+    /* Segment chip reads the per-segment count/pct the loader attached; sheets
+       without those columns just stay on the overall pair. */
+    const segNow = (SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
+    const useSeg = segNow && segNow!=="all" && rows.some(r=>r.seg && r.seg[segNow]);
+    const cnt = r => useSeg ? (r.seg && r.seg[segNow] ? r.seg[segNow].count : 0) : (r.count||0);
+    const pcv = r => useSeg ? (r.seg && r.seg[segNow] ? r.seg[segNow].pct : null) : r.pct;
+    if(useSeg) rows = rows.filter(r => cnt(r) > 0);
+    if(!rows.length) return '<section class="rcard"><div class="rcard-hd"><h3>'+esc(p.title)+'</h3></div>'+
+      '<p style="margin:10px 0 14px;font-size:13px;color:var(--muted)">Nothing recorded for '+
+      esc(rawOn(prod) ? periodLabel(latestPeriod||"").toLowerCase() : (latestPeriod||"this period"))+'.</p></section>';
+    const rate = rawHead ? rawHead.rate : p.rate!=null ? p.rate : rows.reduce((a,r)=>a+(pcv(r)||0),0);
+    const total= rawHead ? rawHead.n : p.total!=null ? p.total : rows.reduce((a,r)=>a+cnt(r),0);
+    const max  = Math.max.apply(null, rows.map(cnt)) || 1;
     const body = rows.map(function(r){
       return '<li class="rsn"><div class="rsn-top"><span class="rsn-lab">'+esc(r.label)+'</span>'+
-        '<span class="rsn-num num">'+(r.count||0).toLocaleString("en-IN")+
-        ' <span class="rsn-dot">\u00b7</span> <b style="color:'+tone+'">'+pct(r.pct)+'</b></span></div>'+
-        '<div class="rsn-track"><i style="width:'+Math.max(2,((r.count||0)/max)*100).toFixed(1)+
+        '<span class="rsn-num num">'+cnt(r).toLocaleString("en-IN")+
+        ' <span class="rsn-dot">\u00b7</span> <b style="color:'+tone+'">'+pct(pcv(r))+'</b></span></div>'+
+        '<div class="rsn-track"><i style="width:'+Math.max(2,(cnt(r)/max)*100).toFixed(1)+
         '%;background:'+tone+'"></i></div></li>';
     }).join("");
     return '<section class="rcard"><div class="rcard-hd">'+
@@ -1597,7 +1809,12 @@ function lastTwo(series){
 /* ---------- formatting ---------- */
 function fmt(metric,v){
   if(v==null||isNaN(v)) return "\u2014";
-  if(metric.kind==="pct")  return v.toFixed(1)+"%";
+  /* One decimal, except where that would round a real gap away: 99.97 reads "99.97%", never "100.0%"
+     (and never "100.00%" - anything short of 100 stays below it). */
+  if(metric.kind==="pct"){
+    if(v<100 && v.toFixed(1)==="100.0") return Math.min(v,99.99).toFixed(2)+"%";
+    return v.toFixed(1)+"%";
+  }
   if(metric.kind==="int")  return Math.round(v).toLocaleString("en-IN");
   if(metric.kind==="inr2") return "\u20b9"+v.toFixed(2);
   if(metric.kind==="inr"){
@@ -1611,8 +1828,8 @@ function fmtDelta(metric,cur,prev){
   if(cur==null||prev==null) return null;
   if(sameDisplay(metric,cur,prev)) return { txt:"no change", tone:"flat" };
   const d=cur-prev;
-  const sign=d>=0?"+":"\u2212", a=Math.abs(d);
-  const txt = metric.kind==="pct" ? sign+a.toFixed(1)+" pp"
+  const sign=d>=0?"\u25b2 ":"\u25bc ", a=Math.abs(d);   /* up / down arrow, no plus or minus sign */
+  const txt = metric.kind==="pct" ? sign+(a<0.05?a.toFixed(2):a.toFixed(1))+" pp"   /* a real change, never "0.0 pp" */
     : (metric.kind==="inr"||metric.kind==="inr2"||metric.kind==="int")
       ? sign+fmt(metric,a).replace("\u20b9","\u20b9")
       : sign+(a>=100?Math.round(a):a.toFixed(1))+"h";
@@ -1666,17 +1883,25 @@ function regionColor(r){
    axis - so VIN, Rooftop and Region read identically. Values are drawn vertical
    (rotate -90) above the bar so adjacent numbers never crowd each other. */
 const BAR_LABEL_FS=7.5, AXIS_LABEL_FS=10;
+/* A panel-coloured outline painted behind the glyphs, so a line or bar passing
+   under a value label is masked right around the digits and the number stays
+   readable instead of being cut through. */
+const LABEL_HALO='paint-order="stroke" stroke="var(--panel)" stroke-width="2.6" stroke-linejoin="round" ';
 function barLabel(cx, topY, text, color, fs){
   return '<text transform="translate('+(+cx).toFixed(1)+','+(+topY-4).toFixed(1)+') rotate(-90)" '+
-    'text-anchor="start" font-size="'+(fs||BAR_LABEL_FS)+'" font-weight="600" fill="'+color+'">'+text+'</text>';
+    LABEL_HALO+'text-anchor="start" font-size="'+(fs||BAR_LABEL_FS)+'" font-weight="600" fill="'+color+'">'+text+'</text>';
 }
 function sparkCombo(pctSeries, metric, labels, num, den){
   const pv=pctSeries.filter(v=>v!=null);
   const cv=den.concat(num).filter(v=>v!=null);
   if(!pv.length || !cv.length) return sparkline(pctSeries, metric, labels);
   const W=268,H=140,padB=20,padL=26,padR=32;
+  /* Reserve a band at the top for the vertical value labels, so they sit clear
+     above the count bars and the % line instead of colliding with them. */
   const _lp=Math.max.apply(null, pv.map(v=>fmt(metric,v).length));
-  const padT=Math.max(24, 8+_lp*BAR_LABEL_FS*0.6);
+  /* Reserve a band at the top for the vertical value labels, so they sit clear
+     above the count bars and the % line instead of colliding with them. */
+  const padT = Math.max(28, 8+_lp*BAR_LABEL_FS*0.62);
   const base=H-padB, n=labels.length, inner=W-padL-padR;
   const pr=niceRange(metric, Math.min.apply(null,pv), Math.max.apply(null,pv));
   const pspan=(pr.hi-pr.lo)||1;
@@ -1735,7 +1960,9 @@ function sparkCombo(pctSeries, metric, labels, num, den){
     const c=toneColor(k===0?stepTone(metric,pts[1]?p[3]:null,pts[1]?pts[1][3]:null):stepTone(metric,pts[k-1][3],p[3]));
     svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(k===pts.length-1?3.2:2.2)+
          '" fill="'+(k===pts.length-1?c:"var(--panel)")+'" stroke="'+c+'" stroke-width="1.6"/>';
-    svg+=barLabel(p[0], p[1], fmt(metric,p[3]), c);
+    /* Label goes in the top band (aligned over its bar), not on the point, so the
+       vertical number never overlaps the count bar or the % line below it. */
+    svg+=barLabel(p[0], padT-2, fmt(metric,p[3]), c);
   });
   labels.forEach((lab,i)=>{
     svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-5)+'" text-anchor="middle" font-size="'+AXIS_LABEL_FS+'" fill="var(--muted)">'+esc(lab)+'</text>';
@@ -1821,7 +2048,7 @@ function sparkMulti(seriesList, metric, labels){
       if(ly<9) return;
       if(placed.some(q=>Math.abs(q[0]-p[0])<26 && Math.abs(q[1]-ly)<7)) return;
       placed.push([p[0],ly]);
-      svg+='<text x="'+p[0].toFixed(1)+'" y="'+ly.toFixed(1)+'" text-anchor="middle" font-size="'+BAR_LABEL_FS+'" '+
+      svg+='<text x="'+p[0].toFixed(1)+'" y="'+ly.toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+'font-size="'+BAR_LABEL_FS+'" '+
            'font-weight="600" fill="'+c+'">'+fmt(metric,p[3])+'</text>';
     });
   });
@@ -1911,7 +2138,7 @@ function sparkline(series,metric,labels,counts,unit){
     svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(isLast?3.6:2.3)+
          '" fill="'+(isLast?c:"var(--panel)")+'" stroke="'+c+'" stroke-width="1.8"/>';
     svg+='<text x="'+p[0].toFixed(1)+'" y="'+Math.max(11,p[1]-9).toFixed(1)+
-         '" text-anchor="middle" font-size="'+BAR_LABEL_FS+'" font-weight="'+(isLast?"700":"600")+
+         '" text-anchor="middle" '+LABEL_HALO+'font-size="'+BAR_LABEL_FS+'" font-weight="'+(isLast?"700":"600")+
          '" fill="'+(k===0?"var(--ink-2)":c)+'">'+fmt(metric,series[p[2]])+'</text>';
   });
   }
@@ -2182,7 +2409,9 @@ function render(){
   /* The page ends after the fixed panels. Trend, drill-down and the admin
      blocks are still built by the functions below - add them back to this list
      to restore them. */
-  const nothing = isRaw() && rawNothingSelected();
+  const nothing = (isRaw() && rawNothingSelected()) ||
+    (srcOn() && state.srcCols[state.product]===true && !srcSet().size
+      ? "No source selected \u2014 tick at least one source, or use Select all in the Source dropdown." : null);
   if(nothing){
     main.innerHTML = controlsHTML() +
       '<div class="state" style="margin-top:16px"><h3>Nothing selected</h3><p>'+esc(nothing)+'</p></div>';
@@ -2195,6 +2424,7 @@ function render(){
     pipeHTML() +
     qualityHTML() +
     extraHTML() +
+    top5HTML() +
     incidentsHTML() +
     programsHTML() +
     (isAdmin() ? footHTML() : "");
@@ -2274,13 +2504,28 @@ function controlsHTML(){
               '<button class="linky" data-srcact="all">Select all</button><button class="linky" data-srcact="none" style="color:var(--muted)">Clear all</button></div>'+
               srcs.map(v=>'<label><input type="checkbox" data-rsrc="'+esc(v)+'"'+(sSel.has(v)?' checked':'')+'> '+esc(v||'(blank)')+'</label>').join("")+
             '</div>' : '')+
+        '</div></div>'+
+        exclHTML() + exclIssHTML();
+    })() : '')+
+    (srcOn() && state.srcCols[state.product]===true ? (function(){
+      const all=srcList(), sel=srcSet(), n=sel.size;
+      const lab = n===0 ? 'No sources selected' : n===all.length ? 'All sources'
+        : n===1 ? esc([...sel][0]) : n+' sources <span class="msel-pill">'+(all.length-n)+' hidden</span>';
+      /* the selected rows are still on their way */
+      const busy=state.srcBusy && !curProduct().lanes.every(l=>state.data[key(l.id)]) ? ' <span class="msel-pill">loading\u2026</span>' : '';
+      return '<div class="ctl"><span>Source</span><div class="msel" id="srcMs">'+
+          '<button class="msel-btn" id="srcBtn" aria-haspopup="true" aria-expanded="'+state.srcOpen+'"><span>'+lab+busy+'</span>'+
+            '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="2,4 6,8 10,4"/></svg></button>'+
+          (state.srcOpen ? '<div class="msel-pop" role="dialog" aria-label="Source"><div class="msel-acts">'+
+              '<button class="linky" data-isrcact="all">Select all</button><button class="linky" data-isrcact="none" style="color:var(--muted)">Clear all</button></div>'+
+              all.map(v=>'<label><input type="checkbox" data-isrc="'+esc(v)+'"'+(sel.has(v)?' checked':'')+'> '+esc(v)+'</label>').join("")+
+            '</div>' : '')+
         '</div></div>';
     })() : '')+
-    (COST && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn"'+
-       (state.costError ? ' title="'+esc(state.costError)+'"' : '')+'>'+
-       (state.costError ? "Cost unavailable \u2014 retry" : "Connect BigQuery for cost")+'</button>'+
-       (state.costError ? '<span class="note" style="max-width:46ch;color:var(--down)">'+
-          esc(state.costError.slice(0,160))+'</span>' : '')+'</div>' : '')+
+    (COST && state.costError && !state.cost ? '<div class="ctl"><button class="chip" id="bqBtn" title="'+esc(state.costError)+'">'+
+       "Cost unavailable \u2014 retry"+'</button>'+
+       '<span class="note" style="max-width:46ch;color:var(--down)">'+
+          esc(state.costError.slice(0,160))+'</span></div>' : '')+
     (regs.length?'<div class="ctl"><span>Regions</span><div class="chips">'+
       regs.map(r=>'<button class="chip chip-r" data-region="'+esc(r)+'" aria-pressed="'+regSet().has(r)+
         '"><span class="swatch" style="background:'+regionColor(r)+'"></span>'+esc(r)+'</button>').join("")+
@@ -2658,6 +2903,9 @@ function footHTML(){
     (isRaw()
       ? '<span>Source: <a href="'+curProduct().raw.base+'" target="_blank" rel="noopener">360 Tracker dashboard</a> data, '+
           'computed with engine-360.js ('+esc(Engine360.version)+'), the same calculation as its Reports tab</span>'
+      : (state.product==="images" && liveUpdated)
+      ? '<span>Source: live from ClickHouse, updated '+esc(new Date(liveUpdated).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"}))+
+          ' IST (refreshes every 15 min). SKUs still inside their 6 h window count once delivered or once the 6 h are up.</span>'
       : '<span>Source: <a href="'+SHEET_URL+'" target="_blank" rel="noopener">Delivery Metrics workbook</a> \u2014 '+
           esc(lanesOf().map(laneSheet).join(", "))+'</span>')+
     '<span>Percentages are 0\u2013100. TAT is in hours.</span>'+
@@ -2667,14 +2915,17 @@ function footHTML(){
 /* ---------- events ---------- */
 document.addEventListener("click", e=>{
   if(state.srcOpen && !(e.target.closest && e.target.closest("#srcMs"))){ state.srcOpen=false; render(); }
+  if(state.exOpen && !(e.target.closest && e.target.closest("#exMs"))){ state.exOpen=false; render(); }
+  if(state.exiOpen && !(e.target.closest && e.target.closest("#exiMs"))){ state.exiOpen=false; state.exiQuery=""; render(); }
 });
-document.addEventListener("keydown", e=>{ if(e.key==="Escape" && state.srcOpen){ state.srcOpen=false; render(); } });
+document.addEventListener("keydown", e=>{
+  if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
+});
 function wire(){
   const bqb=document.getElementById("bqBtn");
   if(bqb) bqb.onclick=async()=>{
-    bqb.textContent="Connecting\u2026"; bqb.disabled=true;
-    try{ BQ.token=await bqToken(true); state.costError=null; }
-    catch(e){ state.costError="Sign-in for BigQuery didn\u2019t complete."; }
+    bqb.textContent="Loading\u2026"; bqb.disabled=true;
+    state.costError=null;
     state.cost=await loadCost();
     render();
   };
@@ -2717,6 +2968,41 @@ function wire(){
     if(s.has(t)) s.delete(t); else s.add(t);
     computeRaw(); render();
   });
+  /* 360 Exclude enterprise: the dropdown stays open while ticking; search only hides rows, so the
+     box keeps focus. A top-5 row's Exclude adds that enterprise. */
+  const exb=document.getElementById("exBtn");
+  if(exb) exb.onclick=(e)=>{ e.stopPropagation(); state.exOpen=!state.exOpen; if(!state.exOpen) state.exQuery=""; render();
+    const se=document.getElementById("exSearch"); if(se) se.focus(); };
+  const exs=document.getElementById("exSearch");
+  if(exs) exs.oninput=()=>{
+    state.exQuery=exs.value; const q=exs.value.trim().toLowerCase();
+    document.querySelectorAll("#exMs .ex-list label").forEach(l=>{ l.hidden = !!q && !l.textContent.trim().toLowerCase().includes(q); });
+  };
+  const exChanged=(focus)=>{ computeRaw(); render(); if(focus){ const se=document.getElementById("exSearch"); if(se){ se.focus(); se.setSelectionRange(se.value.length, se.value.length); } } };
+  document.querySelectorAll("[data-exent]").forEach(cb=>cb.onchange=()=>{
+    const s=exclSet(), t=cb.dataset.exent;
+    if(cb.checked) s.add(t); else s.delete(t);
+    exChanged(true);
+  });
+  document.querySelectorAll("[data-exact]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); exclSet().clear(); exChanged(true); });
+  document.querySelectorAll("[data-exadd]").forEach(b=>b.onclick=()=>{ exclSet().add(b.dataset.exadd); exChanged(false); });
+  /* 360 Exclude issue: same behaviour; a top-issues row's Exclude adds that issue. */
+  const exib=document.getElementById("exiBtn");
+  if(exib) exib.onclick=(e)=>{ e.stopPropagation(); state.exiOpen=!state.exiOpen; if(!state.exiOpen) state.exiQuery=""; render();
+    const se=document.getElementById("exiSearch"); if(se) se.focus(); };
+  const exis=document.getElementById("exiSearch");
+  if(exis) exis.oninput=()=>{
+    state.exiQuery=exis.value; const q=exis.value.trim().toLowerCase();
+    document.querySelectorAll("#exiMs .ex-list label").forEach(l=>{ l.hidden = !!q && !l.textContent.trim().toLowerCase().includes(q); });
+  };
+  const exiChanged=(focus)=>{ computeRaw(); render(); if(focus){ const se=document.getElementById("exiSearch"); if(se){ se.focus(); se.setSelectionRange(se.value.length, se.value.length); } } };
+  document.querySelectorAll("[data-exiss]").forEach(cb=>cb.onchange=()=>{
+    const s=exclIssSet(), t=cb.dataset.exiss;
+    if(cb.checked) s.add(t); else s.delete(t);
+    exiChanged(true);
+  });
+  document.querySelectorAll("[data-exiact]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); exclIssSet().clear(); exiChanged(true); });
+  document.querySelectorAll("[data-exissadd]").forEach(b=>b.onclick=()=>{ exclIssSet().add(b.dataset.exissadd); exiChanged(false); });
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
   const sb=document.getElementById("srcBtn");
@@ -2725,6 +3011,27 @@ function wire(){
     const s=state.rawSources[state.product], t=cb.dataset.rsrc;
     if(cb.checked) s.add(t); else s.delete(t);
     computeRaw(); render();
+  });
+  /* Images source filter: the lanes reload for the new source_set (cached per selection). */
+  const srcChanged=()=>{
+    render();
+    if(!srcSet().size) return;
+    const prod=curProduct();
+    if(prod.lanes.every(l=>state.data[key(l.id)])) return;
+    state.srcBusy=(state.srcBusy||0)+1; render();
+    loadLanes(prod).then(()=>{ state.srcBusy--; render(); })
+      .catch(err=>{ state.srcBusy--; state.error=err.message||String(err); render(); });
+  };
+  document.querySelectorAll("[data-isrc]").forEach(cb=>cb.onchange=()=>{
+    const s=srcSet(), t=cb.dataset.isrc;
+    if(cb.checked) s.add(t); else s.delete(t);
+    srcChanged();
+  });
+  document.querySelectorAll("[data-isrcact]").forEach(b=>b.onclick=(e)=>{
+    e.stopPropagation();
+    const s=srcSet();
+    if(b.dataset.isrcact==="all") srcList().forEach(x=>s.add(x)); else s.clear();
+    srcChanged();
   });
   document.querySelectorAll("[data-srcact]").forEach(b=>b.onclick=(e)=>{
     e.stopPropagation();
