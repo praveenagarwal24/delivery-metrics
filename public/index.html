@@ -149,6 +149,7 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .cards{display:grid;gap:10px}
 .card{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-card);padding:12px 14px 8px;
   display:flex;flex-direction:column;height:100%}
+.card--gap .spark .pt{cursor:pointer}
 .card .spark{margin-top:auto}
 .card-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .card-top .name{font-size:13px;font-weight:600;color:var(--ink-2)}
@@ -1244,9 +1245,15 @@ async function loadDump(prod){
         seg: g(r,"customer_segment")==null?"":String(g(r,"customer_segment")).trim().toLowerCase(),
         enterprise: g(r,"enterprise")==null?"":String(g(r,"enterprise")).trim(),
         reason: g(r,"reason")==null?"":String(g(r,"reason")).trim(),
+        // reasonCount/reasonPct are specific to this one reason; total/delivered/
+        // qced/rejected are the ENTERPRISE'S OWN overall counts for this period+region
+        // and repeat across every reason row of that enterprise (see DUMP_HEADERS in
+        // video-metrics) -- never sum/display those as if they were reason-specific.
+        reasonCount: num(r,"reason_count")||0, reasonPct: num(r,"reason_pct"),
         total: num(r,"total_videos")||0, delivered: num(r,"delivered_videos")||0,
         qced: num(r,"qced_videos")||0, rejected: num(r,"rejected_videos")||0,
         fulfillment: num(r,"fulfillment_pct"), sla: num(r,"sla_pct"),
+        slaChecked: num(r,"sla_checked")||0, slaBreached: num(r,"sla_breached")||0,
         p99: num(r,"p99_tat_hrs"), p95: num(r,"p95_tat_hrs"),
       };
     }).filter(r=>r.enterprise);
@@ -1430,50 +1437,80 @@ function top5HTML(){
    SLA/P99/P95 across more than one region are a weighted average by delivered
    videos (same approximation build_metrics.py's rooftop_weighted_percentiles uses
    for Rooftop cards) -- not exact, since percentiles don't combine losslessly. */
-function gapEnterpriseRows(dump, gm, mode){
+/* Rows matching the open modal's period+segment+region(s), before the per-mode
+   reason filter / enterprise grouping below. */
+function gapScopeRows(dump, gm){
   const segNow=(SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
   const regs=allRegions(), sel=regSet();
   const useRegions = (sel.size && sel.size<regs.length) ? sel : null; // null = every region
-  let scope=dump.filter(r=>
+  return dump.filter(r=>
     r.periodType===gm.periodType && r.period===gm.period &&
     (segNow==="all" || r.seg===segNow) &&
     (!useRegions || useRegions.has(r.region)));
-  if(mode==="reason"){
-    scope=scope.filter(r=>r.reason===gm.label);
-  } else {
-    const seen=new Set();
-    scope=scope.filter(r=>{
-      const k=r.enterprise+"|"+r.region;
-      if(seen.has(k)) return false;
-      seen.add(k); return true;
-    });
-  }
+}
+/* "By reason" mode: reason_count/reason_pct are specific to the one reason that was
+   clicked, so summing those across regions is exact and meaningful on their own -
+   the enterprise's overall total/delivered/qced/rejected (same columns repeated on
+   every reason row of that enterprise, see video_dump's DUMP_HEADERS) do NOT belong
+   here, or the per-enterprise rows look like they're about this one reason when
+   they're really the enterprise's whole period. */
+function gapReasonRows(dump, gm){
+  const byEnt=new Map();
+  gapScopeRows(dump, gm).filter(r=>r.reason===gm.label).forEach(function(r){
+    let a=byEnt.get(r.enterprise);
+    if(!a) byEnt.set(r.enterprise, a={ ent:r.enterprise, count:0 });
+    a.count+=r.reasonCount;
+  });
+  const list=[...byEnt.values()];
+  const total=list.reduce((s,a)=>s+a.count,0);
+  list.forEach(a=>{ a.pct = total ? a.count/total*100 : 0; });
+  return { list:list.sort((a,b)=>b.count-a.count), total };
+}
+/* Fulfilment / SLA / P99 / P95 modes: reason dropped entirely (every reason row of
+   one enterprise repeats the same metric columns, so summing across reasons would
+   double count) -- dedupe to one row per (enterprise,region) first. total_videos/
+   delivered_videos and sla_checked/sla_breached are real per-video counts, so summing
+   them across regions is exact; P99/P95 have no raw per-region distribution to
+   recombine, so those are a videos-weighted average across regions (noted in the
+   modal) - the same approximation build_metrics.py's rooftop_weighted_percentiles
+   already uses for the Rooftop cards. */
+function gapMetricRows(dump, gm, mode){
+  const seen=new Set();
+  const scope=gapScopeRows(dump, gm).filter(function(r){
+    const k=r.enterprise+"|"+r.region;
+    if(seen.has(k)) return false;
+    seen.add(k); return true;
+  });
   const byEnt=new Map();
   scope.forEach(function(r){
     let a=byEnt.get(r.enterprise);
-    if(!a) byEnt.set(r.enterprise, a={ ent:r.enterprise, total:0, delivered:0, qced:0, rejected:0,
-      slaNum:0, slaW:0, p99Num:0, p99W:0, p95Num:0, p95W:0 });
-    a.total+=r.total; a.delivered+=r.delivered; a.qced+=r.qced; a.rejected+=r.rejected;
-    if(r.sla!=null){ a.slaNum+=r.sla*r.delivered; a.slaW+=r.delivered; }
-    if(r.p99!=null){ a.p99Num+=r.p99*r.delivered; a.p99W+=r.delivered; }
-    if(r.p95!=null){ a.p95Num+=r.p95*r.delivered; a.p95W+=r.delivered; }
+    if(!a) byEnt.set(r.enterprise, a={ ent:r.enterprise, total:0, delivered:0,
+      slaChecked:0, slaBreached:0, p99Num:0, p99W:0, p95Num:0, p95W:0 });
+    a.total+=r.total; a.delivered+=r.delivered;
+    a.slaChecked+=r.slaChecked; a.slaBreached+=r.slaBreached;
+    if(r.p99!=null){ a.p99Num+=r.p99*r.slaChecked; a.p99W+=r.slaChecked; }
+    if(r.p95!=null){ a.p95Num+=r.p95*r.slaChecked; a.p95W+=r.slaChecked; }
   });
   const list=[...byEnt.values()].map(a=>({ ent:a.ent, total:a.total, delivered:a.delivered,
-    qced:a.qced, rejected:a.rejected,
+    notDelivered: a.total-a.delivered,
     fulfillment: a.total ? a.delivered/a.total*100 : null,
-    sla: a.slaW ? a.slaNum/a.slaW : null,
+    slaChecked:a.slaChecked, slaBreached:a.slaBreached,
+    sla: a.slaChecked ? (a.slaChecked-a.slaBreached)/a.slaChecked*100 : null,
     p99: a.p99W ? a.p99Num/a.p99W : null,
     p95: a.p95W ? a.p95Num/a.p95W : null }));
   const sorters={
-    reason: (a,b)=>b.total-a.total,
-    fulfillment: (a,b)=>(a.fulfillment==null?-1:a.fulfillment)-(b.fulfillment==null?-1:b.fulfillment),
-    sla: (a,b)=>(a.sla==null?-1:a.sla)-(b.sla==null?-1:b.sla),
+    fulfillment: (a,b)=>b.notDelivered-a.notDelivered,
+    sla: (a,b)=>b.slaBreached-a.slaBreached,
     p99: (a,b)=>(b.p99==null?-1:b.p99)-(a.p99==null?-1:a.p99),
     p95: (a,b)=>(b.p95==null?-1:b.p95)-(a.p95==null?-1:a.p95),
   };
-  return list.sort(sorters[mode]||sorters.reason);
+  return list.filter(a=>a.total>0).sort(sorters[mode]||sorters.fulfillment);
 }
 const GAP_MODES=[["reason","By reason"],["fulfillment","Fulfilment"],["sla","SLA"],["p99","P99"],["p95","P95"]];
+/* At-a-glance card bars/points -> same enterprise drill-down, metric mode (no reason
+   filter). Only the VIN lane: video_dump is enterprise+region, which is the VIN
+   lane's own grain -- not a per-rooftop (video_rt) or per-region-series breakdown. */
+const GAP_METRIC_MODE={ fulfillment_pct:"fulfillment", sla_pct:"sla", p99_tat_hrs:"p99", p95_tat_hrs:"p95" };
 function gapModalHTML(){
   const gm=state.gapModal;
   if(!gm) return "";
@@ -1488,36 +1525,41 @@ function gapModalHTML(){
     body='<tr><td colspan="6" style="text-align:center;color:var(--down);padding:18px">'+esc(err)+'</td></tr>';
   } else if(!dump){
     body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">Loading enterprise breakdown…</td></tr>';
+  } else if(mode==="reason"){
+    const r=gapReasonRows(dump, gm);
+    body=!r.list.length
+      ? '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:18px">No enterprises matched this filter.</td></tr>'
+      : r.list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.count)+'</td><td>'+pctv(a.pct)+'</td></tr>').join("");
+    if(r.list.length) totalsRow='<tr style="font-weight:600"><td>Total</td><td>'+n(r.total)+'</td><td>100.00%</td></tr>';
   } else {
-    const list=gapEnterpriseRows(dump, gm, mode);
+    const list=gapMetricRows(dump, gm, mode);
     if(!list.length){
       body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">No enterprises matched this filter.</td></tr>';
-    } else if(mode==="reason"){
-      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td>'+n(a.qced)+'</td>'+
-        '<td class="ver">'+n(a.delivered)+'</td><td class="rej">'+n(a.rejected)+'</td></tr>').join("");
-      const t=list.reduce((acc,a)=>({total:acc.total+a.total,qced:acc.qced+a.qced,delivered:acc.delivered+a.delivered,rejected:acc.rejected+a.rejected}),
-        {total:0,qced:0,delivered:0,rejected:0});
-      totalsRow='<tr style="font-weight:600"><td>Total</td><td>'+n(t.total)+'</td><td>'+n(t.qced)+'</td>'+
-        '<td class="ver">'+n(t.delivered)+'</td><td class="rej">'+n(t.rejected)+'</td></tr>';
+    } else if(mode==="fulfillment"){
+      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td class="ver">'+n(a.delivered)+
+        '</td><td class="rej">'+n(a.notDelivered)+'</td><td>'+pctv(a.fulfillment)+'</td></tr>').join("");
+    } else if(mode==="sla"){
+      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.slaChecked)+'</td><td class="ver">'+n(a.slaChecked-a.slaBreached)+
+        '</td><td class="rej">'+n(a.slaBreached)+'</td><td>'+pctv(a.sla)+'</td></tr>').join("");
     } else {
-      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td>'+pctv(a.fulfillment)+'</td>'+
-        '<td>'+pctv(a.sla)+'</td><td>'+hrs(a.p99)+'</td><td>'+hrs(a.p95)+'</td></tr>').join("");
+      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.slaChecked)+'</td><td>'+hrs(a.p99)+'</td><td>'+hrs(a.p95)+'</td></tr>').join("");
     }
   }
   const regs=allRegions(), sel=regSet();
   const regionNote = (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
-  const cols = mode==="reason"
-    ? '<th>Enterprise</th><th>Total videos</th><th>QCed</th><th>Verified</th><th>Rejected</th>'
-    : '<th>Enterprise</th><th>Total videos</th><th>Fulfilment</th><th>SLA</th><th>P99</th><th>P95</th>';
+  const cols = mode==="reason" ? '<th>Enterprise</th><th>Videos (this reason)</th><th>Share</th>'
+    : mode==="fulfillment" ? '<th>Enterprise</th><th>Total videos</th><th>Delivered</th><th>Not delivered</th><th>Fulfilment</th>'
+    : mode==="sla" ? '<th>Enterprise</th><th>Delivered</th><th>Within SLA</th><th>Breached</th><th>SLA</th>'
+    : '<th>Enterprise</th><th>Delivered</th><th>P99</th><th>P95</th>';
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
     '<div class="gap-modal">'+
       '<div class="gap-modal-hd"><div><h3>'+esc(mode==="reason"?gm.label:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"")+'</h3>'+
-        '<span>'+esc(gm.title||"Fulfilment failure reasons")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
+        '<span>'+esc(gm.title||"")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
         '<div class="seg" style="margin-bottom:12px">'+GAP_MODES.map(m=>'<button data-gap-mode="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join("")+'</div>'+
         '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+cols+'</tr>'+body+totalsRow+'</table></div>'+
-        '<p class="gap-note">From video_dump, grouped by enterprise · SLA/P99/P95 across more than one region are a videos-weighted average, not an exact recombination.</p>'+
+        '<p class="gap-note">From video_dump, grouped by enterprise'+(mode==="p99"||mode==="p95"?' · P99/P95 across more than one region are a videos-weighted average, not an exact recombination.':'')+'</p>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -2022,6 +2064,11 @@ function fmtDelta(metric,cur,prev){
 function periodName(p){
   const map={ "MTD":"Month to date","M-1":"Last month","M-2":"2 months back","M-3":"3 months back","M-4":"4 months back",
               "W-1":"This week","W-2":"Last week","W-3":"2 weeks back","W-4":"3 weeks back" };
+  /* video-metrics' build_periods() excludes the current partial week from every weekly
+     bucket (W-1 = the most recent COMPLETED Mon-Sun week), same as raw 360 -- "This week"
+     for Video's W-1 is wrong, it's the week before. Images isn't verified to share that
+     rule, so it's left on the map above. */
+  if(state.product==="video" && p==="W-1") return "Last week";
   return map[p]||p;
 }
 /* 360 names: W-1 is the last complete Mon–Sun week (the week in progress is left out), so it is
@@ -2130,7 +2177,7 @@ function sparkCombo(pctSeries, metric, labels, num, den){
       (t!=null&&d!=null)?line("Shortfall", Math.round(t-d).toLocaleString("en-IN")):null,
       p!=null?line(esc(metric.label), fmt(metric,p)):null ].filter(Boolean).join("<br>");
     svg+='<rect class="pt" x="'+(padL+inner*i/n).toFixed(1)+'" y="'+padT+'" width="'+(inner/n).toFixed(1)+
-         '" height="'+(base-padT).toFixed(1)+'" fill="transparent" pointer-events="all" data-tip="'+
+         '" height="'+(base-padT).toFixed(1)+'" fill="transparent" pointer-events="all" data-x="'+esc(lab)+'" data-tip="'+
          body.replace(/"/g,"&quot;")+'"></rect>';
   });
   const pts=[]; pctSeries.forEach((v,i)=>{ if(v!=null) pts.push([x(i),yp(v),i,v]); });
@@ -2332,7 +2379,7 @@ function sparkline(series,metric,labels,counts,unit){
       if(series[i]==null && !(counts&&counts.n[i]!=null)) return;
       const x0=Math.max(0, x(i)-step/2), x1=Math.min(W, x(i)+step/2);
       svg+='<rect class="pt" x="'+x0.toFixed(1)+'" y="0" width="'+(x1-x0).toFixed(1)+'" height="'+base+
-           '" fill="transparent" pointer-events="all" data-tip="'+tipHTML(metric, lab, series[i], counts, i, unit)+'"></rect>';
+           '" fill="transparent" pointer-events="all" data-x="'+esc(lab)+'" data-tip="'+tipHTML(metric, lab, series[i], counts, i, unit)+'"></rect>';
     });
   }
   (labels||[]).forEach((lab,i)=>{
@@ -2759,7 +2806,9 @@ function glanceHTML(){
                                     counts:tipCounts("region",m,[r]) }))
         : null;
       const counts=tipCounts(lane.id, m, lane.id==="region"?activeRegions():null);
-      html+='<article class="card"><div class="card-top"><span class="name">'+esc(m.label)+
+      const gapMode = (curProduct().dump && lane.id==="vin") ? GAP_METRIC_MODE[m.id] : null;
+      html+='<article class="card'+(gapMode?' card--gap':'')+'"'+(gapMode?' data-gap-metric="'+gapMode+'"':'')+
+        '><div class="card-top"><span class="name">'+esc(m.label)+
         (lane.id==="region"?' <span style="font-weight:400;color:var(--muted)">'+
           ((m.agg==="sum")?"total":"avg")+'</span>':'')+'</span>'+
         '<span style="display:flex;align-items:center;gap:8px">'+
@@ -3203,6 +3252,21 @@ function wire(){
     el.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); open(); } };
   });
   document.querySelectorAll("[data-gap-mode]").forEach(b=>b.onclick=()=>{ state.gapMode=b.dataset.gapMode; render(); });
+  /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN lane) -> the same
+     enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE). */
+  document.querySelectorAll(".card--gap .pt").forEach(el=>{
+    const card=el.closest("[data-gap-metric]"), period=el.dataset.x;
+    if(!card || !period) return;
+    const mode=card.dataset.gapMetric;
+    const open=()=>{
+      state.gapModal={ title:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"", period:period, periodType:state.granularity };
+      state.gapMode=mode;
+      render();
+      const prod=curProduct();
+      if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
+    };
+    el.onclick=open;
+  });
   const gapClose=document.getElementById("gapClose");
   if(gapClose) gapClose.onclick=()=>{ state.gapModal=null; render(); };
   const gapBackdrop=document.getElementById("gapBackdrop");
