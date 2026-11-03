@@ -117,6 +117,11 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .rsn--clickable:hover{background:var(--panel-sunk)}
 .gap-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:24px}
 .gap-modal{background:var(--panel);border:1px solid var(--hair-strong);border-radius:12px;max-width:720px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.gap-modal--wide{max-width:min(1400px, 96vw)}
+.t5-ent--matrix td{text-align:center}
+.t5-ent--matrix td:first-child{text-align:left}
+.t5-ent--matrix th{white-space:normal;line-height:1.3;vertical-align:bottom;text-align:center;min-width:92px;max-width:150px}
+.t5-ent--matrix th:first-child{text-align:left;min-width:160px;max-width:none}
 .gap-modal-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--hair);position:sticky;top:0;background:var(--panel)}
 .gap-modal-hd h3{margin:0 0 3px;font-size:15px;font-weight:600}
 .gap-modal-hd span{font-size:12.5px;color:var(--muted)}
@@ -1551,10 +1556,17 @@ function gapMatrixData(dump, gm){
   totalRow.issuesTotal=list.reduce((s,e)=>s+e.issuesTotal,0);
   return { reasons, list, totalRow };
 }
+/* Reason names run long ("Interior and Exterior Images not available"); as a
+   column header that's wider than the number underneath it, so headers wrap
+   (CSS) and, past ~26 chars, are also shortened with the full name on hover -
+   between the two, most real reason counts fit on screen without scrolling. */
+function gapShortLabel(s){ return s.length>26 ? s.slice(0,24).trimEnd()+"…" : s; }
 function gapMatrixColumns(reasons){
   const n=v=>v==null?"—":v.toLocaleString("en-IN");
   const cols=[{ key:"ent", label:"Enterprise", type:"str", get:a=>a.ent }];
-  reasons.forEach(function(r,i){ cols.push({ key:"r"+i, label:r, type:"num", get:a=>(a.byReason&&a.byReason[r])||0, fmt:n }); });
+  reasons.forEach(function(r,i){
+    cols.push({ key:"r"+i, label:gapShortLabel(r), title:r, type:"num", get:a=>(a.byReason&&a.byReason[r])||0, fmt:n });
+  });
   cols.push({ key:"issuesTotal", label:"Total issues", type:"num", get:a=>a.issuesTotal, fmt:n, cls:"rej" });
   return cols;
 }
@@ -1662,7 +1674,7 @@ function gapModalHTML(){
       const list=gapSortRows(m.list, cols);
       body=gapRowHTML(cols, m.totalRow, true)+list.map(a=>gapRowHTML(cols, a)).join("");
     }
-    note="One column per reason that occurred, widest-first — click a reason bar instead for its own enterprise share.";
+    note="One column per reason that occurred, widest-first (hover a shortened header for its full name) — click a reason bar instead for its own enterprise share.";
   } else if(mode==="reason"){
     cols=gapColumns(mode);
     const r=gapReasonRows(dump, gm);
@@ -1688,15 +1700,16 @@ function gapModalHTML(){
   const regionNote = (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
   const sortedKey=state.gapSort&&state.gapSort.key, sortedDir=state.gapSort&&state.gapSort.dir;
   const headCells=cols.map(c=>'<th data-sort-key="'+c.key+'"'+(sortedKey===c.key?' class="sorted-'+sortedDir+'"':"")+
+    (c.title?' title="'+esc(c.title)+'"':"")+
     ' aria-sort="'+(sortedKey===c.key?(sortedDir==="asc"?"ascending":"descending"):"none")+'">'+esc(c.label)+'</th>').join("");
   const title = mode==="matrix" ? "All failure reasons" : mode==="reason" ? gm.label : (GAP_MODES.find(m=>m[0]===mode)||[])[1]||"";
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
-    '<div class="gap-modal">'+
+    '<div class="gap-modal'+(mode==="matrix"?" gap-modal--wide":"")+'">'+
       '<div class="gap-modal-hd"><div><h3>'+esc(title)+'</h3>'+
         '<span>'+esc(gm.title||"")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
-        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+headCells+'</tr>'+body+'</table></div>'+
+        '<div class="t5-ent-wrap"><table class="t5-ent'+(mode==="matrix"?" t5-ent--matrix":"")+'"><tr>'+headCells+'</tr>'+body+'</table></div>'+
         (note?'<p class="gap-note">From video_dump, grouped by enterprise · '+esc(note)+'</p>'
              :'<p class="gap-note">From video_dump, grouped by enterprise</p>')+
       '</div>'+
