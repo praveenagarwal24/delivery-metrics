@@ -249,6 +249,8 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 .rcard-hd{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .rcard-hd h3{margin:0;font-size:14.5px;font-weight:600}
 .rcard-rate{font-size:19px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.rcard-rate--clickable{cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.rcard-rate--clickable:hover{opacity:.8}
 .rcard-sub{display:flex;justify-content:space-between;gap:12px;margin:3px 0 12px;
   font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .rsns{list-style:none;margin:0;padding:0;max-height:300px;overflow-y:auto}
@@ -1474,7 +1476,15 @@ function gapReasonRows(dump, gm){
   });
   const list=[...byEnt.values()];
   const total=list.reduce((s,a)=>s+a.count,0);
-  list.forEach(a=>{ a.pct = total ? a.count/total*100 : 0; });
+  /* pct = this enterprise's share of THIS one reason (sums to 100% down the
+     column); pctOfReviewed = the same count against the bar's own denominator
+     (the whole scope's reviewed population, gm.reviewedTotal) -- same number the
+     bar itself divides by, so it matches the bar's own percentage split out
+     per enterprise instead of only per reason. */
+  list.forEach(a=>{
+    a.pct = total ? a.count/total*100 : 0;
+    a.pctOfReviewed = gm.reviewedTotal ? a.count/gm.reviewedTotal*100 : 0;
+  });
   return { list:list.sort((a,b)=>b.count-a.count), total };
 }
 /* Fulfilment / SLA / P99 / P95 modes: reason dropped entirely (every reason row of
@@ -1518,6 +1528,36 @@ function gapMetricRows(dump, gm, mode){
   return list.filter(a=>a.total>0).sort(sorters[mode]||sorters.fulfillment);
 }
 const GAP_MODES=[["reason","By reason"],["fulfillment","Fulfilment"],["sla","SLA"],["p99","P99"],["p95","P95"]];
+/* "All reasons" matrix: every enterprise that has at least one gap this period+
+   region+segment, with one column per reason that actually occurred (ordered by
+   its own overall count desc, same order the bars show) plus a Total issues
+   column. Opened from the rate badge, not one bar, so there's no single reason
+   to filter to - this is the broader-picture view the per-reason table can't show. */
+function gapMatrixData(dump, gm){
+  const scope=gapScopeRows(dump, gm).filter(r=>r.reason);
+  const reasonTotals=new Map();
+  scope.forEach(r=>{ reasonTotals.set(r.reason, (reasonTotals.get(r.reason)||0)+r.reasonCount); });
+  const reasons=[...reasonTotals.keys()].sort((a,b)=>reasonTotals.get(b)-reasonTotals.get(a));
+  const byEnt=new Map();
+  scope.forEach(function(r){
+    let e=byEnt.get(r.enterprise);
+    if(!e){ e={ ent:r.enterprise, byReason:{}, issuesTotal:0 }; byEnt.set(r.enterprise, e); }
+    e.byReason[r.reason]=(e.byReason[r.reason]||0)+r.reasonCount;
+    e.issuesTotal+=r.reasonCount;
+  });
+  const list=[...byEnt.values()].sort((a,b)=>b.issuesTotal-a.issuesTotal);
+  const totalRow={ ent:"Total", byReason:{}, issuesTotal:0 };
+  reasons.forEach(r=>{ totalRow.byReason[r]=reasonTotals.get(r); });
+  totalRow.issuesTotal=list.reduce((s,e)=>s+e.issuesTotal,0);
+  return { reasons, list, totalRow };
+}
+function gapMatrixColumns(reasons){
+  const n=v=>v==null?"—":v.toLocaleString("en-IN");
+  const cols=[{ key:"ent", label:"Enterprise", type:"str", get:a=>a.ent }];
+  reasons.forEach(function(r,i){ cols.push({ key:"r"+i, label:r, type:"num", get:a=>(a.byReason&&a.byReason[r])||0, fmt:n }); });
+  cols.push({ key:"issuesTotal", label:"Total issues", type:"num", get:a=>a.issuesTotal, fmt:n, cls:"rej" });
+  return cols;
+}
 /* At-a-glance card bars/points -> same enterprise drill-down, metric mode (no reason
    filter). Only the VIN lane: video_dump is enterprise+region, which is the VIN
    lane's own grain -- not a per-rooftop (video_rt) or per-region-series breakdown. */
@@ -1533,7 +1573,8 @@ function gapColumns(mode){
   if(mode==="reason") return [
     { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
     { key:"count", label:"Videos (this reason)", type:"num", get:a=>a.count, fmt:n },
-    { key:"pct", label:"Share", type:"num", get:a=>a.pct, fmt:pctv },
+    { key:"pct", label:"Share of issue", type:"num", get:a=>a.pct, fmt:pctv },
+    { key:"pctOfReviewed", label:"Share of total reviewed", type:"num", get:a=>a.pctOfReviewed, fmt:pctv },
   ];
   if(mode==="fulfillment") return [
     { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
@@ -1575,7 +1616,8 @@ function gapSortRows(list, cols){
    percentages is meaningless; a plain average weights every enterprise equally
    regardless of size). P99/P95 are the exception - see the p99/p95 branch below. */
 function gapTotalsRow(mode, list, reasonTotal, gm){
-  if(mode==="reason") return { ent:"Total", count:reasonTotal, pct:reasonTotal?100:0 };
+  if(mode==="reason") return { ent:"Total", count:reasonTotal, pct:reasonTotal?100:0,
+    pctOfReviewed: gm.reviewedTotal ? reasonTotal/gm.reviewedTotal*100 : 0 };
   if(mode==="fulfillment"){
     const total=list.reduce((s,a)=>s+a.total,0), delivered=list.reduce((s,a)=>s+a.delivered,0);
     return { ent:"Total", total, delivered, notDelivered:total-delivered,
@@ -1607,13 +1649,22 @@ function gapModalHTML(){
   const prod=curProduct();
   const dump=state.dump[prod.id], err=state.dumpError[prod.id];
   const mode=state.gapMode||"reason";
-  const cols=gapColumns(mode);
-  let body, empty=null;
+  let cols, body, empty=null, note="";
   if(err){
-    empty=err;
+    cols=gapColumns(mode); empty=err;
   } else if(!dump){
-    empty="Loading enterprise breakdown…";
+    cols=gapColumns(mode); empty="Loading enterprise breakdown…";
+  } else if(mode==="matrix"){
+    const m=gapMatrixData(dump, gm);
+    cols=gapMatrixColumns(m.reasons);
+    if(!m.list.length) empty="No enterprises matched this filter.";
+    else{
+      const list=gapSortRows(m.list, cols);
+      body=gapRowHTML(cols, m.totalRow, true)+list.map(a=>gapRowHTML(cols, a)).join("");
+    }
+    note="One column per reason that occurred, widest-first — click a reason bar instead for its own enterprise share.";
   } else if(mode==="reason"){
+    cols=gapColumns(mode);
     const r=gapReasonRows(dump, gm);
     if(!r.list.length) empty="No enterprises matched this filter.";
     else{
@@ -1622,6 +1673,7 @@ function gapModalHTML(){
         list.map(a=>gapRowHTML(cols, a)).join("");
     }
   } else {
+    cols=gapColumns(mode);
     const rows=gapMetricRows(dump, gm, mode);
     if(!rows.length) empty="No enterprises matched this filter.";
     else{
@@ -1629,6 +1681,7 @@ function gapModalHTML(){
       body=gapRowHTML(cols, gapTotalsRow(mode, rows, null, gm), true)+
         list.map(a=>gapRowHTML(cols, a)).join("");
     }
+    if(mode==="p99"||mode==="p95") note="The Total row is the same P99/P95 shown on the chart (a per-enterprise P99/P95 is that enterprise’s own, not a slice of the chart’s).";
   }
   if(empty) body='<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">'+esc(empty)+'</td></tr>';
   const regs=allRegions(), sel=regSet();
@@ -1636,14 +1689,16 @@ function gapModalHTML(){
   const sortedKey=state.gapSort&&state.gapSort.key, sortedDir=state.gapSort&&state.gapSort.dir;
   const headCells=cols.map(c=>'<th data-sort-key="'+c.key+'"'+(sortedKey===c.key?' class="sorted-'+sortedDir+'"':"")+
     ' aria-sort="'+(sortedKey===c.key?(sortedDir==="asc"?"ascending":"descending"):"none")+'">'+esc(c.label)+'</th>').join("");
+  const title = mode==="matrix" ? "All failure reasons" : mode==="reason" ? gm.label : (GAP_MODES.find(m=>m[0]===mode)||[])[1]||"";
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
     '<div class="gap-modal">'+
-      '<div class="gap-modal-hd"><div><h3>'+esc(mode==="reason"?gm.label:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"")+'</h3>'+
+      '<div class="gap-modal-hd"><div><h3>'+esc(title)+'</h3>'+
         '<span>'+esc(gm.title||"")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
         '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+headCells+'</tr>'+body+'</table></div>'+
-        '<p class="gap-note">From video_dump, grouped by enterprise'+(mode==="p99"||mode==="p95"?' · the Total row is the same P99/P95 shown on the chart (a per-enterprise P99/P95 is that enterprise’s own, not a slice of the chart’s).':'')+'</p>'+
+        (note?'<p class="gap-note">From video_dump, grouped by enterprise · '+esc(note)+'</p>'
+             :'<p class="gap-note">From video_dump, grouped by enterprise</p>')+
       '</div>'+
     '</div>'+
   '</div>';
@@ -1731,6 +1786,10 @@ function extraHTML(){
     const useSeg = segNow && segNow!=="all" && rows.some(r=>r.seg && r.seg[segNow]);
     const cnt = r => useSeg ? (r.seg && r.seg[segNow] ? r.seg[segNow].count : 0) : (r.count||0);
     const pcv = r => useSeg ? (r.seg && r.seg[segNow] ? r.seg[segNow].pct : null) : r.pct;
+    /* The scope's own reviewed-population denominator (same one each bar's own
+       pct already divides by) -- read off the row so the enterprise drill-down's
+       "Share of total reviewed" column matches the bar's percentage exactly. */
+    const tot = r => useSeg ? (r.seg && r.seg[segNow] ? r.seg[segNow].total||0 : 0) : (r.total||0);
     if(useSeg) rows = rows.filter(r => cnt(r) > 0);
     if(!rows.length) return '<section class="rcard"><div class="rcard-hd"><h3>'+esc(p.title)+'</h3></div>'+
       '<p style="margin:10px 0 14px;font-size:13px;color:var(--muted)">Nothing recorded for '+
@@ -1743,15 +1802,20 @@ function extraHTML(){
     const clickable = p.sheet==="video_ff";
     const body = rows.map(function(r){
       return '<li class="rsn'+(clickable?' rsn--clickable':'')+'"'+
-        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-label="'+esc(r.label)+'" data-gap-title="'+esc(p.title)+'" data-gap-count="'+cnt(r)+'" data-gap-period="'+esc(latestPeriod||"")+'" data-gap-pt="'+esc(state.granularity)+'" tabindex="0" role="button" aria-haspopup="dialog"':'')+
+        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-label="'+esc(r.label)+'" data-gap-title="'+esc(p.title)+'" data-gap-count="'+cnt(r)+'" data-gap-total="'+tot(r)+'" data-gap-period="'+esc(latestPeriod||"")+'" data-gap-pt="'+esc(state.granularity)+'" tabindex="0" role="button" aria-haspopup="dialog"':'')+
         '><div class="rsn-top"><span class="rsn-lab">'+esc(r.label)+'</span>'+
         '<span class="rsn-num num">'+cnt(r).toLocaleString("en-IN")+
         ' <span class="rsn-dot">\u00b7</span> <b style="color:'+tone+'">'+pct(pcv(r))+'</b></span></div>'+
         '<div class="rsn-track"><i style="width:'+Math.max(2,(cnt(r)/max)*100).toFixed(1)+
         '%;background:'+tone+'"></i></div></li>';
     }).join("");
+    /* The overall rate badge opens the same modal in "every reason, every enterprise"
+       matrix mode (gapMatrixHTML) - same entry mechanism as a single bar (data-gap-*),
+       just with no one reason/label attached. */
     return '<section class="rcard"><div class="rcard-hd">'+
-      '<h3>'+esc(p.title)+'</h3><span class="rcard-rate" style="color:'+tone+'">'+pct(rate)+'</span></div>'+
+      '<h3>'+esc(p.title)+'</h3><span class="rcard-rate'+(clickable?' rcard-rate--clickable':'')+'"'+
+        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-title="'+esc(p.title)+'" data-gap-period="'+esc(latestPeriod||"")+'" data-gap-pt="'+esc(state.granularity)+'" tabindex="0" role="button" aria-haspopup="dialog" title="See every enterprise \u00d7 every reason"':'')+
+        ' style="color:'+tone+'">'+pct(rate)+'</span></div>'+
       '<div class="rcard-sub"><span>'+esc(p.subtitle||"")+(rawHead && rawHead.issues>rawHead.n
           ? ' \u00b7 '+rawHead.issues.toLocaleString("en-IN")+' issues on '+rawHead.n.toLocaleString("en-IN")+' spins'
           : (p.cat==="Not delivered yet" && rawHead ? '' : ' \u00b7 all reasons'))+'</span>'+
@@ -3358,13 +3422,17 @@ function wire(){
   });
   document.querySelectorAll("[data-exiact]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); exclIssSet().clear(); exiChanged(true); });
   document.querySelectorAll("[data-exissadd]").forEach(b=>b.onclick=()=>{ exclIssSet().add(b.dataset.exissadd); exiChanged(false); });
-  /* Fulfilment Gap Reasons bar -> enterprise breakdown modal (gapModalHTML). */
+  /* Fulfilment Gap Reasons bar -> enterprise breakdown modal (gapModalHTML), reason
+     mode. The rate badge (no data-gap-label) opens the same modal in "matrix" mode:
+     every enterprise x every reason (gapMatrixRows). */
   document.querySelectorAll("[data-gap-sheet]").forEach(el=>{
+    const isMatrix=el.dataset.gapLabel==null;
     const open=()=>{
       state.gapModal={ sheet:el.dataset.gapSheet, label:el.dataset.gapLabel,
         title:el.dataset.gapTitle, count:Number(el.dataset.gapCount)||0,
+        reviewedTotal:Number(el.dataset.gapTotal)||0,
         period:el.dataset.gapPeriod, periodType:el.dataset.gapPt };
-      state.gapMode="reason";
+      state.gapMode=isMatrix?"matrix":"reason";
       state.gapSort=null;
       render();
       const prod=curProduct();
