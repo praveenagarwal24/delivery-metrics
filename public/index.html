@@ -2155,14 +2155,16 @@ function periodName(p){
   const map={ "MTD":"Month to date","M-1":"Last month","M-2":"2 months back","M-3":"3 months back","M-4":"4 months back",
               "W-1":"This week","W-2":"Last week","W-3":"2 weeks back","W-4":"3 weeks back" };
   /* video-metrics' build_periods() excludes the current partial week from every weekly
-     bucket (W-1 = the most recent COMPLETED Mon-Sun week), same as raw 360 -- "This week"
-     for Video's W-1 is wrong, it's the week before. Images isn't verified to share that
-     rule, so it's left on the map above. */
-  if(state.product==="video" && p==="W-1") return "Last week";
+     bucket (W-1 = the most recent COMPLETED Mon-Sun week, W-2 the one before that, etc.),
+     same as raw 360 -- every week label on the map above is off by one for Video (W-1
+     "This week" is actually last week, and so on down the list). Images isn't verified
+     to share that rule, so it's left on the map above; RAW_WEEK_NAMES already has the
+     correct Video/360 labels. */
+  if(state.product==="video" && RAW_WEEK_NAMES[p]) return RAW_WEEK_NAMES[p];
   return map[p]||p;
 }
 /* 360 names: W-1 is the last complete Mon–Sun week (the week in progress is left out), so it is
-   "Last week", not "This week". Images and Video keep periodName. */
+   "Last week", not "This week". Images keeps periodName; Video now does too (see above). */
 const RAW_WEEK_NAMES = { "W-1":"Last week", "W-2":"2 weeks back", "W-3":"3 weeks back", "W-4":"4 weeks back" };
 function periodLabel(p){
   if(RAW_WEEK_NAMES[p]) return RAW_WEEK_NAMES[p];
