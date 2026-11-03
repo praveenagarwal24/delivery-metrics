@@ -123,7 +123,8 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .gap-close{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:8px;width:28px;height:28px;font-size:16px;line-height:1;cursor:pointer;flex:none}
 .gap-close:hover{border-color:var(--down);color:var(--down)}
 .gap-body{padding:16px 20px}
-.t5-ent{width:100%;border-collapse:collapse;font-size:13px}
+.t5-ent-wrap{overflow-x:auto}
+.t5-ent{width:100%;border-collapse:collapse;font-size:13px;min-width:460px}
 .t5-ent th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:right;padding:6px;border-bottom:1px solid var(--hair)}
 .t5-ent th:first-child{text-align:left}
 .t5-ent td{padding:8px 6px;border-bottom:1px solid var(--hair);text-align:right;font-variant-numeric:tabular-nums}
@@ -436,6 +437,9 @@ const PRODUCTS = [
   { id:"video", label:"Video", status:"live", metrics:mkMetrics("fulfillment_pct","Fulfilment","Cost / video",6,
       { num:"delivered_videos", den:"total_videos", numLabel:"Delivered", denLabel:"Total" }),
     quality:{ sheet:"video_qs", title:"Quality Chart" },
+    /* Per-(period,region,enterprise) drill-down behind video_ff's bars: see gapModalHTML()
+       and loadDump(). video-metrics' build_dump_rows() writes this tab. */
+    dump:"video_dump",
     panels:[
       { sheet:"video_ff",  title:"Fulfilment failure reasons", subtitle:"Failure reasons",
         tone:"red", kind:"reasons", pctWhole:true, noCap:true },
@@ -504,7 +508,9 @@ const state = {
   data:{}, loading:false, error:null, synced:null, user:null, access:null, denied:false, loginLog:null,
   cost:null, costError:null, costLatest:null, extras:{}, programs:null, qualities:{},
   pipes:{}, pipePeriod:"L4W",
-  gapModal:null, /* {sheet,label,title,count} of the reason bar clicked open; see gapModalHTML() */
+  gapModal:null, /* {sheet,label,title,count,period,periodType} of the reason bar clicked open; see gapModalHTML() */
+  gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
+  dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
   rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
   rawExclIss:{}, exiOpen:false, exiQuery:"",   /* 360 Exclude issue: per product, the issue keys left out */
@@ -1217,6 +1223,43 @@ function panelsOf(prod){
   if(prod&&prod.incidents) list.push(Object.assign({kind:"log"}, prod.incidents));
   return list;
 }
+/* video_dump: one row per (period, region, enterprise, reason) -- see build_dump_rows()
+   in video-metrics for the exact columns. Loaded lazily (only once a Gap Reasons bar
+   is actually clicked) and cached per product; gapModalHTML() filters/groups it. */
+async function loadDump(prod){
+  if(!prod || !prod.dump) return null;
+  if(state.dump[prod.id]) return state.dump[prod.id];
+  if(state.dumpPromise[prod.id]) return state.dumpPromise[prod.id];
+  const p=(async function(){
+    const t=await fetchTable(prod.dump);
+    const labels=t.cols.map(c=>String(c.label||"").trim());
+    const idx={}; labels.forEach((l,i)=>{ idx[l]=i; });
+    const g=(r,name)=>{ const i=idx[name]; return (i>=0 && r.c && r.c[i] && r.c[i].v!=null) ? r.c[i].v : null; };
+    const num=(r,name)=>{ const v=g(r,name); return v==null||v===""?null:Number(v); };
+    const rows=t.rows.map(function(r){
+      return {
+        periodType: normGran(g(r,"period_type")),
+        period: g(r,"period")==null?null:String(g(r,"period")).trim(),
+        region: g(r,"region")==null?"Unknown":String(g(r,"region")).trim(),
+        seg: g(r,"customer_segment")==null?"":String(g(r,"customer_segment")).trim().toLowerCase(),
+        enterprise: g(r,"enterprise")==null?"":String(g(r,"enterprise")).trim(),
+        reason: g(r,"reason")==null?"":String(g(r,"reason")).trim(),
+        total: num(r,"total_videos")||0, delivered: num(r,"delivered_videos")||0,
+        qced: num(r,"qced_videos")||0, rejected: num(r,"rejected_videos")||0,
+        fulfillment: num(r,"fulfillment_pct"), sla: num(r,"sla_pct"),
+        p99: num(r,"p99_tat_hrs"), p95: num(r,"p95_tat_hrs"),
+      };
+    }).filter(r=>r.enterprise);
+    state.dump[prod.id]=rows;
+    return rows;
+  })().catch(function(e){
+    state.dumpError[prod.id]=e&&e.message||String(e);
+    delete state.dumpPromise[prod.id];
+    throw e;
+  });
+  state.dumpPromise[prod.id]=p;
+  return p;
+}
 async function loadExtra(prod){
   const all=panelsOf(prod);
   if(!all.length) return null;
@@ -1376,51 +1419,105 @@ function top5HTML(){
       issCard+
     '</div>';
 }
-/* No real per-enterprise video data exists for video_ff yet (that sheet only has reason totals +
-   segment-tier count/pct, no enterprise identity), so this fakes a plausible breakdown — seeded off
-   the reason label so the same bar always shows the same rows — and the modal says so. Delete
-   seedRng/mockEnterpriseBreakdown once a real per-enterprise video_ff export exists and swap in an
-   actual fetch/lookup keyed the same way (sheet, label). */
-function seedRng(seed){
-  let h=0; for(let i=0;i<seed.length;i++){ h=(h*31+seed.charCodeAt(i))|0; }
-  return function(){ h=(h*1103515245+12345)|0; return ((h>>>0)%10000)/10000; };
+/* Per-enterprise rows for the open gap modal, off the cached video_dump rows:
+   - mode "reason": rows matching the clicked bar's period+region(s)+segment+reason,
+     one row per enterprise per region it has videos in (summed across any selected
+     regions -- counts and fulfillment are additive, so that's exact).
+   - mode "fulfillment"/"sla"/"p99"/"p95": same period+region(s)+segment, but reason
+     dropped -- every reason row for one (enterprise,region) repeats the same
+     metric columns, so this takes one row per (enterprise,region) instead of
+     summing across reasons (summing would double-count).
+   SLA/P99/P95 across more than one region are a weighted average by delivered
+   videos (same approximation build_metrics.py's rooftop_weighted_percentiles uses
+   for Rooftop cards) -- not exact, since percentiles don't combine losslessly. */
+function gapEnterpriseRows(dump, gm, mode){
+  const segNow=(SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
+  const regs=allRegions(), sel=regSet();
+  const useRegions = (sel.size && sel.size<regs.length) ? sel : null; // null = every region
+  let scope=dump.filter(r=>
+    r.periodType===gm.periodType && r.period===gm.period &&
+    (segNow==="all" || r.seg===segNow) &&
+    (!useRegions || useRegions.has(r.region)));
+  if(mode==="reason"){
+    scope=scope.filter(r=>r.reason===gm.label);
+  } else {
+    const seen=new Set();
+    scope=scope.filter(r=>{
+      const k=r.enterprise+"|"+r.region;
+      if(seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+  }
+  const byEnt=new Map();
+  scope.forEach(function(r){
+    let a=byEnt.get(r.enterprise);
+    if(!a) byEnt.set(r.enterprise, a={ ent:r.enterprise, total:0, delivered:0, qced:0, rejected:0,
+      slaNum:0, slaW:0, p99Num:0, p99W:0, p95Num:0, p95W:0 });
+    a.total+=r.total; a.delivered+=r.delivered; a.qced+=r.qced; a.rejected+=r.rejected;
+    if(r.sla!=null){ a.slaNum+=r.sla*r.delivered; a.slaW+=r.delivered; }
+    if(r.p99!=null){ a.p99Num+=r.p99*r.delivered; a.p99W+=r.delivered; }
+    if(r.p95!=null){ a.p95Num+=r.p95*r.delivered; a.p95W+=r.delivered; }
+  });
+  const list=[...byEnt.values()].map(a=>({ ent:a.ent, total:a.total, delivered:a.delivered,
+    qced:a.qced, rejected:a.rejected,
+    fulfillment: a.total ? a.delivered/a.total*100 : null,
+    sla: a.slaW ? a.slaNum/a.slaW : null,
+    p99: a.p99W ? a.p99Num/a.p99W : null,
+    p95: a.p95W ? a.p95Num/a.p95W : null }));
+  const sorters={
+    reason: (a,b)=>b.total-a.total,
+    fulfillment: (a,b)=>(a.fulfillment==null?-1:a.fulfillment)-(b.fulfillment==null?-1:b.fulfillment),
+    sla: (a,b)=>(a.sla==null?-1:a.sla)-(b.sla==null?-1:b.sla),
+    p99: (a,b)=>(b.p99==null?-1:b.p99)-(a.p99==null?-1:a.p99),
+    p95: (a,b)=>(b.p95==null?-1:b.p95)-(a.p95==null?-1:a.p95),
+  };
+  return list.sort(sorters[mode]||sorters.reason);
 }
-const MOCK_ENTERPRISES=["Carvana","CarMax","AutoNation","Lithia Motors","Sonic Automotive","Group 1 Automotive","Penske Automotive","Asbury Automotive","Hendrick Automotive","Van Tuyl Group"];
-function mockEnterpriseBreakdown(sheet, label, totalCount){
-  const rnd=seedRng(sheet+"|"+label);
-  const nEnt=3+Math.floor(rnd()*4);
-  const picks=MOCK_ENTERPRISES.slice().sort(()=>rnd()-0.5).slice(0,nEnt);
-  const weights=picks.map(()=>0.4+rnd());
-  const wSum=weights.reduce((a,b)=>a+b,0);
-  const base=Math.max(totalCount,nEnt*3);
-  return picks.map(function(ent,i){
-    const total=Math.max(1,Math.round(base*weights[i]/wSum));
-    const qced=Math.max(0,Math.round(total*(0.55+rnd()*0.4)));
-    const rejected=Math.round(qced*(0.15+rnd()*0.35));
-    const verified=qced-rejected;
-    return { ent, total, qced, verified, rejected };
-  }).sort((a,b)=>b.total-a.total);
-}
+const GAP_MODES=[["reason","By reason"],["fulfillment","Fulfilment"],["sla","SLA"],["p99","P99"],["p95","P95"]];
 function gapModalHTML(){
   const gm=state.gapModal;
   if(!gm) return "";
-  const rows=mockEnterpriseBreakdown(gm.sheet, gm.label, gm.count||0);
-  const n=v=>v.toLocaleString("en-IN");
-  const totals=rows.reduce((a,r)=>({ total:a.total+r.total, qced:a.qced+r.qced, verified:a.verified+r.verified, rejected:a.rejected+r.rejected }),
-    { total:0, qced:0, verified:0, rejected:0 });
-  const body=rows.map(r=>'<tr><td>'+esc(r.ent)+'</td><td>'+n(r.total)+'</td><td>'+n(r.qced)+'</td>'+
-    '<td class="ver">'+n(r.verified)+'</td><td class="rej">'+n(r.rejected)+'</td></tr>').join("");
+  const prod=curProduct();
+  const dump=state.dump[prod.id], err=state.dumpError[prod.id];
+  const n=v=>v==null?"—":v.toLocaleString("en-IN");
+  const pctv=v=>v==null?"—":v.toFixed(2)+"%";
+  const hrs=v=>v==null?"—":v.toFixed(2)+"h";
+  const mode=state.gapMode||"reason";
+  let body, totalsRow="";
+  if(err){
+    body='<tr><td colspan="6" style="text-align:center;color:var(--down);padding:18px">'+esc(err)+'</td></tr>';
+  } else if(!dump){
+    body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">Loading enterprise breakdown…</td></tr>';
+  } else {
+    const list=gapEnterpriseRows(dump, gm, mode);
+    if(!list.length){
+      body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">No enterprises matched this filter.</td></tr>';
+    } else if(mode==="reason"){
+      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td>'+n(a.qced)+'</td>'+
+        '<td class="ver">'+n(a.delivered)+'</td><td class="rej">'+n(a.rejected)+'</td></tr>').join("");
+      const t=list.reduce((acc,a)=>({total:acc.total+a.total,qced:acc.qced+a.qced,delivered:acc.delivered+a.delivered,rejected:acc.rejected+a.rejected}),
+        {total:0,qced:0,delivered:0,rejected:0});
+      totalsRow='<tr style="font-weight:600"><td>Total</td><td>'+n(t.total)+'</td><td>'+n(t.qced)+'</td>'+
+        '<td class="ver">'+n(t.delivered)+'</td><td class="rej">'+n(t.rejected)+'</td></tr>';
+    } else {
+      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td>'+pctv(a.fulfillment)+'</td>'+
+        '<td>'+pctv(a.sla)+'</td><td>'+hrs(a.p99)+'</td><td>'+hrs(a.p95)+'</td></tr>').join("");
+    }
+  }
+  const regs=allRegions(), sel=regSet();
+  const regionNote = (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
+  const cols = mode==="reason"
+    ? '<th>Enterprise</th><th>Total videos</th><th>QCed</th><th>Verified</th><th>Rejected</th>'
+    : '<th>Enterprise</th><th>Total videos</th><th>Fulfilment</th><th>SLA</th><th>P99</th><th>P95</th>';
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
     '<div class="gap-modal">'+
-      '<div class="gap-modal-hd"><div><h3>'+esc(gm.label)+'</h3>'+
-        '<span>'+esc(gm.title||"Fulfilment failure reasons")+' · enterprises with a breached video</span></div>'+
+      '<div class="gap-modal-hd"><div><h3>'+esc(mode==="reason"?gm.label:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"")+'</h3>'+
+        '<span>'+esc(gm.title||"Fulfilment failure reasons")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
-        '<table class="t5-ent"><tr><th>Enterprise</th><th>Total videos</th><th>QCed</th><th>Verified</th><th>Rejected</th></tr>'+
-        body+
-        '<tr style="font-weight:600"><td>Total</td><td>'+n(totals.total)+'</td><td>'+n(totals.qced)+'</td>'+
-        '<td class="ver">'+n(totals.verified)+'</td><td class="rej">'+n(totals.rejected)+'</td></tr></table>'+
-        '<p class="gap-note">Sample data for layout review only — video_ff doesn’t carry enterprise identity yet, so these rows aren’t real counts.</p>'+
+        '<div class="seg" style="margin-bottom:12px">'+GAP_MODES.map(m=>'<button data-gap-mode="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join("")+'</div>'+
+        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+cols+'</tr>'+body+totalsRow+'</table></div>'+
+        '<p class="gap-note">From video_dump, grouped by enterprise · SLA/P99/P95 across more than one region are a videos-weighted average, not an exact recombination.</p>'+
       '</div>'+
     '</div>'+
   '</div>';
@@ -1519,7 +1616,7 @@ function extraHTML(){
     const clickable = p.sheet==="video_ff";
     const body = rows.map(function(r){
       return '<li class="rsn'+(clickable?' rsn--clickable':'')+'"'+
-        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-label="'+esc(r.label)+'" data-gap-title="'+esc(p.title)+'" data-gap-count="'+cnt(r)+'" tabindex="0" role="button" aria-haspopup="dialog"':'')+
+        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-label="'+esc(r.label)+'" data-gap-title="'+esc(p.title)+'" data-gap-count="'+cnt(r)+'" data-gap-period="'+esc(latestPeriod||"")+'" data-gap-pt="'+esc(state.granularity)+'" tabindex="0" role="button" aria-haspopup="dialog"':'')+
         '><div class="rsn-top"><span class="rsn-lab">'+esc(r.label)+'</span>'+
         '<span class="rsn-num num">'+cnt(r).toLocaleString("en-IN")+
         ' <span class="rsn-dot">\u00b7</span> <b style="color:'+tone+'">'+pct(pcv(r))+'</b></span></div>'+
@@ -3093,11 +3190,19 @@ function wire(){
   document.querySelectorAll("[data-exissadd]").forEach(b=>b.onclick=()=>{ exclIssSet().add(b.dataset.exissadd); exiChanged(false); });
   /* Fulfilment Gap Reasons bar -> enterprise breakdown modal (gapModalHTML). */
   document.querySelectorAll("[data-gap-sheet]").forEach(el=>{
-    const open=()=>{ state.gapModal={ sheet:el.dataset.gapSheet, label:el.dataset.gapLabel,
-      title:el.dataset.gapTitle, count:Number(el.dataset.gapCount)||0 }; render(); };
+    const open=()=>{
+      state.gapModal={ sheet:el.dataset.gapSheet, label:el.dataset.gapLabel,
+        title:el.dataset.gapTitle, count:Number(el.dataset.gapCount)||0,
+        period:el.dataset.gapPeriod, periodType:el.dataset.gapPt };
+      state.gapMode="reason";
+      render();
+      const prod=curProduct();
+      if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
+    };
     el.onclick=open;
     el.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); open(); } };
   });
+  document.querySelectorAll("[data-gap-mode]").forEach(b=>b.onclick=()=>{ state.gapMode=b.dataset.gapMode; render(); });
   const gapClose=document.getElementById("gapClose");
   if(gapClose) gapClose.onclick=()=>{ state.gapModal=null; render(); };
   const gapBackdrop=document.getElementById("gapBackdrop");
