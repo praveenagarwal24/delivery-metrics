@@ -1569,15 +1569,40 @@ function gapSortRows(list, cols){
     return dir*(an-bn);
   });
 }
+/* The Total row (always pinned to the top, never sorted): sums the plain-count
+   columns across the whole list, then rebuilds each ratio/weighted column from
+   those sums rather than summing or averaging the per-row percentages/hours
+   directly (summing percentages is meaningless; a plain average weights every
+   enterprise equally regardless of size). P99/P95 are a videos-weighted average
+   across enterprises, same approximation already used for combining regions. */
+function gapTotalsRow(mode, list, reasonTotal){
+  if(mode==="reason") return { ent:"Total", count:reasonTotal, pct:reasonTotal?100:0 };
+  if(mode==="fulfillment"){
+    const total=list.reduce((s,a)=>s+a.total,0), delivered=list.reduce((s,a)=>s+a.delivered,0);
+    return { ent:"Total", total, delivered, notDelivered:total-delivered,
+             fulfillment: total?delivered/total*100:null };
+  }
+  if(mode==="sla"){
+    const slaChecked=list.reduce((s,a)=>s+a.slaChecked,0), slaBreached=list.reduce((s,a)=>s+a.slaBreached,0);
+    return { ent:"Total", slaChecked, slaBreached, sla: slaChecked?(slaChecked-slaBreached)/slaChecked*100:null };
+  }
+  const slaChecked=list.reduce((s,a)=>s+a.slaChecked,0);
+  const wavg=key=>{ let num=0,w=0; list.forEach(a=>{ if(a[key]!=null){ num+=a[key]*a.slaChecked; w+=a.slaChecked; } }); return w?num/w:null; };
+  return { ent:"Total", slaChecked, p99:wavg("p99"), p95:wavg("p95") };
+}
+function gapRowHTML(cols, a, bold){
+  return '<tr'+(bold?' style="font-weight:600;border-bottom:2px solid var(--hair-strong)"':"")+'>'+
+    cols.map(c=>'<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+
+    (c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)"))+'</td>').join("")+'</tr>';
+}
 function gapModalHTML(){
   const gm=state.gapModal;
   if(!gm) return "";
   const prod=curProduct();
   const dump=state.dump[prod.id], err=state.dumpError[prod.id];
-  const n=v=>v==null?"—":v.toLocaleString("en-IN");
   const mode=state.gapMode||"reason";
   const cols=gapColumns(mode);
-  let body, totalsRow="", empty=null;
+  let body, empty=null;
   if(err){
     empty=err;
   } else if(!dump){
@@ -1587,17 +1612,16 @@ function gapModalHTML(){
     if(!r.list.length) empty="No enterprises matched this filter.";
     else{
       const list=gapSortRows(r.list, cols);
-      body=list.map(a=>'<tr>'+cols.map(c=>'<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+
-        (c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)"))+'</td>').join("")+'</tr>').join("");
-      totalsRow='<tr style="font-weight:600"><td>Total</td><td>'+n(r.total)+'</td><td>100.00%</td></tr>';
+      body=gapRowHTML(cols, gapTotalsRow(mode, list, r.total), true)+
+        list.map(a=>gapRowHTML(cols, a)).join("");
     }
   } else {
     const rows=gapMetricRows(dump, gm, mode);
     if(!rows.length) empty="No enterprises matched this filter.";
     else{
       const list=gapSortRows(rows, cols);
-      body=list.map(a=>'<tr>'+cols.map(c=>'<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+
-        (c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)"))+'</td>').join("")+'</tr>').join("");
+      body=gapRowHTML(cols, gapTotalsRow(mode, rows), true)+
+        list.map(a=>gapRowHTML(cols, a)).join("");
     }
   }
   if(empty) body='<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">'+esc(empty)+'</td></tr>';
@@ -1613,7 +1637,7 @@ function gapModalHTML(){
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
         '<div class="seg" style="margin-bottom:12px">'+GAP_MODES.map(m=>'<button data-gap-mode="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join("")+'</div>'+
-        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+headCells+'</tr>'+body+totalsRow+'</table></div>'+
+        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+headCells+'</tr>'+body+'</table></div>'+
         '<p class="gap-note">From video_dump, grouped by enterprise'+(mode==="p99"||mode==="p95"?' · P99/P95 across more than one region are a videos-weighted average, not an exact recombination.':'')+'</p>'+
       '</div>'+
     '</div>'+
