@@ -1305,14 +1305,17 @@ async function loadExtra(prod){
       if(li<0) li=labels.findIndex((l,i)=>!num(i) && i!==pti && i!==pei && i!==cti);
       const pi=labels.findIndex((l,i)=>num(i)&&/^%$|pct|percent|share|rate/i.test(l));
       const ci=labels.findIndex((l,i)=>num(i)&&i!==pi);
-      /* Per-segment count/pct columns (ent_count/ent_pct, mid_*, resellers_*, smb_*)
-         let the segment chip rescope the card without a reload. Sheets without them
-         (every reasons sheet besides video_ff today) fall through to the overall pair. */
+      const ti=low.indexOf("total");
+      const regi=low.indexOf("region");
+      /* Per-segment count/pct/total columns (ent_count/ent_pct/ent_total, mid_*,
+         resellers_*, smb_*) let the segment chip rescope the card without a reload.
+         Sheets without them (every reasons sheet besides video_ff today) fall
+         through to the overall trio. */
       const segIdx={};
       SEGMENTS.forEach(function(s){
         if(!s.prefix) return;
-        const sc=low.indexOf(s.prefix+"count"), sp=low.indexOf(s.prefix+"pct");
-        if(sc>=0 && sp>=0) segIdx[s.id]={ci:sc, pi:sp};
+        const sc=low.indexOf(s.prefix+"count"), sp=low.indexOf(s.prefix+"pct"), st=low.indexOf(s.prefix+"total");
+        if(sc>=0 && sp>=0) segIdx[s.id]={ci:sc, pi:sp, ti:st};
       });
       /* pctWhole means the sheet already stores 1.58 for 1.58%. Guessing from
          magnitude breaks below 1, where 0.28 would read as 28%. */
@@ -1324,11 +1327,13 @@ async function loadExtra(prod){
         const seg={};
         Object.keys(segIdx).forEach(function(id){
           const sx=segIdx[id];
-          seg[id]={ count:Number(g(sx.ci))||0, pct:scalePct(g(sx.pi)) };
+          seg[id]={ count:Number(g(sx.ci))||0, pct:scalePct(g(sx.pi)), total:sx.ti>=0?Number(g(sx.ti))||0:null };
         });
         return { pt:normGran(g(pti)), p:g(pei)==null?null:String(g(pei)).trim(),
                  cat:g(cti)==null?null:String(g(cti)).trim(),
-                 label:lab, count:Number(g(ci))||0, pct:scalePct(g(pi)), seg:seg };
+                 region: regi>=0 ? (g(regi)==null?null:String(g(regi)).trim()) : null,
+                 label:lab, count:Number(g(ci))||0, pct:scalePct(g(pi)),
+                 total: ti>=0 ? Number(g(ti))||0 : null, seg:seg };
       }).filter(x=>x.label);
     }catch(e){ out[p.sheet]=null; }
   }));
@@ -1578,6 +1583,7 @@ function extraHTML(){
     ? Engine360.issues(state.rawRows[prod.id], rawFilters(), latestPeriod, state.granularity, state.segment) : null;
   const cards=prod.panels.map(function(p){
     let rows = p.rows || (state.extras[state.product] && state.extras[state.product][p.sheet]) || null;
+    if(rows) rows = reasonSetRows(rows);
     let rawHead=null;
     if(p.raw && rawOn(prod)){
       if(!rawIss) return "";
@@ -1870,6 +1876,40 @@ function laneSetRows(laneId, rows){
     }
   }
   return rows;
+}
+/* video_ff's region column: "All" for the pooled scope, or one real region, no
+   combination rows (video_ff_byregion was dropped - see build_ff_rows in
+   video-metrics). count/total (and the per-segment trios) are real per-region
+   numbers, so a multi-region chip selection sums them here and recomputes pct
+   itself, exactly reproducing what a precomputed combination row would have
+   said - unlike SLA/P99/P95, a reason share is a plain ratio of two counts, so
+   this recombination is exact, not an approximation. */
+const FF_ALL_REGIONS_LABEL="All";
+function reasonSetRows(rows){
+  if(!rows || !rows.length || !rows.some(r=>r.region!=null)) return rows;
+  const rk=regionKey();
+  if(!rk) return rows.filter(r=>r.region===FF_ALL_REGIONS_LABEL);
+  const want=rk.split(",");
+  if(want.length===1) return rows.filter(r=>r.region===want[0]);
+  const byLabel=new Map();
+  rows.filter(r=>want.indexOf(r.region)>=0).forEach(function(r){
+    let a=byLabel.get(r.label);
+    if(!a){ a={ pt:r.pt, p:r.p, cat:r.cat, label:r.label, count:0, total:0, seg:{} }; byLabel.set(r.label, a); }
+    a.count+=r.count||0; a.total+=r.total||0;
+    Object.keys(r.seg||{}).forEach(function(id){
+      const s=r.seg[id];
+      if(!a.seg[id]) a.seg[id]={ count:0, total:0 };
+      a.seg[id].count+=s.count||0; a.seg[id].total+=s.total||0;
+    });
+  });
+  return [...byLabel.values()].map(function(a){
+    a.pct = a.total ? a.count/a.total*100 : 0;
+    Object.keys(a.seg).forEach(function(id){
+      const s=a.seg[id];
+      s.pct = s.total ? s.count/s.total*100 : 0;
+    });
+    return a;
+  });
 }
 function allRegions(){
   /* Raw 360: every region in the data, so the chips (and the region filter) never depend on what
