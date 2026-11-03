@@ -889,7 +889,17 @@ function parseCSVRow(row){
 function parseCSV(text){
   const lines=text.trim().split('\n');
   if(!lines.length)return[];
-  const headers=parseCSVRow(lines[0]).map(h=>h.trim());
+  // De-duplicate repeated headers so two distinct columns that share a name are not
+  // silently collapsed (the Master sheet has TWO different "Stage" columns — a
+  // catalogue-workflow stage and a CRM stage). The first keeps the bare name; later
+  // repeats become "Name (2)", "Name (3)". Blank headers are left untouched (unused).
+  const raw=parseCSVRow(lines[0]).map(h=>h.trim());
+  const seen={};
+  const headers=raw.map(h=>{
+    if(!h) return h;
+    seen[h]=(seen[h]||0)+1;
+    return seen[h]===1 ? h : h+' ('+seen[h]+')';
+  });
   return lines.slice(1).filter(l=>l.trim()).map(line=>{
     const vals=parseCSVRow(line);
     const obj={};
@@ -991,7 +1001,11 @@ async function loadAll(){
       const key=tid||eid;
       if(!key) return;
       MASTER_MAP[key]=r;
-      if((r['Stage']||'').trim().toLowerCase()==='catalogue') catalogueEids.add(key);
+      // "Stage" appears twice in Master (catalogue-workflow stage + a CRM stage);
+      // parseCSV now exposes them as 'Stage' and 'Stage (2)'. Mark the account as
+      // Catalogue if EITHER column says so, so a column reorder can't empty the list.
+      const stageVals=[r['Stage'],r['Stage (2)']].map(s=>(s||'').trim().toLowerCase());
+      if(stageVals.indexOf('catalogue')>=0) catalogueEids.add(key);
     });
     window._catalogueEids=catalogueEids;
 
