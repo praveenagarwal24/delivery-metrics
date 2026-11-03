@@ -123,7 +123,7 @@ ev AS (
     FROM eventila.sku_activity_log
     WHERE _peerdb_is_deleted = 0
       AND created_on >= window_start
-      AND sku_id IN (SELECT sku_id FROM sku)
+      AND sku_id IN (SELECT sku_id FROM sku_raw)
     GROUP BY sku_id
 ),
 
@@ -140,7 +140,7 @@ push AS (   -- v2 delivery channel: rooftop feed push (VIN-level, set once)
            max(lastPushedAt) AS push_last   -- re-processed VIN: old firstPushedAt stays, this SKU's push is only here (2026-10-28)   -- first push that carried photos (added 2026-10-23)
     FROM PartnerSystem.rooftopinventories FINAL
     WHERE __deleted = 0 AND (firstPushedAt IS NOT NULL OR firstPushedWithMedia IS NOT NULL OR lastPushedAt IS NOT NULL)
-      AND dealerVinId IN (SELECT dealerVinId FROM sku)
+      AND dealerVinId IN (SELECT dealerVinId FROM sku_raw)
     GROUP BY dealerVinId
 ),
 
@@ -148,7 +148,7 @@ pub AS (    -- v1 delivery channel: partner publish (SKU-level)
     SELECT sku_id, min(first_published_at) AS pub_first
     FROM partner.partner_inventories FINAL
     WHERE _peerdb_is_deleted = 0 AND first_published_at IS NOT NULL
-      AND sku_id IN (SELECT sku_id FROM sku)
+      AND sku_id IN (SELECT sku_id FROM sku_raw)
     GROUP BY sku_id
 ),
 
@@ -164,7 +164,7 @@ wl AS (     -- V1 API clients: webhook_logs (sku_id, created_at), split by trigg
     WHERE _peerdb_is_deleted = 0
       AND created_at >= window_start
       AND webhook_triggered_on_event IN ('webhoook_trigger_ai_done', 'webhoook_trigger_qc_done')
-      AND sku_id IN (SELECT sku_id FROM sku)
+      AND sku_id IN (SELECT sku_id FROM sku_raw)
     GROUP BY sku_id
 ),
 
@@ -181,7 +181,7 @@ wp AS (     -- V2 API clients: webhookPushLogs (dealerVinId, createdAt), image (
     WHERE __deleted = 0
       AND createdAt >= window_start
       AND hasAny(eventNames, ['catalogQcDone', 'catalogProcessingDone', 'dealer.sync.assets.add'])
-      AND dealerVinId IN (SELECT dealerVinId FROM sku)
+      AND dealerVinId IN (SELECT dealerVinId FROM sku_raw)
     GROUP BY dealerVinId
 ),
 
@@ -189,7 +189,7 @@ ow AS (     -- V2 FTP clients: rooftop has an active output workflow, so a feed 
     SELECT teamId, max(isActive) AS ow_active
     FROM PartnerSystem.outputworkflows FINAL
     WHERE __deleted = 0
-      AND teamId IN (SELECT team_id FROM sku)
+      AND teamId IN (SELECT team_id FROM sku_raw)
     GROUP BY teamId
 ),
 
@@ -374,7 +374,7 @@ bulk_swap AS (   -- BulkInputSwap rejections (dealer swapped the input), same po
     SELECT DISTINCT sku_id
     FROM eventila.image_reedit
     WHERE rejected_comment = 'BulkInputSwap'
-      AND sku_id IN (SELECT sku_id FROM sku)
+      AND sku_id IN (SELECT sku_id FROM sku_raw)
 ),
 
 -- ---------------- one row per SKU, card-12998 style fields ----------------

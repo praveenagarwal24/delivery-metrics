@@ -20,6 +20,9 @@ const MIN = 60 * 1000;
 const REFRESH_MS = 15 * MIN;
 const RETRY_MS = 2 * MIN;
 const STAGING_REFRESH_MS = 60 * MIN;
+// Staging test ended 2026-11-02 (promoted to sql/): sql/staging/ is now the same logic as sql/, so it is not queried;
+// /staging is served from the live tabs. Set true again when a new test goes into sql/staging/.
+const STAGING_ENABLED = false;
 const TABS = ['images_vin', 'images_rt', 'images_region', 'images_pipeline'];
 // /staging page: the same four tabs from sql/staging/ (logic under test), refreshed hourly after the live ones
 // and never retried early, so the test adds as little load as possible. The live page never reads them.
@@ -118,7 +121,7 @@ function start(config) {
   let nextStaging = 0;
   const loop = function (tabs) {
     if (Date.now() >= nextFull) { tabs = TABS; nextFull = Date.now() + REFRESH_MS; }
-    if (Date.now() >= nextStaging) { tabs = tabs.concat(STAGING_TABS); nextStaging = Date.now() + STAGING_REFRESH_MS; }
+    if (STAGING_ENABLED && Date.now() >= nextStaging) { tabs = tabs.concat(STAGING_TABS); nextStaging = Date.now() + STAGING_REFRESH_MS; }
     refreshTabs(config, tabs).then(function (failed) {
       failed = failed.filter(function (t) { return STAGING_TABS.indexOf(t) < 0; });   // staging waits for its next hour
       setTimeout(function () { loop(failed); }, failed.length ? RETRY_MS : Math.max(0, nextFull - Date.now()));
@@ -129,6 +132,7 @@ function start(config) {
 
 // The gviz-shaped table for a tab: all rows, only one source_set's rows, or just the columns (limit 0).
 function table(tab, opts) {
+  if (!STAGING_ENABLED && STAGING_TABS.indexOf(tab) >= 0) tab = tab.replace(/_staging$/, '');
   const c = cache[tab];
   if (!c) return null;
   let rows = c.rows;
