@@ -126,6 +126,11 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5-ent-wrap{overflow-x:auto}
 .t5-ent{width:100%;border-collapse:collapse;font-size:13px;min-width:460px}
 .t5-ent th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:right;padding:6px;border-bottom:1px solid var(--hair)}
+.t5-ent th[data-sort-key]{cursor:pointer;user-select:none;white-space:nowrap}
+.t5-ent th[data-sort-key]:hover{color:var(--ink-2)}
+.t5-ent th[data-sort-key]::after{content:"\2195";margin-left:4px;opacity:.35;font-size:9px}
+.t5-ent th.sorted-desc::after{content:"\2193";opacity:1}
+.t5-ent th.sorted-asc::after{content:"\2191";opacity:1}
 .t5-ent th:first-child{text-align:left}
 .t5-ent td{padding:8px 6px;border-bottom:1px solid var(--hair);text-align:right;font-variant-numeric:tabular-nums}
 .t5-ent td:first-child{text-align:left;font-weight:500}
@@ -511,6 +516,7 @@ const state = {
   pipes:{}, pipePeriod:"L4W",
   gapModal:null, /* {sheet,label,title,count,period,periodType} of the reason bar clicked open; see gapModalHTML() */
   gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
+  gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
   dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
   rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
@@ -1516,46 +1522,114 @@ const GAP_MODES=[["reason","By reason"],["fulfillment","Fulfilment"],["sla","SLA
    filter). Only the VIN lane: video_dump is enterprise+region, which is the VIN
    lane's own grain -- not a per-rooftop (video_rt) or per-region-series breakdown. */
 const GAP_METRIC_MODE={ fulfillment_pct:"fulfillment", sla_pct:"sla", p99_tat_hrs:"p99", p95_tat_hrs:"p95" };
+/* Column defs per mode: get() reads the sort value off one list row, fmt() renders
+   its cell text (defaults to the locale-formatted number). Shared by the header
+   row (click to sort) and the body rows, so a column always sorts by the exact
+   value it displays. */
+function gapColumns(mode){
+  const n=v=>v==null?"—":v.toLocaleString("en-IN");
+  const pctv=v=>v==null?"—":v.toFixed(2)+"%";
+  const hrs=v=>v==null?"—":v.toFixed(2)+"h";
+  if(mode==="reason") return [
+    { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
+    { key:"count", label:"Videos (this reason)", type:"num", get:a=>a.count, fmt:n },
+    { key:"pct", label:"Share", type:"num", get:a=>a.pct, fmt:pctv },
+  ];
+  if(mode==="fulfillment") return [
+    { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
+    { key:"total", label:"Total videos", type:"num", get:a=>a.total, fmt:n },
+    { key:"delivered", label:"Delivered", type:"num", get:a=>a.delivered, fmt:n, cls:"ver" },
+    { key:"notDelivered", label:"Not delivered", type:"num", get:a=>a.notDelivered, fmt:n, cls:"rej" },
+    { key:"fulfillment", label:"Fulfilment", type:"num", get:a=>a.fulfillment, fmt:pctv },
+  ];
+  if(mode==="sla") return [
+    { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
+    { key:"slaChecked", label:"Delivered", type:"num", get:a=>a.slaChecked, fmt:n },
+    { key:"within", label:"Within SLA", type:"num", get:a=>a.slaChecked-a.slaBreached, fmt:n, cls:"ver" },
+    { key:"slaBreached", label:"Breached", type:"num", get:a=>a.slaBreached, fmt:n, cls:"rej" },
+    { key:"sla", label:"SLA", type:"num", get:a=>a.sla, fmt:pctv },
+  ];
+  return [   // p99 / p95
+    { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
+    { key:"slaChecked", label:"Delivered", type:"num", get:a=>a.slaChecked, fmt:n },
+    { key:"p99", label:"P99", type:"num", get:a=>a.p99, fmt:hrs },
+    { key:"p95", label:"P95", type:"num", get:a=>a.p95, fmt:hrs },
+  ];
+}
+function gapSortRows(list, cols){
+  const s=state.gapSort;
+  if(!s) return list;
+  const col=cols.find(c=>c.key===s.key);
+  if(!col) return list;
+  const dir=s.dir==="asc"?1:-1;
+  return list.slice().sort(function(a,b){
+    const av=col.get(a), bv=col.get(b);
+    if(col.type==="str") return dir*String(av||"").localeCompare(String(bv||""));
+    const an=av==null?-Infinity:av, bn=bv==null?-Infinity:bv;
+    return dir*(an-bn);
+  });
+}
+/* The Total row (always pinned to the top, never sorted): sums the plain-count
+   columns across the whole list, then rebuilds each ratio/weighted column from
+   those sums rather than summing or averaging the per-row percentages/hours
+   directly (summing percentages is meaningless; a plain average weights every
+   enterprise equally regardless of size). P99/P95 are a videos-weighted average
+   across enterprises, same approximation already used for combining regions. */
+function gapTotalsRow(mode, list, reasonTotal){
+  if(mode==="reason") return { ent:"Total", count:reasonTotal, pct:reasonTotal?100:0 };
+  if(mode==="fulfillment"){
+    const total=list.reduce((s,a)=>s+a.total,0), delivered=list.reduce((s,a)=>s+a.delivered,0);
+    return { ent:"Total", total, delivered, notDelivered:total-delivered,
+             fulfillment: total?delivered/total*100:null };
+  }
+  if(mode==="sla"){
+    const slaChecked=list.reduce((s,a)=>s+a.slaChecked,0), slaBreached=list.reduce((s,a)=>s+a.slaBreached,0);
+    return { ent:"Total", slaChecked, slaBreached, sla: slaChecked?(slaChecked-slaBreached)/slaChecked*100:null };
+  }
+  const slaChecked=list.reduce((s,a)=>s+a.slaChecked,0);
+  const wavg=key=>{ let num=0,w=0; list.forEach(a=>{ if(a[key]!=null){ num+=a[key]*a.slaChecked; w+=a.slaChecked; } }); return w?num/w:null; };
+  return { ent:"Total", slaChecked, p99:wavg("p99"), p95:wavg("p95") };
+}
+function gapRowHTML(cols, a, bold){
+  return '<tr'+(bold?' style="font-weight:600;border-bottom:2px solid var(--hair-strong)"':"")+'>'+
+    cols.map(c=>'<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+
+    (c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)"))+'</td>').join("")+'</tr>';
+}
 function gapModalHTML(){
   const gm=state.gapModal;
   if(!gm) return "";
   const prod=curProduct();
   const dump=state.dump[prod.id], err=state.dumpError[prod.id];
-  const n=v=>v==null?"—":v.toLocaleString("en-IN");
-  const pctv=v=>v==null?"—":v.toFixed(2)+"%";
-  const hrs=v=>v==null?"—":v.toFixed(2)+"h";
   const mode=state.gapMode||"reason";
-  let body, totalsRow="";
+  const cols=gapColumns(mode);
+  let body, empty=null;
   if(err){
-    body='<tr><td colspan="6" style="text-align:center;color:var(--down);padding:18px">'+esc(err)+'</td></tr>';
+    empty=err;
   } else if(!dump){
-    body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">Loading enterprise breakdown…</td></tr>';
+    empty="Loading enterprise breakdown…";
   } else if(mode==="reason"){
     const r=gapReasonRows(dump, gm);
-    body=!r.list.length
-      ? '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:18px">No enterprises matched this filter.</td></tr>'
-      : r.list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.count)+'</td><td>'+pctv(a.pct)+'</td></tr>').join("");
-    if(r.list.length) totalsRow='<tr style="font-weight:600"><td>Total</td><td>'+n(r.total)+'</td><td>100.00%</td></tr>';
+    if(!r.list.length) empty="No enterprises matched this filter.";
+    else{
+      const list=gapSortRows(r.list, cols);
+      body=gapRowHTML(cols, gapTotalsRow(mode, list, r.total), true)+
+        list.map(a=>gapRowHTML(cols, a)).join("");
+    }
   } else {
-    const list=gapMetricRows(dump, gm, mode);
-    if(!list.length){
-      body='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">No enterprises matched this filter.</td></tr>';
-    } else if(mode==="fulfillment"){
-      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.total)+'</td><td class="ver">'+n(a.delivered)+
-        '</td><td class="rej">'+n(a.notDelivered)+'</td><td>'+pctv(a.fulfillment)+'</td></tr>').join("");
-    } else if(mode==="sla"){
-      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.slaChecked)+'</td><td class="ver">'+n(a.slaChecked-a.slaBreached)+
-        '</td><td class="rej">'+n(a.slaBreached)+'</td><td>'+pctv(a.sla)+'</td></tr>').join("");
-    } else {
-      body=list.map(a=>'<tr><td>'+esc(a.ent||"(blank)")+'</td><td>'+n(a.slaChecked)+'</td><td>'+hrs(a.p99)+'</td><td>'+hrs(a.p95)+'</td></tr>').join("");
+    const rows=gapMetricRows(dump, gm, mode);
+    if(!rows.length) empty="No enterprises matched this filter.";
+    else{
+      const list=gapSortRows(rows, cols);
+      body=gapRowHTML(cols, gapTotalsRow(mode, rows), true)+
+        list.map(a=>gapRowHTML(cols, a)).join("");
     }
   }
+  if(empty) body='<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">'+esc(empty)+'</td></tr>';
   const regs=allRegions(), sel=regSet();
   const regionNote = (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
-  const cols = mode==="reason" ? '<th>Enterprise</th><th>Videos (this reason)</th><th>Share</th>'
-    : mode==="fulfillment" ? '<th>Enterprise</th><th>Total videos</th><th>Delivered</th><th>Not delivered</th><th>Fulfilment</th>'
-    : mode==="sla" ? '<th>Enterprise</th><th>Delivered</th><th>Within SLA</th><th>Breached</th><th>SLA</th>'
-    : '<th>Enterprise</th><th>Delivered</th><th>P99</th><th>P95</th>';
+  const sortedKey=state.gapSort&&state.gapSort.key, sortedDir=state.gapSort&&state.gapSort.dir;
+  const headCells=cols.map(c=>'<th data-sort-key="'+c.key+'"'+(sortedKey===c.key?' class="sorted-'+sortedDir+'"':"")+
+    ' aria-sort="'+(sortedKey===c.key?(sortedDir==="asc"?"ascending":"descending"):"none")+'">'+esc(c.label)+'</th>').join("");
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
     '<div class="gap-modal">'+
       '<div class="gap-modal-hd"><div><h3>'+esc(mode==="reason"?gm.label:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"")+'</h3>'+
@@ -1563,7 +1637,7 @@ function gapModalHTML(){
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
         '<div class="seg" style="margin-bottom:12px">'+GAP_MODES.map(m=>'<button data-gap-mode="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join("")+'</div>'+
-        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+cols+'</tr>'+body+totalsRow+'</table></div>'+
+        '<div class="t5-ent-wrap"><table class="t5-ent"><tr>'+headCells+'</tr>'+body+'</table></div>'+
         '<p class="gap-note">From video_dump, grouped by enterprise'+(mode==="p99"||mode==="p95"?' · P99/P95 across more than one region are a videos-weighted average, not an exact recombination.':'')+'</p>'+
       '</div>'+
     '</div>'+
@@ -2105,14 +2179,16 @@ function periodName(p){
   const map={ "MTD":"Month to date","M-1":"Last month","M-2":"2 months back","M-3":"3 months back","M-4":"4 months back",
               "W-1":"This week","W-2":"Last week","W-3":"2 weeks back","W-4":"3 weeks back" };
   /* video-metrics' build_periods() excludes the current partial week from every weekly
-     bucket (W-1 = the most recent COMPLETED Mon-Sun week), same as raw 360 -- "This week"
-     for Video's W-1 is wrong, it's the week before. Images isn't verified to share that
-     rule, so it's left on the map above. */
-  if(state.product==="video" && p==="W-1") return "Last week";
+     bucket (W-1 = the most recent COMPLETED Mon-Sun week, W-2 the one before that, etc.),
+     same as raw 360 -- every week label on the map above is off by one for Video (W-1
+     "This week" is actually last week, and so on down the list). Images isn't verified
+     to share that rule, so it's left on the map above; RAW_WEEK_NAMES already has the
+     correct Video/360 labels. */
+  if(state.product==="video" && RAW_WEEK_NAMES[p]) return RAW_WEEK_NAMES[p];
   return map[p]||p;
 }
 /* 360 names: W-1 is the last complete Mon–Sun week (the week in progress is left out), so it is
-   "Last week", not "This week". Images and Video keep periodName. */
+   "Last week", not "This week". Images keeps periodName; Video now does too (see above). */
 const RAW_WEEK_NAMES = { "W-1":"Last week", "W-2":"2 weeks back", "W-3":"3 weeks back", "W-4":"4 weeks back" };
 function periodLabel(p){
   if(RAW_WEEK_NAMES[p]) return RAW_WEEK_NAMES[p];
@@ -3284,6 +3360,7 @@ function wire(){
         title:el.dataset.gapTitle, count:Number(el.dataset.gapCount)||0,
         period:el.dataset.gapPeriod, periodType:el.dataset.gapPt };
       state.gapMode="reason";
+      state.gapSort=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
@@ -3291,7 +3368,14 @@ function wire(){
     el.onclick=open;
     el.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); open(); } };
   });
-  document.querySelectorAll("[data-gap-mode]").forEach(b=>b.onclick=()=>{ state.gapMode=b.dataset.gapMode; render(); });
+  document.querySelectorAll("[data-gap-mode]").forEach(b=>b.onclick=()=>{ state.gapMode=b.dataset.gapMode; state.gapSort=null; render(); });
+  /* Gap modal table headers: click to sort by that column, click again to flip
+     asc/desc (see gapColumns/gapSortRows). */
+  document.querySelectorAll(".t5-ent th[data-sort-key]").forEach(th=>th.onclick=()=>{
+    const key=th.dataset.sortKey, cur=state.gapSort;
+    state.gapSort = (cur && cur.key===key) ? { key, dir: cur.dir==="asc"?"desc":"asc" } : { key, dir:"desc" };
+    render();
+  });
   /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN lane) -> the same
      enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE). */
   document.querySelectorAll(".card--gap .pt").forEach(el=>{
@@ -3301,6 +3385,7 @@ function wire(){
     const open=()=>{
       state.gapModal={ title:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"", period:period, periodType:state.granularity };
       state.gapMode=mode;
+      state.gapSort=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
