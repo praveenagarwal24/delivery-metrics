@@ -112,6 +112,27 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5-foot{margin:8px 0 6px;padding-top:9px;border-top:1px dashed var(--hair-strong);font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between}
 .t5-foot b{color:var(--ink);font-variant-numeric:tabular-nums}
 
+/* ---------- Gap Reasons drill-down: enterprise breakdown for one reason bar ---------- */
+.rsn--clickable{cursor:pointer;border-radius:6px;margin:0 -6px;padding-left:6px;padding-right:6px;transition:background .1s}
+.rsn--clickable:hover{background:var(--panel-sunk)}
+.gap-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:24px}
+.gap-modal{background:var(--panel);border:1px solid var(--hair-strong);border-radius:12px;max-width:720px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.gap-modal-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--hair);position:sticky;top:0;background:var(--panel)}
+.gap-modal-hd h3{margin:0 0 3px;font-size:15px;font-weight:600}
+.gap-modal-hd span{font-size:12.5px;color:var(--muted)}
+.gap-close{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:8px;width:28px;height:28px;font-size:16px;line-height:1;cursor:pointer;flex:none}
+.gap-close:hover{border-color:var(--down);color:var(--down)}
+.gap-body{padding:16px 20px}
+.t5-ent{width:100%;border-collapse:collapse;font-size:13px}
+.t5-ent th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:right;padding:6px;border-bottom:1px solid var(--hair)}
+.t5-ent th:first-child{text-align:left}
+.t5-ent td{padding:8px 6px;border-bottom:1px solid var(--hair);text-align:right;font-variant-numeric:tabular-nums}
+.t5-ent td:first-child{text-align:left;font-weight:500}
+.t5-ent tr:last-child td{border-bottom:0}
+.t5-ent .ver{color:var(--up,#1a9c5a)}
+.t5-ent .rej{color:var(--down)}
+.gap-note{margin-top:12px;font-size:12px;color:var(--muted);padding-top:10px;border-top:1px dashed var(--hair-strong)}
+
 /* ---------- section headings ---------- */
 .sec{margin:30px 0 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .sec h2{margin:0;font-size:15px;font-weight:600;letter-spacing:-.005em}
@@ -483,6 +504,7 @@ const state = {
   data:{}, loading:false, error:null, synced:null, user:null, access:null, denied:false, loginLog:null,
   cost:null, costError:null, costLatest:null, extras:{}, programs:null, qualities:{},
   pipes:{}, pipePeriod:"L4W",
+  gapModal:null, /* {sheet,label,title,count} of the reason bar clicked open; see gapModalHTML() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
   rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
   rawExclIss:{}, exiOpen:false, exiQuery:"",   /* 360 Exclude issue: per product, the issue keys left out */
@@ -1354,6 +1376,55 @@ function top5HTML(){
       issCard+
     '</div>';
 }
+/* No real per-enterprise video data exists for video_ff yet (that sheet only has reason totals +
+   segment-tier count/pct, no enterprise identity), so this fakes a plausible breakdown — seeded off
+   the reason label so the same bar always shows the same rows — and the modal says so. Delete
+   seedRng/mockEnterpriseBreakdown once a real per-enterprise video_ff export exists and swap in an
+   actual fetch/lookup keyed the same way (sheet, label). */
+function seedRng(seed){
+  let h=0; for(let i=0;i<seed.length;i++){ h=(h*31+seed.charCodeAt(i))|0; }
+  return function(){ h=(h*1103515245+12345)|0; return ((h>>>0)%10000)/10000; };
+}
+const MOCK_ENTERPRISES=["Carvana","CarMax","AutoNation","Lithia Motors","Sonic Automotive","Group 1 Automotive","Penske Automotive","Asbury Automotive","Hendrick Automotive","Van Tuyl Group"];
+function mockEnterpriseBreakdown(sheet, label, totalCount){
+  const rnd=seedRng(sheet+"|"+label);
+  const nEnt=3+Math.floor(rnd()*4);
+  const picks=MOCK_ENTERPRISES.slice().sort(()=>rnd()-0.5).slice(0,nEnt);
+  const weights=picks.map(()=>0.4+rnd());
+  const wSum=weights.reduce((a,b)=>a+b,0);
+  const base=Math.max(totalCount,nEnt*3);
+  return picks.map(function(ent,i){
+    const total=Math.max(1,Math.round(base*weights[i]/wSum));
+    const qced=Math.max(0,Math.round(total*(0.55+rnd()*0.4)));
+    const rejected=Math.round(qced*(0.15+rnd()*0.35));
+    const verified=qced-rejected;
+    return { ent, total, qced, verified, rejected };
+  }).sort((a,b)=>b.total-a.total);
+}
+function gapModalHTML(){
+  const gm=state.gapModal;
+  if(!gm) return "";
+  const rows=mockEnterpriseBreakdown(gm.sheet, gm.label, gm.count||0);
+  const n=v=>v.toLocaleString("en-IN");
+  const totals=rows.reduce((a,r)=>({ total:a.total+r.total, qced:a.qced+r.qced, verified:a.verified+r.verified, rejected:a.rejected+r.rejected }),
+    { total:0, qced:0, verified:0, rejected:0 });
+  const body=rows.map(r=>'<tr><td>'+esc(r.ent)+'</td><td>'+n(r.total)+'</td><td>'+n(r.qced)+'</td>'+
+    '<td class="ver">'+n(r.verified)+'</td><td class="rej">'+n(r.rejected)+'</td></tr>').join("");
+  return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
+    '<div class="gap-modal">'+
+      '<div class="gap-modal-hd"><div><h3>'+esc(gm.label)+'</h3>'+
+        '<span>'+esc(gm.title||"Fulfilment failure reasons")+' · enterprises with a breached video</span></div>'+
+        '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
+      '<div class="gap-body">'+
+        '<table class="t5-ent"><tr><th>Enterprise</th><th>Total videos</th><th>QCed</th><th>Verified</th><th>Rejected</th></tr>'+
+        body+
+        '<tr style="font-weight:600"><td>Total</td><td>'+n(totals.total)+'</td><td>'+n(totals.qced)+'</td>'+
+        '<td class="ver">'+n(totals.verified)+'</td><td class="rej">'+n(totals.rejected)+'</td></tr></table>'+
+        '<p class="gap-note">Sample data for layout review only — video_ff doesn’t carry enterprise identity yet, so these rows aren’t real counts.</p>'+
+      '</div>'+
+    '</div>'+
+  '</div>';
+}
 function extraHTML(){
   const prod=PRODUCTS.find(p=>p.id===state.product);
   if(!prod || !prod.panels || !prod.panels.length) return "";
@@ -1443,8 +1514,13 @@ function extraHTML(){
     const rate = rawHead ? rawHead.rate : p.rate!=null ? p.rate : rows.reduce((a,r)=>a+(pcv(r)||0),0);
     const total= rawHead ? rawHead.n : p.total!=null ? p.total : rows.reduce((a,r)=>a+cnt(r),0);
     const max  = Math.max.apply(null, rows.map(cnt)) || 1;
+    /* video_ff bars drill into an enterprise breakdown (gapModalHTML). Gated to that one sheet for
+       now since it's the only reason data with a drill-down. */
+    const clickable = p.sheet==="video_ff";
     const body = rows.map(function(r){
-      return '<li class="rsn"><div class="rsn-top"><span class="rsn-lab">'+esc(r.label)+'</span>'+
+      return '<li class="rsn'+(clickable?' rsn--clickable':'')+'"'+
+        (clickable?' data-gap-sheet="'+esc(p.sheet)+'" data-gap-label="'+esc(r.label)+'" data-gap-title="'+esc(p.title)+'" data-gap-count="'+cnt(r)+'" tabindex="0" role="button" aria-haspopup="dialog"':'')+
+        '><div class="rsn-top"><span class="rsn-lab">'+esc(r.label)+'</span>'+
         '<span class="rsn-num num">'+cnt(r).toLocaleString("en-IN")+
         ' <span class="rsn-dot">\u00b7</span> <b style="color:'+tone+'">'+pct(pcv(r))+'</b></span></div>'+
         '<div class="rsn-track"><i style="width:'+Math.max(2,(cnt(r)/max)*100).toFixed(1)+
@@ -2437,7 +2513,8 @@ function render(){
     top5HTML() +
     incidentsHTML() +
     programsHTML() +
-    (isAdmin() ? footHTML() : "");
+    (isAdmin() ? footHTML() : "") +
+    gapModalHTML();
   wire();
   syncSticky();
 }
@@ -2930,6 +3007,7 @@ document.addEventListener("click", e=>{
 });
 document.addEventListener("keydown", e=>{
   if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
+  if(e.key==="Escape" && state.gapModal){ state.gapModal=null; render(); }
 });
 function wire(){
   const bqb=document.getElementById("bqBtn");
@@ -3013,6 +3091,17 @@ function wire(){
   });
   document.querySelectorAll("[data-exiact]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); exclIssSet().clear(); exiChanged(true); });
   document.querySelectorAll("[data-exissadd]").forEach(b=>b.onclick=()=>{ exclIssSet().add(b.dataset.exissadd); exiChanged(false); });
+  /* Fulfilment Gap Reasons bar -> enterprise breakdown modal (gapModalHTML). */
+  document.querySelectorAll("[data-gap-sheet]").forEach(el=>{
+    const open=()=>{ state.gapModal={ sheet:el.dataset.gapSheet, label:el.dataset.gapLabel,
+      title:el.dataset.gapTitle, count:Number(el.dataset.gapCount)||0 }; render(); };
+    el.onclick=open;
+    el.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); open(); } };
+  });
+  const gapClose=document.getElementById("gapClose");
+  if(gapClose) gapClose.onclick=()=>{ state.gapModal=null; render(); };
+  const gapBackdrop=document.getElementById("gapBackdrop");
+  if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ state.gapModal=null; render(); } };
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
   const sb=document.getElementById("srcBtn");
