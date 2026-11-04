@@ -2613,8 +2613,9 @@ function glanceHTML(){
         : null;
       const counts=tipCounts(lane.id, m, lane.id==="region"?activeRegions():null);
       /* Tech-stage TAT folded into this same card (not its own): a dashed second
-         line + a "Tech" value. Only on the non-region lanes where the column exists. */
-      const sec = (m.secondary && lane.id!=="region" && hasCol(m.secondary.id))
+         line + a "Tech" value. Shown on every lane where the column exists — the
+         video_region tab now carries tech_p99/p95_tat_hrs (+ segment variants) too. */
+      const sec = (m.secondary && hasCol(m.secondary.id))
         ? metricSeries(lane.id, { id:m.secondary.id, kind:m.kind, better:m.better, agg:m.agg })
         : null;
       const secCur = sec ? lastTwo(sec).cur : null;
