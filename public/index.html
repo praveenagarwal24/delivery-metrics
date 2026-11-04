@@ -1459,8 +1459,15 @@ function top5HTML(){
    reason filter / enterprise grouping below. */
 function gapScopeRows(dump, gm){
   const segNow=(SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
-  const regs=allRegions(), sel=regSet();
-  const useRegions = (sel.size && sel.size<regs.length) ? sel : null; // null = every region
+  /* gm.regionOverride (set when a Region-lane line/bar was clicked) wins over the
+     region chips entirely - that one line is for one specific region no matter what
+     else is selected up top. */
+  let useRegions=null;
+  if(gm.regionOverride) useRegions=new Set([gm.regionOverride]);
+  else{
+    const regs=allRegions(), sel=regSet();
+    useRegions = (sel.size && sel.size<regs.length) ? sel : null; // null = every region
+  }
   return dump.filter(r=>
     r.periodType===gm.periodType && r.period===gm.period &&
     (segNow==="all" || r.seg===segNow) &&
@@ -1697,7 +1704,8 @@ function gapModalHTML(){
   }
   if(empty) body='<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">'+esc(empty)+'</td></tr>';
   const regs=allRegions(), sel=regSet();
-  const regionNote = (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
+  const regionNote = gm.regionOverride ? gm.regionOverride
+    : (sel.size && sel.size<regs.length) ? [...sel].join(", ") : "all regions";
   const sortedKey=state.gapSort&&state.gapSort.key, sortedDir=state.gapSort&&state.gapSort.dir;
   const headCells=cols.map(c=>'<th data-sort-key="'+c.key+'"'+(sortedKey===c.key?' class="sorted-'+sortedDir+'"':"")+
     (c.title?' title="'+esc(c.title)+'"':"")+
@@ -3004,7 +3012,7 @@ function glanceHTML(){
                                     counts:tipCounts("region",m,[r]) }))
         : null;
       const counts=tipCounts(lane.id, m, lane.id==="region"?activeRegions():null);
-      const gapMode = (curProduct().dump && lane.id==="vin") ? GAP_METRIC_MODE[m.id] : null;
+      const gapMode = (curProduct().dump && (lane.id==="vin" || lane.id==="region")) ? GAP_METRIC_MODE[m.id] : null;
       html+='<article class="card'+(gapMode?' card--gap':'')+'"'+(gapMode?' data-gap-metric="'+gapMode+'"':'')+
         '><div class="card-top"><span class="name">'+esc(m.label)+
         (lane.id==="region"?' <span style="font-weight:400;color:var(--muted)">'+
@@ -3461,14 +3469,22 @@ function wire(){
     state.gapSort = (cur && cur.key===key) ? { key, dir: cur.dir==="asc"?"desc":"asc" } : { key, dir:"desc" };
     render();
   });
-  /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN lane) -> the same
-     enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE). */
+  /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN and Region lanes) ->
+     the same enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE).
+     Region lane's non-combo metrics (SLA/P99/P95) draw one line per region via
+     sparkMulti, which already tags each point/bar with data-label = that region's
+     name - reused here as regionOverride so the drill-down sticks to the one region
+     whose line was clicked, regardless of what the region chips above say. The
+     Fulfilment combo chart on the Region lane is the pooled "avg" line (sparkCombo),
+     whose points carry no data-label, so those fall through to the normal
+     chip-driven filtering, same as VIN. */
   document.querySelectorAll(".card--gap .pt").forEach(el=>{
     const card=el.closest("[data-gap-metric]"), period=el.dataset.x;
     if(!card || !period) return;
-    const mode=card.dataset.gapMetric;
+    const mode=card.dataset.gapMetric, regionOverride=el.dataset.label||null;
     const open=()=>{
-      state.gapModal={ title:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"", period:period, periodType:state.granularity };
+      state.gapModal={ title:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"", period:period, periodType:state.granularity,
+        regionOverride:regionOverride };
       state.gapMode=mode;
       state.gapSort=null;
       render();
