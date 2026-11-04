@@ -87,7 +87,8 @@ const ALLOWED_EMAILS = String(config.ALLOWED_EMAILS || '')
 // Set APP_SECRETS.ENFORCE_ACCESS_LIST=false to disable all list checks (default on).
 const PAGES = {
   main:    { file: 'access.json',         failOpen: true  },
-  catalog: { file: 'access-catalog.json', failOpen: false }
+  catalog: { file: 'access-catalog.json', failOpen: false },
+  qc:      { file: 'access-qc.json',      failOpen: false }
 };
 
 function loadEmailSet(file) {
@@ -121,6 +122,7 @@ Object.keys(PAGES).forEach(function (page) {
 // Which page a request path belongs to. Anything under /catalog-dashboard is the
 // catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
 function pageForPath(p) {
+  if (p.indexOf('/qc_team_performance') === 0) return 'qc';
   return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
 }
 
@@ -142,6 +144,7 @@ function emailAllowedAnywhere(email) {
 function firstAllowedPath(email) {
   if (emailAllowedForPage(email, 'main')) return '/';
   if (emailAllowedForPage(email, 'catalog')) return '/catalog-dashboard';
+  if (emailAllowedForPage(email, 'qc')) return '/qc_team_performance';
   return '/';
 }
 
