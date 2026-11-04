@@ -219,7 +219,10 @@ app.get('/api/auth/callback/google', async function (req, res) {
     const domain = String(p.hd || email.split('@')[1] || '').toLowerCase();
 
     if (!p.email_verified) return res.status(403).send('Your Google email is not verified.');
-    if (domain !== String(config.GOOGLE_ALLOWED_DOMAIN).toLowerCase()) {
+    // Any verified account in the GOOGLE_ALLOWED_DOMAIN may sign in (subject to the
+    // access lists below); accounts on other domains are allowed ONLY if explicitly
+    // named on an access list (e.g. a specific @spyne.co.in viewer).
+    if (domain !== String(config.GOOGLE_ALLOWED_DOMAIN).toLowerCase() && !emailAllowedAnywhere(email)) {
       return res.status(403).send('Only ' + config.GOOGLE_ALLOWED_DOMAIN + ' accounts can use this app.');
     }
     if (ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0) {
