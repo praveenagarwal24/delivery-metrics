@@ -23,7 +23,9 @@ const STAGING_REFRESH_MS = 60 * MIN;
 // Staging test ended 2026-11-02 (promoted to sql/): sql/staging/ is now the same logic as sql/, so it is not queried;
 // /staging is served from the live tabs. Set true again when a new test goes into sql/staging/.
 const STAGING_ENABLED = false;
-const TABS = ['images_vin', 'images_rt', 'images_region', 'images_pipeline'];
+// images_ent (2026-11-04): per-enterprise counts for the Images "Who pulled Fulfilment & SLA down" block; last, so the
+// four lane tabs refresh first. ~15 s, ~4 GB.
+const TABS = ['images_vin', 'images_rt', 'images_region', 'images_pipeline', 'images_ent'];
 // /staging page: the same four tabs from sql/staging/ (logic under test), refreshed hourly after the live ones
 // and never retried early, so the test adds as little load as possible. The live page never reads them.
 const STAGING_TABS = TABS.map(function (t) { return t + '_staging'; });

@@ -48,6 +48,12 @@ Spyne Delivery Metrics dashboard.
 - The page reads those four tabs from the server and falls back to the Google
   Sheet when the copy isn't ready or `CLICKHOUSE_*` isn't set. Video, 360,
   quality, incidents and programmes are unchanged.
+- `sql/images_ent.sql` (tab `images_ent`, refreshed last in the same loop) feeds the Images
+  **"Who pulled Fulfilment & SLA down"** block (`entTopHTML()`): one row per period x region x source x
+  segment x enterprise with total / delivered / measured / breached and not-delivered counts by issue
+  (`iss_*`). Its `WITH ... base` part is a copy of `images_vin.sql` (plus `issue`), so the block's totals
+  match the VIN lane; **if images_vin's base logic changes, copy it into images_ent.sql too.** It has no
+  sheet fallback (the block just hides). No Exclude buttons on Images (P95/P99 can't be recomputed).
 - The SQL differs from the cards in one way: SKUs still inside their 6 h window
   and not yet delivered are left out until they're delivered or the 6 h are up.
   **If one of those Metabase cards changes, update its `sql/` file too.**

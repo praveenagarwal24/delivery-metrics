@@ -407,6 +407,8 @@ const PRODUCTS = [
     /* Stage-by-stage TAT, last 4 complete weeks (card 13272 -> images_pipeline): one row per
        period (L4W, W-1..W-4) x segment x region_set. Stages add up to End-to-End per SKU. */
     pipeline:{ sheet:"images_pipeline", slaHrs:6 },
+    /* "Who pulled Fulfilment & SLA down": per-enterprise counts (sql/images_ent.sql, live only) */
+    entTop:{ sheet:"images_ent", slaHrs:6 },
     /* Input source (ai_sku.source). Cards 12998/13000/13001 carry a source_set column (sorted names
        joined by commas, every combination); the lanes fetch only the selected set's rows. */
     sources:["API","Android App","Console","FTP","iOS App"],
@@ -526,6 +528,7 @@ const state = {
   gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
   dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
+  entRows:{}, entUpdated:{}, entPeriod:{},   /* Images "Who pulled" block: images_ent rows, refresh time, picked period */
   rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
   rawExclIss:{}, exiOpen:false, exiQuery:"",   /* 360 Exclude issue: per product, the issue keys left out */
   srcSel:{}, srcCols:{}
@@ -831,7 +834,7 @@ function loadViaJsonp(sheet, tq){
 /* Images tabs come live from ClickHouse via the server (/api/sheet/<tab>, refreshed every 15 min), in the same
    table shape as gviz. The only queries the page sends these tabs are "limit 0" and "where <col> = '<source_set>'".
    If the live copy isn't ready (or the page is opened off disk), the tab is read from the sheet as before. */
-const LIVE_SHEETS = ["images_vin","images_rt","images_region","images_pipeline"];
+const LIVE_SHEETS = ["images_vin","images_rt","images_region","images_pipeline","images_ent"];
 let liveUpdated = null;
 async function fetchLive(sheet, tq){
   const qs=new URLSearchParams();
@@ -937,6 +940,7 @@ async function loadAll(){
     await ensureByRegion();
     state.extras[prod.id]=await loadExtra(prod);
     if(prod.pipeline) state.pipes[prod.id]=await loadPipe(prod.pipeline.sheet).catch(()=>null);
+    if(prod.entTop) state.entRows[prod.id]=await loadEntTop(prod).catch(()=>null);
     state.programs=await loadPrograms();
     state.qualities[prod.id]=await loadQuality(prod);
     state.costError=null;
@@ -1457,6 +1461,113 @@ function top5HTML(){
    for Rooftop cards) -- not exact, since percentiles don't combine losslessly. */
 /* Rows matching the open modal's period+segment+region(s), before the per-mode
    reason filter / enterprise grouping below. */
+/* Images: "Who pulled Fulfilment & SLA down", the 360 block's three cards off images_ent (one row per
+   period x region x source x segment x enterprise, same SKU logic as images_vin). Live copy only: no sheet
+   fallback, so a server without it just hides the block instead of waiting on Google. */
+const ENT_ISSUES = [
+  { col:"iss_no_push",        label:"QC done, feed never pushed",           grp:"Delivery" },
+  { col:"iss_wait_qc",        label:"Processed, waiting in QC",             grp:"QC" },
+  { col:"iss_proc_open",      label:"Processing not finished",              grp:"Processing" },
+  { col:"iss_failed",         label:"Processing failed",                    grp:"Processing" },
+  { col:"iss_done_no_record", label:"Marked Done, no processing/QC record", grp:"Data" },
+  { col:"iss_not_started",    label:"Not started",                          grp:"Processing" },
+  { col:"iss_other",          label:"Other",                                grp:"Other" }
+];
+async function loadEntTop(prod){
+  if(location.protocol.indexOf("http")!==0) return null;
+  const t=await fetchLive(prod.entTop.sheet);
+  state.entUpdated[prod.id]=t.updated?new Date(t.updated):null;
+  const labels=t.cols.map(c=>String(c.label||"").trim());
+  const txt=["granularity","period","region","source","segment","enterprise_id","enterprise"];
+  return t.rows.map(r=>{
+    const o={};
+    labels.forEach((l,i)=>{ const c=r.c&&r.c[i], v=c?c.v:null; o[l]=txt.indexOf(l)>=0 ? (v==null?"":String(v).trim()) : Number(v||0); });
+    o.granularity=normGran(o.granularity);
+    o.period=o.period.replace(/^Day-(\d+)$/i,"D-$1");   /* lanes say D-1 */
+    return o;
+  });
+}
+/* Totals per enterprise and per issue for one period, following segment, region chips and source. */
+function entTopData(per){
+  const rows=state.entRows[state.product];
+  if(!rows) return null;
+  const seg=PIPE_SEG[state.segment]||"All", rk=regionKey(), regs=rk?new Set(rk.split(",")):null;
+  const srcs=(srcOn() && srcSet().size<srcList().length) ? srcSet() : null;   /* all sources = every row, 'Other' too */
+  const by=new Map(), iss={};
+  let total=0, delivered=0, measured=0, breached=0;
+  rows.forEach(r=>{
+    if(r.period!==per || r.granularity!==state.granularity) return;
+    if(seg!=="All" && r.segment!==seg) return;
+    if(regs && !regs.has(r.region)) return;
+    if(srcs && !srcs.has(r.source)) return;
+    let a=by.get(r.enterprise_id);
+    if(!a) by.set(r.enterprise_id, a={ ent:r.enterprise||r.enterprise_id, total:0, delivered:0, measured:0, breached:0 });
+    a.total+=r.total; a.delivered+=r.delivered; a.measured+=r.measured; a.breached+=r.breached;
+    total+=r.total; delivered+=r.delivered; measured+=r.measured; breached+=r.breached;
+    ENT_ISSUES.forEach(x=>{ iss[x.col]=(iss[x.col]||0)+(r[x.col]||0); });
+  });
+  const ents=[...by.values()];
+  const ful=ents.filter(a=>a.total>a.delivered).map(a=>Object.assign({}, a, { lost:(a.total-a.delivered)/total*100, own:a.delivered/a.total*100 }))
+    .sort((a,b)=>b.lost-a.lost || b.total-a.total).slice(0,5);
+  const sla=ents.filter(a=>a.breached>0).map(a=>Object.assign({}, a, { lost:a.breached/measured*100, own:(a.measured-a.breached)/a.measured*100 }))
+    .sort((a,b)=>b.lost-a.lost || b.measured-a.measured).slice(0,5);
+  const isl=ENT_ISSUES.filter(x=>iss[x.col]>0).map(x=>Object.assign({}, x, { n:iss[x.col], lost:iss[x.col]/total*100, share:iss[x.col]/(total-delivered)*100 }))
+    .sort((a,b)=>b.n-a.n).slice(0,5);
+  return { total, delivered, measured, breached, ful, sla, iss:isl };
+}
+function entTopHTML(){
+  const prod=curProduct();
+  if(!prod.entTop || !state.entRows[prod.id] || !state.entRows[prod.id].length) return "";
+  const ps=periodsOf();
+  let per=ps.length?ps[ps.length-1]:null;
+  if(ps.indexOf(state.entPeriod[prod.id])>=0) per=state.entPeriod[prod.id];
+  const d=per?entTopData(per):null;
+  if(!d || !d.total) return "";
+  const n=v=>v.toLocaleString("en-IN"), slaH=prod.entTop.slaHrs;
+  const sum=l=>l.reduce((a,x)=>a+x.lost,0);
+  const fulPct=d.delivered/d.total*100, slaPct=d.measured?(d.measured-d.breached)/d.measured*100:null;
+  const bar=(v,max)=>'<td class="barc"><i><b style="width:'+(v/(max||1)*100).toFixed(1)+'%"></b></i></td><td class="r imp">−'+v.toFixed(2)+' pts</td>';
+  const empty=t=>'<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:18px">'+t+'</td></tr>';
+  const card=function(title, pctV, sub1, sub2, head, body, foot){
+    return '<section class="rcard"><div class="rcard-hd"><h3>'+title+'</h3><span class="rcard-rate">'+(pctV==null?"—":pctV.toFixed(2)+"%")+'</span></div>'+
+      '<div class="t5-sub"><span>'+sub1+'</span><span>'+sub2+'</span></div>'+
+      '<div style="overflow-x:auto"><table class="t5"><tr><th class="rk">#</th><th>'+head+'</th><th class="barc">Points lost</th><th class="r">Impact</th></tr><tbody>'+body+'</tbody></table></div>'+
+      (foot?'<div class="t5-foot">'+foot+'</div>':'')+'</section>';
+  };
+  const entRows=function(list, kind){
+    if(!list.length) return empty(kind==="ful"?"Every SKU was delivered.":"No SKU over "+slaH+"h.");
+    return list.map(function(a,i){
+      const detail = kind==="ful" ? n(a.total-a.delivered)+' of '+n(a.total)+' not delivered · own '+a.own.toFixed(1)+'%'
+                                  : n(a.breached)+' of '+n(a.measured)+' over '+slaH+'h · own '+a.own.toFixed(2)+'%';
+      const tip = kind==="ful" ? a.ent+': '+n(a.total)+' SKUs · '+n(a.delivered)+' delivered · '+n(a.total-a.delivered)+' not delivered'
+                               : a.ent+': '+n(a.measured)+' delivered · '+n(a.measured-a.breached)+' within '+slaH+'h · '+n(a.breached)+' over '+slaH+'h';
+      return '<tr title="'+esc(tip)+'"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'<small>'+detail+'</small></td>'+bar(a.lost, list[0].lost)+'</tr>';
+    }).join("");
+  };
+  const issRows = !d.iss.length ? empty("Every SKU was delivered.") : d.iss.map(function(a,i){
+    return '<tr title="'+esc(a.grp+': '+a.label+' · '+n(a.n)+' SKUs')+'"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.label)+
+      '<small>'+esc(a.grp)+' · '+n(a.n)+' SKUs · '+a.share.toFixed(1)+'% of not delivered</small></td>'+bar(a.lost, d.iss[0].lost)+'</tr>';
+  }).join("");
+  /* "Without them" = the rate with the top 5 enterprises left out */
+  const fT=d.total-d.ful.reduce((a,x)=>a+x.total,0), fD=d.delivered-d.ful.reduce((a,x)=>a+x.delivered,0);
+  const sM=d.measured-d.sla.reduce((a,x)=>a+x.measured,0), sB=d.breached-d.sla.reduce((a,x)=>a+x.breached,0);
+  const ptsF=(100-fulPct).toFixed(2), ptsS=slaPct==null?'':(100-slaPct).toFixed(2);
+  const upd=state.entUpdated[prod.id];
+  return '<div class="sec"><h2>Who pulled Fulfilment &amp; SLA down</h2>'+
+      '<select class="sec-sel" id="entPeriod" aria-label="Period for who pulled Fulfilment and SLA down">'+
+        ps.slice().reverse().map(x=>'<option value="'+esc(x)+'"'+(x===per?' selected':'')+'>'+esc(periodLabel(x))+'</option>').join("")+
+      '</select>'+
+      '<span class="note">Top 5 enterprises (and Fulfilment issues) by points lost · follows every filter above (segment, region, source)'+
+        (upd?' · updated '+upd.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}):'')+'</span></div>'+
+    '<div class="rgrid" style="--cols:3">'+
+      card("Fulfilment - Top Enterprise", fulPct, n(d.total)+' SKUs · '+n(d.total-d.delivered)+' not delivered', ptsF+' pts below 100%', "Enterprise",
+        entRows(d.ful,"ful"), d.ful.length ? '<span>Top '+d.ful.length+' = <b>'+sum(d.ful).toFixed(2)+'</b> of '+ptsF+' pts lost</span><span>Without them: <b>'+(fT?(fD/fT*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
+      card("Fulfilment - Top Issue", fulPct, n(d.total-d.delivered)+' not delivered · by issue', ptsF+' pts below 100%', "Issue",
+        issRows, d.iss.length ? '<span>Top '+d.iss.length+' = <b>'+sum(d.iss).toFixed(2)+'</b> of '+ptsF+' pts lost</span>' : '')+
+      card("SLA &lt; "+slaH+" hrs", slaPct, n(d.measured)+' delivered · '+n(d.breached)+' over '+slaH+'h', ptsS?ptsS+' pts below 100%':'', "Enterprise",
+        entRows(d.sla,"sla"), d.sla.length ? '<span>Top '+d.sla.length+' = <b>'+sum(d.sla).toFixed(2)+'</b> of '+ptsS+' pts lost</span><span>Without them: <b>'+(sM?((sM-sB)/sM*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
+    '</div>';
+}
 function gapScopeRows(dump, gm){
   const segNow=(SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
   /* gm.regionOverride (set when a Region-lane line/bar was clicked) wins over the
@@ -2861,6 +2972,7 @@ function render(){
     qualityHTML() +
     extraHTML() +
     top5HTML() +
+    entTopHTML() +
     incidentsHTML() +
     programsHTML() +
     (isAdmin() ? footHTML() : "") +
@@ -3499,6 +3611,8 @@ function wire(){
   if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ state.gapModal=null; render(); } };
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
+  const ep=document.getElementById("entPeriod");
+  if(ep) ep.onchange=()=>{ state.entPeriod[state.product]=ep.value; render(); };
   const sb=document.getElementById("srcBtn");
   if(sb) sb.onclick=(e)=>{ e.stopPropagation(); state.srcOpen=!state.srcOpen; render(); };
   document.querySelectorAll("[data-rsrc]").forEach(cb=>cb.onchange=()=>{
