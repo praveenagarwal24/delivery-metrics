@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QC Team Performance</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--card2:#1f232c;--line:#2a2f3a;--txt:#e6e9ef;--mut:#8b93a3;--acc:#4f8cff;--good:#2ecc71;--warn:#f1c40f;--bad:#e74c3c;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt);padding:24px;font-size:14px}
+h1{font-size:22px;font-weight:650}h2{font-size:14px;font-weight:600;margin:0 0 12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.sub{color:var(--mut);margin-top:4px;font-size:13px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.bar .pbtn{padding:5px 12px;border:1px solid var(--line);border-radius:7px;cursor:pointer;color:var(--mut);font-weight:600}
+.bar .pbtn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+input[type=date]{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:5px 8px;color-scheme:dark}
+.tabs{display:flex;gap:4px;margin:16px 0 6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{padding:9px 15px;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent;font-weight:600}
+.tab.on{color:var(--txt);border-color:var(--acc)}
+.pane{display:none;padding-top:18px}.pane.on{display:block}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:8px 0 18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .v{font-size:23px;font-weight:700}.kpi .l{color:var(--mut);font-size:12px;margin-top:4px}.kpi .d{font-size:11px;margin-top:6px}
+.row{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:600;cursor:pointer;user-select:none;position:sticky;top:0;background:var(--card);z-index:1}
+th:first-child,td:first-child{text-align:left}
+th.sortk{color:var(--acc)}
+tbody tr:hover{background:var(--card2)}
+.g{color:var(--good)}.w{color:var(--warn)}.b{color:var(--bad)}
+.tablewrap{max-height:580px;overflow:auto}
+.note{background:#1a1407;border:1px solid #4a3a10;color:#f1c40f;border-radius:10px;padding:12px 14px;margin:6px 0 16px;font-size:13px;line-height:1.5}
+.flex{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+small{color:var(--mut)}
+.pill{display:inline-block;min-width:34px;text-align:center;padding:2px 8px;border-radius:20px;font-weight:700;font-size:12px}
+.scorebar{display:inline-block;height:7px;border-radius:4px;background:var(--acc);vertical-align:middle;margin-left:6px}
+.strip{display:inline-flex;gap:2px;align-items:flex-end;height:26px}
+.strip span{width:6px;background:var(--acc);border-radius:1px;display:inline-block;min-height:1px}
+.hm{border-collapse:collapse;font-size:11px}
+.hm td{padding:0;width:19px;height:20px;border:1px solid var(--bg)}
+.hm th{padding:3px 4px;font-size:10px;background:var(--card);position:static;color:var(--mut);cursor:default}
+.hm td.lbl{text-align:left;padding-right:10px;white-space:nowrap;color:var(--txt);width:auto}
+.hm tbody tr{cursor:pointer}
+.hm tbody tr:hover{background:var(--card2)}
+.hm th[data-hsort].sortk{color:var(--acc)}
+.hm th.nd{color:#555c6b}
+.tag{font-size:10px;padding:2px 7px;border-radius:5px;background:#2a3344;color:#9fc0ff}
+.tag.ed{background:#3a2f12;color:#f1c40f}
+#umodal .kpi{padding:12px}#umodal .kpi .v{font-size:19px}
+.hm th:first-child{text-align:left}
+select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+.legend{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.6}
+.dr-wrap{position:relative;display:inline-block}
+.dr-btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:600;display:inline-flex;gap:14px;align-items:center;min-width:170px;justify-content:space-between}
+.dr-panel{position:absolute;top:112%;left:0;z-index:60;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.55);display:flex;overflow:hidden}
+.dr-quick{width:175px;border-right:1px solid var(--line);padding:8px 0;max-height:370px;overflow:auto}
+.dr-grp{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);padding:9px 16px 4px}
+.dr-opt{padding:7px 16px;cursor:pointer;font-size:13px;color:var(--txt);border-left:2px solid transparent}
+.dr-opt:hover{background:var(--card2)}
+.dr-opt.on{background:rgba(79,140,255,.14);color:var(--acc);font-weight:600;border-left:2px solid var(--acc)}
+.dr-cal{padding:14px 16px;width:300px}
+.dr-calhdr{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:10px;color:var(--txt)}
+.dr-calhdr span{cursor:pointer;padding:2px 9px;border-radius:6px;color:var(--mut)}
+.dr-calhdr span:hover{background:var(--card2);color:var(--txt)}
+.dr-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:12px}
+.dr-grid .dh{color:var(--mut);text-align:center;padding:4px 0;font-size:10px}
+.dr-grid .dc{text-align:center;padding:7px 0;border-radius:6px;cursor:pointer;color:var(--txt)}
+.dr-grid .dc.off{color:#3a3f4a;cursor:default}
+.dr-grid .dc:not(.off):hover{background:var(--card2)}
+.dr-grid .dc.inr{background:rgba(79,140,255,.18)}
+.dr-grid .dc.sel{background:var(--acc);color:#fff;font-weight:700}
+.dr-calftr{display:flex;justify-content:space-between;margin-top:12px;font-size:12px;color:var(--mut)}
+</style></head><body>
+<div class="flex">
+  <div><h1>QC Team Performance</h1><div class="sub">Source: <code>eventila.qc_performance</code> · <b>SUBMITTED only</b> · IST · <b>“day” = shift-start date</b> (24/7 team — a shift counts on the day it STARTED, even if it ends after midnight)</div></div>
+  <small id="gen"></small>
+</div>
+
+<div class="bar">
+  <span class="filter-label" style="color:var(--mut);font-weight:700">Date range</span>
+  <div class="dr-wrap">
+    <button class="dr-btn" id="drBtn"><span id="drLabel">Last 7 days</span><span style="color:var(--mut)">▾</span></button>
+    <div class="dr-panel" id="drPanel" style="display:none">
+      <div class="dr-quick">
+        <div class="dr-grp">Quick select</div>
+        <div class="dr-opt" data-preset="today">Today</div>
+        <div class="dr-opt" data-preset="yesterday">Yesterday</div>
+        <div class="dr-opt" data-preset="7">Last 7 days</div>
+        <div class="dr-opt" data-preset="30">Last 30 days</div>
+        <div class="dr-grp">Months</div>
+        <div class="dr-opt" data-preset="thismonth">This month</div>
+        <div class="dr-opt" data-preset="lastmonth">Last month</div>
+        <div class="dr-opt" data-preset="3m">Last 3 months</div>
+        <div class="dr-opt" data-preset="6m">Last 6 months</div>
+        <div class="dr-opt" data-preset="year">This year</div>
+        <div class="dr-grp">All</div>
+        <div class="dr-opt" data-preset="all">All time</div>
+      </div>
+      <div class="dr-cal">
+        <div class="dr-grp" style="padding-left:0">Custom date range</div>
+        <div class="dr-calhdr"><span id="drPrev">&lsaquo;</span><b id="drMonth"></b><span id="drNext">&rsaquo;</span></div>
+        <div class="dr-grid" id="drGrid"></div>
+        <div class="dr-calftr"><span id="drHint">Click a start date, then an end date</span><span id="drClear" style="cursor:pointer;color:var(--acc)">Clear</span></div>
+      </div>
+    </div>
+  </div>
+  <span id="rangelbl" style="margin-left:auto;color:var(--mut);font-weight:600;font-size:12px"></span>
+</div>
+
+<div class="tabs" id="tabs">
+  <div class="tab on" data-p="ind">Individuals</div>
+  <div class="tab" data-p="ses">Sessions &amp; Breaks</div>
+  <div class="tab" data-p="ops">Daily Ops</div>
+  <div class="tab" data-p="mgr">Manager Rollups</div>
+  <div class="tab" data-p="cap">Capacity</div>
+</div>
+
+<div class="pane on" id="ind">
+  <div class="flex" style="margin-bottom:12px"><h2 style="margin:0">Scorecard</h2>
+    <div><small>User type&nbsp;</small><select id="typeSel"><option value="qc">QC only</option><option value="editor">Editors only</option><option value="all">All</option></select></div></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person</h2><small>click a header to sort</small></div>
+    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div class="legend"><b>Score</b> 0–100 = 40% throughput + 35% quality + 25% speed (within type, selected range). <b>Rework%</b> = re-edit rate only — skipped images are excluded from rework and from the score.</div></div>
+</div>
+
+<div class="pane" id="ses">
+  <div class="note" id="sesnote" style="background:#0d1420;border-color:#1f3a4a;color:#9fc8e0"></div>
+  <div class="kpis" id="seskpis"></div>
+  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person sessions &amp; breaks</h2>
+      <div><small>User type&nbsp;</small><select id="sesType"><option value="qc">QC only</option><option value="editor">Editors only</option><option value="all">All</option></select> <small>click header to sort</small></div></div>
+    <div class="tablewrap"><table id="stbl"><thead></thead><tbody></tbody></table></div>
+    <div class="legend"><b>Session</b> = continuous work (new one after a &gt;60-min gap), grouped within the shift-day. <b>Active%</b> = share working. <b>Idle/sess</b> break time. <b>Brk 5–60m</b>/<b>Micro 1–5m</b> = gap counts. <b>Daily output</b> = images/day over the range. <span class="w">Parallel/bulk processors can show inflated Active%.</span></div></div>
+  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person hourly pattern (IST) — when each person works</h2>
+    <label style="font-size:12px;color:var(--mut)"><input type="checkbox" id="hmNorm" checked> Normalize each row (show shift shape, not volume)</label></div>
+    <div style="overflow:auto"><table class="hm" id="heat"></table></div>
+    <div class="legend"><span style="display:inline-block;width:11px;height:11px;background:#14171d;border:1px solid #2a2f3a;vertical-align:middle"></span> no activity &nbsp; <span style="display:inline-block;width:70px;height:11px;background:linear-gradient(90deg,rgba(79,140,255,.12),rgba(79,140,255,1));vertical-align:middle;border-radius:2px"></span> more images &nbsp;·&nbsp; <b>Normalized</b> scales each person to their own busy hour so you can read <b>when</b> they work and whether it is a tight band (fixed shift) or scattered (irregular). Uncheck to compare absolute volume across people. <span style="display:inline-block;width:11px;height:11px;background:rgba(231,76,60,.6);border-radius:2px;vertical-align:middle"></span> idle hour inside shift · <b>Peak</b> = busiest hour; <b>Span</b> = shift window (clock hours). 36-hour axis: columns right of the divider (24–35) are <b>next-day</b> hours (0–11) for shifts crossing midnight. A gap &gt;3 blocks = separate shift; red idle is marked only within the <b>latest</b> shift. <b>Dur</b> = blocks start→end; <b>Active</b> = blocks with data (Dur−Active = idle blocks).</div>
+  </div>
+</div>
+
+<div class="pane" id="ops">
+  <div class="kpis" id="opskpis"></div>
+  <div class="row"><div class="card"><h2>Daily volume &amp; staffing</h2><canvas id="trend" height="150"></canvas></div>
+    <div class="card"><h2>Abandonment rate / day</h2><canvas id="abtrend" height="150"></canvas></div></div>
+  <div class="row"><div class="card"><h2>Acceptance % / day</h2><canvas id="acctrend" height="140"></canvas></div>
+    <div class="card"><h2>Images QC'd by person (top 20)</h2><canvas id="byuser" height="140"></canvas></div></div>
+</div>
+
+<div class="pane" id="mgr">
+  <div class="note" style="background:#0d1a12;border-color:#1f4a2e;color:#8fe0a8">Rolled up by L1 manager (deduped to latest version). Reflects the selected date range.</div>
+  <div class="card"><h2>Team totals by manager</h2><div class="tablewrap"><table id="mtbl"><thead></thead><tbody></tbody></table></div></div>
+</div>
+
+<div class="pane" id="cap">
+  <div class="kpis" id="capkpis"></div>
+  <div class="row"><div class="card"><h2>Daily active staff vs. images/head</h2><canvas id="captrend" height="150"></canvas></div>
+    <div class="card"><h2>Throughput distribution (imgs/active-day)</h2><canvas id="caphist" height="150"></canvas></div></div>
+</div>
+
+<div class="note" id="note"></div>
+
+<div id="umodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;overflow:auto;padding:28px">
+  <div style="max-width:1040px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px">
+    <div class="flex"><h2 id="um_name" style="margin:0;font-size:19px;color:var(--txt);text-transform:none;letter-spacing:0"></h2>
+      <span id="um_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
+    <div id="um_sub" class="sub" style="margin-bottom:12px"></div>
+    <div class="kpis" id="um_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
+    <div class="card" style="background:var(--card2)"><h2>Hourly pattern (IST, images) — QC review · tool-edit · editor</h2><canvas id="um_hour" height="80"></canvas></div>
+    <div class="row">
+      <div class="card" style="background:var(--card2)"><h2>Time spent / day (h) — QC review · tool-edit · editor</h2><canvas id="um_daily" height="130"></canvas></div>
+      <div class="card" style="background:var(--card2)"><h2>Insights</h2><div id="um_insights" style="font-size:13px;line-height:1.95;color:var(--txt)"></div></div>
+    </div>
+    <div class="card" style="background:var(--card2)"><h2>Accounts worked (selected period)</h2>
+      <div class="tablewrap" style="max-height:320px"><table id="um_acc"><thead></thead><tbody></tbody></table></div></div>
+  </div>
+</div>
+
+<script>
+const DATA=__DATA__;
+document.getElementById('gen').textContent='generated '+DATA.generated;
+Chart.defaults.color='#8b93a3';
+Chart.defaults.interaction={mode:'index',intersect:false};
+Chart.defaults.plugins.tooltip.backgroundColor='#0f1115';
+Chart.defaults.plugins.tooltip.borderColor='#2a2f3a';
+Chart.defaults.plugins.tooltip.borderWidth=1;
+Chart.defaults.plugins.tooltip.titleColor='#e6e9ef';
+Chart.defaults.plugins.tooltip.bodyColor='#cfd6e4';
+Chart.defaults.plugins.tooltip.footerColor='#e6e9ef';
+Chart.defaults.plugins.tooltip.padding=8;
+const n=x=>Math.round(x).toLocaleString();
+const pct=(a,b)=>b?100*a/b:0;
+const cls=(v,g,w)=>v>=g?'g':(v>=w?'w':'b');
+const DATES=DATA.dates;
+let SEL=[], curType='qc', sesType='qc';
+
+// ---------- aggregation over selected dates ----------
+const SUMK=['sub','ab','imgs','acc','reed','skip','tms','timg','sessions','span','prod','idle','b5','mic','tasks','qc_t','tool_t','ed_t','qc_img','ed_img','tool_img'];
+function aggUser(u){
+  const a={}; SUMK.forEach(k=>a[k]=0); a.longest=0; a.adays=0; a.strip=[];
+  SEL.forEach(d=>{const r=u.days[d];
+    if(r){SUMK.forEach(k=>a[k]+=r[k]||0); a.longest=Math.max(a.longest,r.longest||0); if(r.sub>0)a.adays++; a.strip.push(r.imgs||0);}
+    else a.strip.push(0);});
+  return a;
+}
+function proc(type){
+  let list=DATA.users.filter(u=>type==='all'?true:u.ut===type).map(u=>{const a=aggUser(u);
+    return {uid:u.uid,name:u.name,ut:u.ut,mgr:u.mgr,sub:a.sub,ab:a.ab,imgs:a.imgs,acc:a.acc,reed:a.reed,skip:a.skip,
+      days:a.adays||1, _timg:a.timg,_tms:a.tms,
+      simg:a.timg?+((a.tms/1000)/a.timg).toFixed(1):null,
+      sessions:a.sessions, span_h:a.sessions?a.span/a.sessions/3600:0, idle_h:a.sessions?a.idle/a.sessions/3600:0,
+      active_pct:a.span?Math.max(0,Math.min(100,100*(a.span-a.idle)/a.span)):0,
+      breaks5:a.sessions?a.b5/a.sessions:0, micro:a.sessions?a.mic/a.sessions:0,
+      max_break_min:Math.round(a.longest/60), imgs_per_sess:a.sessions?Math.round(a.imgs/a.sessions):0, hrs:(a.qc_t+a.ed_t)/3600000, dstrip:a.strip};
+  }).filter(u=>u.imgs>0||u.sub>0);
+  return withScores(list);
+}
+function withScores(list){if(!list.length)return list;
+  const tp=list.map(u=>u.imgs/u.days),ql=list.map(u=>pct(u.acc,u.imgs)-pct(u.reed,u.imgs)),sp=list.map(u=>u.simg==null?null:u.simg);
+  const mm=a=>{const v=a.filter(x=>x!=null);return[Math.min(...v),Math.max(...v)];};
+  const[tl,th]=mm(tp),[q0,q1]=mm(ql),[sl,sh]=mm(sp),nrm=(x,lo,hi)=>hi>lo?(x-lo)/(hi-lo):0.5;
+  list.forEach((u,i)=>{const t=nrm(tp[i],tl,th),q=nrm(ql[i],q0,q1),s=sp[i]==null?0.5:1-nrm(sp[i],sl,sh);u.score=Math.round(100*(0.40*t+0.35*q+0.25*s));});
+  return list;}
+function dailySeries(){return SEL.map(d=>{let imgs=0,sub=0,ab=0,acc=0,staff=0;
+  DATA.users.forEach(u=>{const r=u.days[d];if(r){imgs+=r.imgs||0;sub+=r.sub||0;ab+=r.ab||0;acc+=r.acc||0;if(r.sub>0)staff++;}});
+  return {d,imgs,sub,ab,acc,staff};});}
+function hourSeries(){const h=Array(24).fill(0);SEL.forEach(d=>{const a=DATA.hourByDate[d];if(a)for(let i=0;i<24;i++)h[i]+=a[i];});return h;}
+
+// ---------- Individuals ----------
+function kpiRow(list){const S=list.reduce((a,u)=>({sub:a.sub+u.sub,ab:a.ab+u.ab,imgs:a.imgs+u.imgs,acc:a.acc+u.acc,reed:a.reed+u.reed,skip:a.skip+u.skip}),{sub:0,ab:0,imgs:0,acc:0,reed:0,skip:0});
+  const accR=pct(S.acc,S.imgs),rw=pct(S.reed,S.imgs),abR=pct(S.ab,S.sub+S.ab);
+  return[['People',list.length,'active',''],['Images QC’d',n(S.imgs),'submitted',''],['SKUs',n(S.sub),'completed',''],['Acceptance',accR.toFixed(1)+'%',n(S.acc)+' accepted',cls(accR,97,93)],['Rework',rw.toFixed(2)+'%','re-edit only',rw<=3?'g':(rw<=6?'w':'b')],['Abandon',abR.toFixed(1)+'%',n(S.ab)+' dropped',abR<=10?'g':(abR<=25?'w':'b')]];}
+const cols=[['score','Score',r=>'<span class="pill '+cls(r.score,70,45)+'" style="background:rgba(255,255,255,.04)">'+r.score+'</span><span class="scorebar" style="width:'+(r.score*.6)+'px"></span>',r=>r.score],
+ ['name','Person',r=>r.name,r=>r.name.toLowerCase()],['imgs','Images',r=>n(r.imgs),r=>r.imgs],['sub','SKUs',r=>n(r.sub),r=>r.sub],
+ ['ipd','Imgs/day',r=>n(r.imgs/r.days),r=>r.imgs/r.days],
+ ['hrs','Hrs',r=>r.hrs.toFixed(1),r=>r.hrs],
+ ['acc','Accept%',r=>{const v=pct(r.acc,r.imgs);return '<span class="'+cls(v,97,93)+'">'+v.toFixed(1)+'</span>';},r=>pct(r.acc,r.imgs)],
+ ['rew','Rework%',r=>{const v=pct(r.reed,r.imgs);return '<span class="'+(v<=3?'g':v<=6?'w':'b')+'">'+v.toFixed(2)+'</span>';},r=>pct(r.reed,r.imgs)],
+ ['simg','Sec/img',r=>r.simg==null?'—':r.simg,r=>r.simg==null?1e9:r.simg],
+ ['abr','Abandon%',r=>{const v=pct(r.ab,r.sub+r.ab);return '<span class="'+(v<=10?'g':v<=25?'w':'b')+'">'+v.toFixed(1)+'</span>';},r=>pct(r.ab,r.sub+r.ab)],
+ ['days','Days',r=>r.days,r=>r.days]];
+let sk='score',asc=false;
+const th1=document.querySelector('#tbl thead'),tb1=document.querySelector('#tbl tbody');
+th1.innerHTML='<tr>'+cols.map(c=>'<th data-k="'+c[0]+'">'+c[1]+'</th>').join('')+'</tr>';
+th1.querySelectorAll('th').forEach(t=>t.onclick=()=>{const k=t.dataset.k;if(k===sk)asc=!asc;else{sk=k;asc=(k==='name');}rInd();});
+document.getElementById('typeSel').onchange=e=>{curType=e.target.value;rInd();};
+function rInd(){const l=proc(curType);
+  document.getElementById('kpis').innerHTML=kpiRow(l).map(k=>'<div class="kpi"><div class="v '+k[3]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d '+k[3]+'">'+k[2]+'</div></div>').join('');
+  const c=cols.find(x=>x[0]===sk),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc?1:-1);});
+  tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===sk?'sortk':'');}
+
+// ---------- Sessions ----------
+function strip(arr){const mx=Math.max(1,...arr);return '<span class="strip">'+arr.map(v=>'<span style="height:'+(v/mx*24+1)+'px" title="'+n(v)+'"></span>').join('')+'</span>';}
+const scols=[['name','Person',r=>r.name,r=>r.name.toLowerCase()],
+ ['span','Session h',r=>r.span_h.toFixed(1),r=>r.span_h],
+ ['act','Active%',r=>{const v=r.active_pct;return '<span class="'+cls(v,80,60)+'">'+v.toFixed(0)+'</span>';},r=>r.active_pct],
+ ['idle','Idle/sess h',r=>{const v=r.idle_h;return '<span class="'+(v<=0.75?'g':v<=1.5?'w':'b')+'">'+v.toFixed(2)+'</span>';},r=>r.idle_h],
+ ['b5','Brk 5–60m',r=>r.breaks5.toFixed(1),r=>r.breaks5],
+ ['mic','Micro 1–5m',r=>r.micro.toFixed(1),r=>r.micro],
+ ['mx','Max brk m',r=>{const v=r.max_break_min;return '<span class="'+(v<=20?'g':v<=45?'w':'b')+'">'+v+'</span>';},r=>r.max_break_min],
+ ['ses','Sessions',r=>r.sessions,r=>r.sessions],
+ ['ips','Imgs/sess',r=>n(r.imgs_per_sess),r=>r.imgs_per_sess],
+ ['strip','Daily output',r=>strip(r.dstrip),r=>r.imgs]];
+let ssk='idle',sasc=false;
+const th2=document.querySelector('#stbl thead'),tb2=document.querySelector('#stbl tbody');
+th2.innerHTML='<tr>'+scols.map(c=>'<th data-k="'+c[0]+'">'+c[1]+'</th>').join('')+'</tr>';
+th2.querySelectorAll('th').forEach(t=>t.onclick=()=>{const k=t.dataset.k;if(k===ssk)sasc=!sasc;else{ssk=k;sasc=(k==='name');}rSes();});
+document.getElementById('sesType').onchange=e=>{sesType=e.target.value;rSes();rHeat();};
+document.getElementById('hmNorm').onchange=rHeat;
+function rSes(){let l=proc(sesType).filter(u=>u.sessions>0);
+  const c=scols.find(x=>x[0]===ssk),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(sasc?1:-1);});
+  tb2.innerHTML=l.map(r=>'<tr>'+scols.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('');th2.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===ssk?'sortk':'');
+  const q=proc('qc').filter(u=>u.sessions>0),avg=f=>q.length?q.reduce((a,u)=>a+f(u),0)/q.length:0;
+  document.getElementById('seskpis').innerHTML=[['Avg session',avg(u=>u.span_h).toFixed(1)+'h','QC',''],
+    ['Active time',avg(u=>u.active_pct).toFixed(0)+'%','working',cls(avg(u=>u.active_pct),80,60)],
+    ['Idle / session',avg(u=>u.idle_h).toFixed(2)+'h','breaks',avg(u=>u.idle_h)<=0.75?'g':'w'],
+    ['Breaks 5–60m',avg(u=>u.breaks5).toFixed(1),'per session',''],['Micro 1–5m',avg(u=>u.micro).toFixed(1),'per session',''],
+    ['Sessions/person',avg(u=>u.sessions).toFixed(1),'in range','']].map(k=>'<div class="kpi"><div class="v '+k[3]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d '+k[3]+'">'+k[2]+'</div></div>').join('');
+  const idleHeavy=[...q].sort((a,b)=>b.idle_h-a.idle_h).slice(0,4);
+  document.getElementById('sesnote').innerHTML='<b>Breaks read (QC):</b> typical session <b>'+avg(u=>u.span_h).toFixed(1)+'h</b>, <b>'+avg(u=>u.active_pct).toFixed(0)+'% active</b>, <b>'+avg(u=>u.idle_h).toFixed(1)+'h idle</b> (~'+avg(u=>u.breaks5).toFixed(1)+' breaks 5–60m + ~'+avg(u=>u.micro).toFixed(1)+' micro). Most idle-heavy: '+idleHeavy.map(u=>u.name+' ('+u.idle_h.toFixed(1)+'h)').join(', ')+'.';}
+
+// ---------- Hourly heatmap ----------
+let hmSort='tot',hmAsc=false;
+function hmProfile(u){const p=Array(36).fill(0);SEL.forEach(d=>{const a=u.hd[d];if(a)for(let i=0;i<a.length;i++)p[i]+=a[i][0]+a[i][2];});return p;}
+function rHeat(){
+  const NH=36;
+  let list=DATA.users.filter(u=>sesType==='all'?true:u.ut===sesType).map(u=>{const p=hmProfile(u);const tot=p.reduce((a,b)=>a+b,0);
+    const act=p.map((v,i)=>v>0?i:-1).filter(i=>i>=0);
+    let we=act.length?act[act.length-1]:0,ws=we;for(let ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>3)break;ws=act[ii-1];}
+    const peak=tot?p.indexOf(Math.max.apply(null,p)):-1;const dur=act.length?(we-ws+1):0;const actn=act.filter(i=>i>=ws&&i<=we).length;
+    return {u,p,tot,ws,we,peak,dur,actn,start:ws,span:act.length?(ws%24)+'–'+(we%24):'—'};}).filter(x=>x.tot>0);
+  const key={name:x=>x.u.name.toLowerCase(),tot:x=>x.tot,peak:x=>x.peak,span:x=>x.start,dur:x=>x.dur,act:x=>x.actn}[hmSort];
+  list.sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:0)*(hmAsc?1:-1);});
+  const norm=document.getElementById('hmNorm').checked;const gmax=Math.max(1,...list.flatMap(x=>x.p));
+  const ar=k=>hmSort===k?(hmAsc?' ▴':' ▾'):'';
+  const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
+  let html='<tr><th>#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
+  for(let h=0;h<NH;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th'+cl+bd+'>'+lab+'</th>';}
+  html+=sh('tot','Images')+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
+  list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:right">'+(idx+1)+'</td><td class="lbl">'+x.u.name+'</td>';
+    const rm=Math.max(1,...x.p);
+    for(let h=0;h<NH;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
+      if(v>0){const a=norm?v/rm:v/gmax;bg='rgba(79,140,255,'+(0.10+a*0.90).toFixed(3)+')';}
+      else if(inWin){bg='rgba(231,76,60,0.45)';}else{bg='#14171d';}
+      const bd=h===24?'border-left:2px solid #3a4150;':'';
+      html+='<td style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+(h<24?h+'h':(h-24)+'h +1d')+': '+n(v)+' imgs'+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
+    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(x.peak%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
+  document.getElementById('heat').innerHTML=html;
+}
+const valLabel={id:'valLabel',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.fillStyle='#aeb6c6';ctx.font='9px sans-serif';ctx.textAlign='center';
+  c.data.datasets.forEach((ds,di)=>{const m=c.getDatasetMeta(di);m.data.forEach((el,i)=>{const v=ds.data[i];if(v>0){const t=v>=1000?(v/1000).toFixed(1)+'k':v;ctx.fillText(t,el.x,el.y-2);}});});ctx.restore();}};
+const stackTotal={id:'stackTotal',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.fillStyle='#e6e9ef';ctx.font='9px -apple-system,sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';const nn=c.data.labels.length;let lastR=-1e9;for(let i=0;i<nn;i++){let tot=0,top=1e9,x=0;c.data.datasets.forEach((ds,di)=>{tot+=ds.data[i]||0;const el=c.getDatasetMeta(di).data[i];if(el){if(el.y<top)top=el.y;x=el.x;}});if(tot>0){const t=tot>=1000?(tot/1000).toFixed(1)+'k':Math.round(tot).toString();const w=ctx.measureText(t).width;if(x-w/2>lastR+3){ctx.fillText(t,x,Math.max(top-3,9));lastR=x+w/2;}}}ctx.restore();}};
+function openUser(uid){
+  const u=DATA.users.find(x=>x.uid===uid); if(!u)return;
+  document.getElementById('umodal').style.display='block';
+  const a=aggUser(u);
+  const imgs=a.imgs,sub=a.sub,accp=pct(a.acc,imgs),rew=pct(a.reed,imgs),abr=pct(a.ab,sub+a.ab);
+  const simg=a.timg?+((a.tms/1000)/a.timg).toFixed(1):null;
+  const sessions=a.sessions,active=a.span?100*(a.span-a.idle)/a.span:0,idleh=a.sessions?a.idle/a.sessions/3600:0;
+  const timeH=(a.qc_t+a.ed_t)/3600000, toolH=a.tool_t/3600000, toolPct=imgs?100*a.tool_img/imgs:0;
+  const prof=hmProfile(u);const pk=imgs?prof.indexOf(Math.max.apply(null,prof)):-1;
+  const actH=prof.map((v,i)=>v>0?i:-1).filter(i=>i>=0);const spanStr=actH.length?actH[0]+'h–'+actH[actH.length-1]+'h':'—';
+  const peers=proc(u.ut);peers.sort((p,q)=>q.imgs-p.imgs);
+  const rank=peers.findIndex(p=>p.uid===u.uid)+1;
+  const simgs=peers.map(p=>p.simg).filter(x=>x!=null).sort((x,y)=>x-y);const medS=simgs.length?simgs[Math.floor(simgs.length/2)]:null;
+  const accA=peers.map(p=>pct(p.acc,p.imgs)).sort((x,y)=>x-y);const medA=accA.length?accA[Math.floor(accA.length/2)]:0;
+  const dv=SEL.map(d=>u.days[d]&&u.days[d].sub>0?u.days[d].imgs:null).filter(x=>x!=null);
+  const mean=dv.length?dv.reduce((s,v)=>s+v,0)/dv.length:0;const sd=dv.length?Math.sqrt(dv.reduce((s,v)=>s+(v-mean)*(v-mean),0)/dv.length):0;const dcv=mean?Math.round(100*sd/mean):0;
+  document.getElementById('um_name').textContent=u.name;
+  document.getElementById('um_sub').innerHTML='<span class="tag'+(u.ut==='editor'?' ed':'')+'">'+u.ut+'</span> &nbsp; Manager: '+u.mgr+' &nbsp;·&nbsp; '+(SEL.length?SEL[0]+' → '+SEL[SEL.length-1]+' ('+SEL.length+' shift-days)':'');
+  const K=[['Images',n(imgs),''],['SKUs',n(sub),''],['Time spent',timeH.toFixed(1)+'h',''],['Accept%',accp.toFixed(1),cls(accp,97,93)],['Rework%',rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'],
+    ['Sec/img',simg==null?'—':simg,''],['Tool time',toolH.toFixed(1)+'h',''],['Tool imgs%',toolPct.toFixed(1),''],['Active%',active.toFixed(0),cls(active,80,60)],['Abandon%',abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b']];
+  document.getElementById('um_kpis').innerHTML=K.map(k=>'<div class="kpi"><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
+  const hr_rev=Array(36).fill(0),hr_tool=Array(36).fill(0),hr_ed=Array(36).fill(0);
+  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
+  mk('um_hour',{type:'bar',data:{labels:[...Array(36).keys()].map(h=>h<24?h:h-24),datasets:[
+    {label:'QC review',data:hr_rev,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:hr_tool,backgroundColor:'#f1c40f'},{label:'Editor',data:hr_ed,backgroundColor:'#2ecc71'}]},
+    options:stOpts(''),plugins:[stackTotal]});
+  const lbl=SEL.map(d=>d.slice(5));
+  const rev=SEL.map(d=>{const r=u.days[d];return r?Math.max(0,(r.qc_t-r.tool_t))/3600000:0;});
+  const tool=SEL.map(d=>{const r=u.days[d];return r?r.tool_t/3600000:0;});
+  const edr=SEL.map(d=>{const r=u.days[d];return r?r.ed_t/3600000:0;});
+  mk('um_daily',{type:'bar',data:{labels:lbl,datasets:[
+    {label:'QC review',data:rev,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:tool,backgroundColor:'#f1c40f'},{label:'Editor',data:edr,backgroundColor:'#2ecc71'}]},
+    options:stOpts('h'),plugins:[stackTotal]});
+  const sidx=new Set(SEL.map(d=>DATA.dates.indexOf(d)));
+  const am={};
+  (u.ad||[]).forEach(r=>{if(sidx.has(r[1])){const e=r[0];const o=am[e]||(am[e]=[0,0,0,0]);o[0]+=r[2];o[1]+=r[3];o[2]+=r[4];o[3]+=r[5];}});
+  const accList=Object.keys(am).map(e=>({name:DATA.entNames[e],imgs:am[e][0],sub:am[e][1],acc:am[e][2],reed:am[e][3]})).sort((x,y)=>y.imgs-x.imgs);
+  const acctTot=accList.reduce((s,x)=>s+x.imgs,0);const topAcc=accList[0];const topShare=acctTot&&topAcc?Math.round(100*topAcc.imgs/acctTot):0;
+  const ins=[];
+  ins.push('Rank <b>#'+rank+'</b> of '+peers.length+' '+u.ut+' by images (selected range).');
+  if(u.shift){var sf=u.shift;ins.push('Typical shift <b>'+sf.start+':00 → '+sf.end+':00'+(sf.cross>=50?' (+1 day)':'')+'</b> (~'+sf.span+'h), crosses midnight <b>'+sf.cross+'%</b> · '+sf.shifts+' shifts/90d.');}
+  ins.push('Time spent <b>'+timeH.toFixed(1)+'h</b> — tool-edit <b>'+toolH.toFixed(1)+'h</b> ('+(timeH?Math.round(100*toolH/timeH):0)+'% of time).');
+  ins.push('Tool usage: <b>'+n(a.tool_img)+'</b> images edited in tool ('+toolPct.toFixed(1)+'% of images).');
+  if(simg!=null&&medS!=null){const d=Math.round(100*(medS-simg)/medS);ins.push('Speed <b>'+Math.abs(d)+'% '+(d>=0?'faster':'slower')+'</b> than '+u.ut+' median.');}
+  ins.push('Acceptance <b>'+accp.toFixed(1)+'%</b> vs median '+medA.toFixed(1)+'%.');
+  ins.push('Steadiness <b>'+dcv+'%</b> swing / '+dv.length+' active days.');
+  ins.push('Accounts this period: <b>'+accList.length+'</b>; top '+topShare+'%'+(topAcc?' — '+topAcc.name:'')+'.');
+  document.getElementById('um_insights').innerHTML=ins.map(x=>'• '+x).join('<br>');
+  document.querySelector('#um_acc thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>Images</th><th>SKUs</th><th>Accept%</th><th>Rework%</th></tr>';
+  document.querySelector('#um_acc tbody').innerHTML=accList.length?accList.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+n(x.imgs)+'</td><td>'+n(x.sub)+'</td><td>'+(x.imgs?pct(x.acc,x.imgs).toFixed(1):'—')+'</td><td>'+(x.imgs?pct(x.reed,x.imgs).toFixed(2):'—')+'</td></tr>').join(''):'<tr><td colspan="6" style="color:var(--mut)">No account activity in selected period</td></tr>';
+}
+
+document.getElementById('heat').addEventListener('click',function(e){
+  const th=e.target.closest('th[data-hsort]');
+  if(th){const k=th.dataset.hsort;if(k===hmSort)hmAsc=!hmAsc;else{hmSort=k;hmAsc=(k==='name'||k==='span');}rHeat();return;}
+  const tr=e.target.closest('tr[data-uid]');if(tr)openUser(tr.dataset.uid);
+});
+document.getElementById('um_close').onclick=()=>document.getElementById('umodal').style.display='none';
+document.getElementById('umodal').onclick=e=>{if(e.target.id==='umodal')document.getElementById('umodal').style.display='none';};
+
+
+// ---------- Manager ----------
+function rMgr(){const list=proc('all');const m={};
+  list.forEach(u=>{const k=u.mgr;(m[k]=m[k]||{mgr:k,people:0,imgs:0,sub:0,ab:0,acc:0,reed:0,skip:0,days:0});const t=m[k];t.people++;t.imgs+=u.imgs;t.sub+=u.sub;t.ab+=u.ab;t.acc+=u.acc;t.reed+=u.reed;t.skip+=u.skip;t.days+=u.days;});
+  const rows=Object.values(m).sort((a,b)=>b.imgs-a.imgs);
+  const mc=[['Manager',r=>r.mgr],['People',r=>r.people],['Images',r=>n(r.imgs)],['SKUs',r=>n(r.sub)],['Imgs/head/day',r=>n(r.imgs/(r.days||1))],['Accept%',r=>pct(r.acc,r.imgs).toFixed(1)],['Rework%',r=>pct(r.reed,r.imgs).toFixed(2)],['Abandon%',r=>pct(r.ab,r.sub+r.ab).toFixed(1)]];
+  document.querySelector('#mtbl thead').innerHTML='<tr>'+mc.map(c=>'<th>'+c[0]+'</th>').join('')+'</tr>';
+  document.querySelector('#mtbl tbody').innerHTML=rows.map(r=>'<tr>'+mc.map(c=>'<td>'+c[1](r)+'</td>').join('')+'</tr>').join('');}
+
+// ---------- Charts ----------
+const gx={grid:{color:'#2a2f3a'},ticks:{color:'#8b93a3'}},nx={grid:{display:false},ticks:{color:'#8b93a3'}},leg={labels:{color:'#8b93a3',boxWidth:12}};
+function stOpts(unit){return {plugins:{legend:{labels:{color:'#8b93a3',boxWidth:10}},tooltip:{callbacks:{label:function(c){return c.dataset.label+': '+(unit==='h'?(c.parsed.y||0).toFixed(2)+'h':Math.round(c.parsed.y||0).toLocaleString());},footer:function(items){var t=0;items.forEach(function(i){t+=i.parsed.y||0;});return 'Total '+(unit==='h'?t.toFixed(2)+'h':Math.round(t).toLocaleString());}}}},scales:{y:Object.assign({stacked:true},gx),x:Object.assign({stacked:true},nx)}};}
+let CH={};
+function mk(id,cfg){if(CH[id])CH[id].destroy();CH[id]=new Chart(document.getElementById(id),cfg);}
+function rCharts(){const ds=dailySeries(),lbl=ds.map(d=>d.d.slice(5));
+  mk('trend',{data:{labels:lbl,datasets:[{type:'bar',label:'Images',data:ds.map(d=>d.imgs),backgroundColor:'#4f8cff',yAxisID:'y'},{type:'line',label:'Active staff',data:ds.map(d=>d.staff),borderColor:'#2ecc71',backgroundColor:'#2ecc71',yAxisID:'y1',tension:.3}]},options:{plugins:{legend:leg},scales:{y:Object.assign({position:'left'},gx),y1:{position:'right',grid:{display:false},ticks:{color:'#8b93a3'}},x:nx}}});
+  mk('abtrend',{type:'line',data:{labels:lbl,datasets:[{label:'Abandon %',data:ds.map(d=>pct(d.ab,d.sub+d.ab)),borderColor:'#e74c3c',backgroundColor:'rgba(231,76,60,.15)',fill:true,tension:.3}]},options:{plugins:{legend:leg},scales:{y:gx,x:nx}}});
+  mk('acctrend',{type:'line',data:{labels:lbl,datasets:[{label:'Accept %',data:ds.map(d=>pct(d.acc,d.imgs)),borderColor:'#2ecc71',backgroundColor:'rgba(46,204,113,.12)',fill:true,tension:.3}]},options:{plugins:{legend:leg},scales:{y:gx,x:nx}}});
+  const top=proc('all').sort((a,b)=>b.imgs-a.imgs).slice(0,20);
+  mk('byuser',{type:'bar',data:{labels:top.map(u=>u.name),datasets:[{label:'Images',data:top.map(u=>u.imgs),backgroundColor:top.map(u=>u.ut==='editor'?'#f1c40f':'#4f8cff')}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:gx,y:{grid:{display:false},ticks:{color:'#8b93a3',font:{size:9}}}}}});
+  mk('captrend',{data:{labels:lbl,datasets:[{type:'bar',label:'Active staff',data:ds.map(d=>d.staff),backgroundColor:'#4f8cff',yAxisID:'y'},{type:'line',label:'Images/head',data:ds.map(d=>d.staff?Math.round(d.imgs/d.staff):0),borderColor:'#2ecc71',backgroundColor:'#2ecc71',yAxisID:'y1',tension:.3}]},options:{plugins:{legend:leg},scales:{y:Object.assign({position:'left'},gx),y1:{position:'right',grid:{display:false},ticks:{color:'#8b93a3'}},x:nx}}});
+  const all=proc('all'),vals=all.map(u=>u.imgs/u.days),bins=[0,2000,4000,6000,8000,10000,1e9],bl=['0-2k','2-4k','4-6k','6-8k','8-10k','10k+'],c=bl.map(()=>0);
+  vals.forEach(v=>{for(let i=0;i<bins.length-1;i++)if(v>=bins[i]&&v<bins[i+1]){c[i]++;break;}});
+  mk('caphist',{type:'bar',data:{labels:bl,datasets:[{label:'People',data:c,backgroundColor:'#4f8cff'}]},options:{plugins:{legend:{display:false}},scales:{y:gx,x:nx}}});
+}
+function rOpsCap(){const ds=dailySeries();const tImg=ds.reduce((a,d)=>a+d.imgs,0),tSub=ds.reduce((a,d)=>a+d.sub,0),tAb=ds.reduce((a,d)=>a+d.ab,0);
+  const aStaff=ds.reduce((a,d)=>a+d.staff,0)/ds.length,aImg=tImg/ds.length,pk=Math.max(...ds.map(d=>d.staff)),lo=Math.min(...ds.map(d=>d.staff));
+  document.getElementById('opskpis').innerHTML=[['Days in range',ds.length,'',''],['Total images',n(tImg),'submitted',''],['Total SKUs',n(tSub),'',''],['Abandon',pct(tAb,tSub+tAb).toFixed(1)+'%','',''],['Avg images/day',n(aImg),'',''],['Avg staff/day',aStaff.toFixed(0),'','']].map(k=>'<div class="kpi"><div class="v">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d">'+k[2]+'</div></div>').join('');
+  const roster=proc('all').length;
+  document.getElementById('capkpis').innerHTML=[['Avg staff/day',aStaff.toFixed(0),'active',''],['Avg images/day',n(aImg),'submitted',''],['Images/head/day',n(aImg/(aStaff||1)),'',''],['Staff range',lo+'–'+pk,'min–max',''],['Roster',roster,'people in range',''],['Peak day',n(Math.max(...ds.map(d=>d.imgs))),'images','']].map(k=>'<div class="kpi"><div class="v">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d">'+k[2]+'</div></div>').join('');}
+
+// ---------- refresh everything ----------
+function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
+  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();}
+
+// ---------- date controls ----------
+const DMIN=DATES[0],DMAX=DATES[DATES.length-1];
+let calY,calM,cstart=null,cend=null,pickStart=true;
+function ymd(dt){return dt.toISOString().slice(0,10);}
+function parseD(s){return new Date(s+'T00:00:00Z');}
+function addDays(s,nn){const d=parseD(s);d.setUTCDate(d.getUTCDate()+nn);return ymd(d);}
+function fmt(s){const m=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];const d=parseD(s);return m[d.getUTCMonth()]+' '+d.getUTCDate();}
+function applyRange(start,end,label){if(start>end){const t=start;start=end;end=t;}
+  if(start<DMIN)start=DMIN; if(end>DMAX)end=DMAX;
+  SEL=DATES.filter(d=>d>=start&&d<=end); cstart=start; cend=end;
+  document.getElementById('drLabel').textContent=label||(fmt(start)+' – '+fmt(end));
+  refresh();}
+function preset(k){const t=DMAX; let s,e,lab;
+  if(k==='today'){s=e=t;lab='Today';}
+  else if(k==='yesterday'){s=e=addDays(t,-1);lab='Yesterday';}
+  else if(k==='7'){s=addDays(t,-6);e=t;lab='Last 7 days';}
+  else if(k==='30'){s=addDays(t,-29);e=t;lab='Last 30 days';}
+  else if(k==='thismonth'){s=t.slice(0,8)+'01';e=t;lab='This month';}
+  else if(k==='lastmonth'){const em=addDays(t.slice(0,8)+'01',-1);s=em.slice(0,8)+'01';e=em;lab='Last month';}
+  else if(k==='3m'){s=addDays(t,-90);e=t;lab='Last 3 months';}
+  else if(k==='6m'){s=addDays(t,-181);e=t;lab='Last 6 months';}
+  else if(k==='year'){s=t.slice(0,4)+'-01-01';e=t;lab='This year';}
+  else {s=DMIN;e=DMAX;lab='All time';}
+  applyRange(s,e,lab);
+  document.querySelectorAll('.dr-opt').forEach(o=>o.classList.toggle('on',o.dataset.preset===k));
+  closePanel();}
+function renderCal(){const mn=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  document.getElementById('drMonth').textContent=mn[calM]+' '+calY;
+  const dow=new Date(Date.UTC(calY,calM,1)).getUTCDay();const dim=new Date(Date.UTC(calY,calM+1,0)).getUTCDate();
+  let h='<div class="dh">SU</div><div class="dh">MO</div><div class="dh">TU</div><div class="dh">WE</div><div class="dh">TH</div><div class="dh">FR</div><div class="dh">SA</div>';
+  for(let i=0;i<dow;i++)h+='<div></div>';
+  for(let d=1;d<=dim;d++){const ds=calY+'-'+String(calM+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    const off=ds<DMIN||ds>DMAX;let cl='dc'+(off?' off':'');
+    if(cstart&&cend){if(ds===cstart||ds===cend)cl+=' sel';else if(ds>cstart&&ds<cend)cl+=' inr';}else if(cstart&&ds===cstart)cl+=' sel';
+    h+='<div class="'+cl+'" data-d="'+ds+'">'+d+'</div>';}
+  document.getElementById('drGrid').innerHTML=h;
+  document.querySelectorAll('#drGrid .dc:not(.off)').forEach(c=>c.onclick=ev=>{ev.stopPropagation();pickDay(c.dataset.d);});}
+function pickDay(ds){
+  if(pickStart||(cstart&&cend)){cstart=ds;cend=null;pickStart=false;document.getElementById('drHint').textContent='Now pick an end date';renderCal();}
+  else{if(ds<cstart){cstart=ds;renderCal();return;}cend=ds;pickStart=true;document.getElementById('drHint').textContent='Click a start date, then an end date';
+    document.querySelectorAll('.dr-opt').forEach(o=>o.classList.remove('on'));applyRange(cstart,cend);closePanel();}}
+function openPanel(){const p=document.getElementById('drPanel');p.style.display='flex';const a=parseD(cend||DMAX);calY=a.getUTCFullYear();calM=a.getUTCMonth();renderCal();}
+function closePanel(){document.getElementById('drPanel').style.display='none';}
+document.getElementById('drBtn').onclick=e=>{e.stopPropagation();const p=document.getElementById('drPanel');(p.style.display==='flex')?closePanel():openPanel();};
+document.getElementById('drPanel').onclick=e=>e.stopPropagation();
+document.getElementById('drPrev').onclick=e=>{e.stopPropagation();calM--;if(calM<0){calM=11;calY--;}renderCal();};
+document.getElementById('drNext').onclick=e=>{e.stopPropagation();calM++;if(calM>11){calM=0;calY++;}renderCal();};
+document.getElementById('drClear').onclick=e=>{e.stopPropagation();cstart=cend=null;pickStart=true;document.getElementById('drHint').textContent='Click a start date, then an end date';renderCal();};
+document.querySelectorAll('.dr-opt').forEach(o=>o.onclick=e=>{e.stopPropagation();preset(o.dataset.preset);});
+document.addEventListener('click',()=>closePanel());
+
+document.getElementById('note').innerHTML='⚠ <b>Data notes:</b> <b>SUBMITTED only</b>, IST. <b>Days are SHIFT-days</b>: shifts detected by &gt;3h gaps and counted on their START date, so a 20:00→04:00 shift sits on one day (not split at midnight). 90-day window embedded; the filter recomputes all tabs. Sessions split on &gt;60-min gaps. Dim tables deduped (fixed ~4× join inflation). <code>images_for_reshoot</code>=0 → rework=re-edit only (skip NOT counted). Sec/img = mean with tasks capped 1h. Parallel/bulk processors may show compressed sessions. Time/tool from time_taken &amp; editing_tool_time_taken (capped 1h/task). No cost column → cost needs a rate join.';
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));t.classList.add('on');document.getElementById(t.dataset.p).classList.add('on');Object.values(CH).forEach(c=>c.resize());});
+
+preset('7');
+</script></body></html>
