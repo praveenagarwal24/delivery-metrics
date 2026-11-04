@@ -1,5 +1,6 @@
 {
   "users": [
-    { "email": "praveen@spyne.ai", "role": "admin" }
+    { "email": "praveen@spyne.ai", "role": "admin" },
+    { "email": "raj.tripathi@spyne.ai", "role": "viewer" }
   ]
 }
