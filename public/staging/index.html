@@ -1989,7 +1989,7 @@ function regionTip(metric, sr, labels, i, v){
   if(!metric.tip || !sr.counts) return '';
   return ' data-tip="'+tipHTML(metric, (labels[i]||"")+' · '+sr.name, v, sr.counts, i, null)+'"';
 }
-function sparkMulti(seriesList, metric, labels){
+function sparkMulti(seriesList, metric, labels, extra){
   const all=[]; seriesList.forEach(s=>s.values.forEach(v=>{ if(v!=null) all.push(v); }));
   if(all.length<2) return '<div class="spark" style="height:136px"></div>';
   const W=268,H=140,padT=30,padB=20,padL=12,padR=12;
@@ -2015,6 +2015,29 @@ function sparkMulti(seriesList, metric, labels){
   const x=i=> bar ? padL+inner*(i+0.5)/n
                   : (n>1 ? padL+i*inner/(n-1) : padL+inner/2);
   const y=sc.y;
+  /* Secondary (Tech) overlay on the region card: the region-average Tech series as
+     a muted dashed line on its own scale, matching the single-lane cards so the
+     Tech value is visible here too (not just a number in the headline). */
+  const exVals=(extra&&extra.values)?extra.values.filter(function(v){return v!=null;}):[];
+  const techOverlay=function(){
+    if(exVals.length<2) return "";
+    const exc="var(--ink-2)", yT=makeScale(metric, exVals, padTop, base).y, ei=[];
+    extra.values.forEach(function(v,i){ if(v!=null) ei.push(i); });
+    const ep=ei.map(function(i){ return [x(i), yT(extra.values[i]), i]; });
+    let s="";
+    if(ep.length>=2){
+      let d2=""; ep.forEach(function(p,k){ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
+      s+='<path d="'+d2.trim()+'" fill="none" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>';
+    }
+    ep.forEach(function(p){
+      s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="1.6" fill="'+exc+'"/>';
+      s+='<text x="'+p[0].toFixed(1)+'" y="'+Math.max(10,p[1]-6).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
+         'font-size="7.5" font-weight="600" fill="'+exc+'">'+fmt(metric,extra.values[p[2]])+'</text>';
+    });
+    s+='<g opacity=".9"><line x1="3" y1="6.5" x2="14" y2="6.5" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2"/>'+
+       '<text x="17" y="9" font-size="7.5" fill="var(--muted)">'+esc(extra.label||"Tech")+'</text></g>';
+    return s;
+  };
   let svg='<svg class="spark" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" '+
     'role="img" aria-label="'+esc(metric.label)+' by region">';
   svg+='<line x1="0" y1="'+base+'" x2="'+W+'" y2="'+base+'" stroke="var(--hair-strong)" stroke-width="1"/>';
@@ -2041,6 +2064,7 @@ function sparkMulti(seriesList, metric, labels){
     labels.forEach((lab,i)=>{
       svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-5)+'" text-anchor="middle" font-size="'+AXIS_LABEL_FS+'" fill="var(--muted)">'+esc(lab)+'</text>';
     });
+    svg+=techOverlay();
     return svg+'</svg>';
   }
   seriesList.forEach(function(sr){
@@ -2070,6 +2094,7 @@ function sparkMulti(seriesList, metric, labels){
   labels.forEach((lab,i)=>{
     svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-5)+'" text-anchor="middle" font-size="'+AXIS_LABEL_FS+'" fill="var(--muted)">'+esc(lab)+'</text>';
   });
+  svg+=techOverlay();
   return svg+'</svg>';
 }
 /* One place that decides how values map to pixels, so cards and the trend
@@ -2636,7 +2661,7 @@ function glanceHTML(){
                countSeries(lane.id, m.combo.num, null, lane.id==="region"?activeRegions():null),
                countSeries(lane.id, m.combo.den, null, lane.id==="region"?activeRegions():null))
            : (perRegion && perRegion.length
-                ? sparkMulti(perRegion,m,periods)
+                ? sparkMulti(perRegion,m,periods, sec?{values:sec,label:m.secondary.label}:null)
                 : sparkline(series,m,periods,counts,lane.tipUnit||null, sec?{values:sec,label:m.secondary.label}:null)))+'</article>';
     });
   });
