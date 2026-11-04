@@ -69,6 +69,26 @@ Spyne Delivery Metrics dashboard.
   browser app reads (public Google client id, cost settings). It is not a secret
   and is unrelated to `APP_SECRETS`.
 
+## QC Team Performance (`/qc_team_performance`)
+
+- A **self-contained static page** (`public/qc_team_performance.html`) with its data
+  **embedded** — page loads never hit ClickHouse (only the build does). Served via
+  the static-html handler; its own `qc` access branch (see Per-page access).
+- **Built by `tools/build_qc_dashboard.py`** from `eventila.qc_performance`
+  (shift-day bucketing, 36-hour heatmap, per-person drill-downs). It runs the
+  queries, assembles the JSON payload, and injects it into
+  `tools/qc_dashboard_template.html` (the HTML with a `__DATA__` placeholder).
+  Creds from `CLICKHOUSE_URL/USER/PASSWORD` env (set `CH_INSECURE=1` only for local
+  testing). To change the layout, edit the template; to change the data/queries,
+  edit the script; then run `python3 tools/build_qc_dashboard.py` and commit the
+  regenerated `public/qc_team_performance.html`.
+- **Refreshed hourly** by `.github/workflows/refresh-qc-dashboard.yml`. The workflow
+  lives on **`main`** (scheduled workflows only fire from the default branch) but
+  checks out `aws-prod`, rebuilds, and commits the refreshed HTML back to `aws-prod`
+  (rebase-safe push, 3 build retries). ClickHouse creds are **repo secrets**
+  (`CLICKHOUSE_URL/USER/PASSWORD`). Trigger manually with
+  `gh workflow run "Refresh QC dashboard"`.
+
 ## Auth
 
 - **Sign-in is required on every route except `/health` and the auth callback
@@ -80,15 +100,18 @@ Spyne Delivery Metrics dashboard.
 
 ### Per-page access (branches)
 
-- The site has two **pages (branches)**, each with its own allow-list file under
+- The site has three **pages (branches)**, each with its own allow-list file under
   `public/`, declared in the `PAGES` map in `server.js`:
   - `main` → `public/access.json` — the whole dashboard and its data APIs
     (`/api/cost`, `/api/sheet/*`, `/api/360/*`, the SPA shell, static assets).
   - `catalog` → `public/access-catalog.json` — `/catalog-dashboard` only
     (`public/catalog-dashboard.html`, a self-contained static page that reads its
     Google Sheet directly via gviz; it uses **no** server-side `/api/*`).
-- `pageForPath()` routes any path under `/catalog-dashboard` to the `catalog`
-  branch; everything else is `main`.
+  - `qc` → `public/access-qc.json` — `/qc_team_performance` only
+    (`public/qc_team_performance.html`, a self-contained static QC team-efficiency
+    page with its data embedded; it uses **no** server-side `/api/*`).
+- `pageForPath()` routes `/qc_team_performance` to `qc`, any path under
+  `/catalog-dashboard` to `catalog`, and everything else to `main`.
 - **Sign-in** requires being on *at least one* page's list (the union). After
   sign-in a user is sent to where they were headed if they may see it, else to the
   first page they can (`firstAllowedPath`, main before catalog).
