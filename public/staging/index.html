@@ -355,10 +355,11 @@ function mkMetrics(lastId,lastLabel,costLabel,slaHrs,combo){
   /* Fulfilment leads: it covers every unit received; SLA and TAT then describe the delivered ones. */
   return [
     { id:lastId,        label:lastLabel,   kind:"pct", better:"high", combo:combo||null },
-    { id:"sla_pct",     label:"SLA < "+h+" hrs", kind:"pct", better:"high", tip:slaTip },
-    /* secondary: the video_* sheets carry a tech-stage TAT (tech_p99/p95_tat_hrs +
-       segment variants). It's drawn inside this same card (a dashed second line +
-       a "Tech" value), not as its own card, and only where the column exists. */
+    { id:"sla_pct",     label:"SLA < "+h+" hrs", kind:"pct", better:"high", tip:slaTip, secondary:{ id:"tech_sla_pct", label:"Tech" } },
+    /* secondary: the video_* sheets carry a tech-stage SLA + TAT (tech_sla_pct,
+       tech_p99/p95_tat_hrs + segment variants). It's drawn inside this same card (a
+       dashed second line + a "Tech" value), not as its own card, and only where the
+       column exists. */
     { id:"p99_tat_hrs", label:"TAT (P99)", kind:"hrs", better:"low", tip:tatTip, secondary:{ id:"tech_p99_tat_hrs", label:"Tech" } },
     { id:"p95_tat_hrs", label:"TAT (P95)", kind:"hrs", better:"low", tip:tatTip, secondary:{ id:"tech_p95_tat_hrs", label:"Tech" } },
     /* Cost per unit only. Total cost and volume are still queried - the ratio
