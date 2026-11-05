@@ -1991,6 +1991,8 @@ function regionTip(metric, sr, labels, i, v){
 }
 function sparkMulti(seriesList, metric, labels, extra){
   const all=[]; seriesList.forEach(s=>s.values.forEach(v=>{ if(v!=null) all.push(v); }));
+  const exVals=(extra&&extra.values)?extra.values.filter(function(v){return v!=null;}):[];
+  exVals.forEach(function(v){ all.push(v); });   // one shared scale so the Tech line sits truthfully under the region lines
   if(all.length<2) return '<div class="spark" style="height:136px"></div>';
   const W=268,H=140,padT=30,padB=20,padL=12,padR=12;
   const base=H-padB, n=labels.length;
@@ -2016,14 +2018,14 @@ function sparkMulti(seriesList, metric, labels, extra){
                   : (n>1 ? padL+i*inner/(n-1) : padL+inner/2);
   const y=sc.y;
   /* Secondary (Tech) overlay on the region card: the region-average Tech series as
-     a muted dashed line on its own scale, matching the single-lane cards so the
-     Tech value is visible here too (not just a number in the headline). */
-  const exVals=(extra&&extra.values)?extra.values.filter(function(v){return v!=null;}):[];
+     a muted dashed line on the SAME scale as the region lines, so a lower Tech
+     value sits truthfully below them. Its labels defer to the region labels
+     (dropped on collision) to keep the card readable. */
   const techOverlay=function(){
     if(exVals.length<2) return "";
-    const exc="var(--ink-2)", yT=makeScale(metric, exVals, padTop, base).y, ei=[];
+    const exc="var(--ink-2)", ei=[];
     extra.values.forEach(function(v,i){ if(v!=null) ei.push(i); });
-    const ep=ei.map(function(i){ return [x(i), yT(extra.values[i]), i]; });
+    const ep=ei.map(function(i){ return [x(i), y(extra.values[i]), i]; });
     let s="";
     if(ep.length>=2){
       let d2=""; ep.forEach(function(p,k){ d2+=(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
@@ -2031,7 +2033,10 @@ function sparkMulti(seriesList, metric, labels, extra){
     }
     ep.forEach(function(p){
       s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="1.6" fill="'+exc+'"/>';
-      s+='<text x="'+p[0].toFixed(1)+'" y="'+Math.max(10,p[1]-6).toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
+      const ly=Math.max(10,p[1]-6);
+      if(placed.some(function(q){ return Math.abs(q[0]-p[0])<26 && Math.abs(q[1]-ly)<7; })) return;
+      placed.push([p[0],ly]);
+      s+='<text x="'+p[0].toFixed(1)+'" y="'+ly.toFixed(1)+'" text-anchor="middle" '+LABEL_HALO+
          'font-size="7.5" font-weight="600" fill="'+exc+'">'+fmt(metric,extra.values[p[2]])+'</text>';
     });
     s+='<g opacity=".9"><line x1="3" y1="6.5" x2="14" y2="6.5" stroke="'+exc+'" stroke-width="1.5" stroke-dasharray="3 2"/>'+
