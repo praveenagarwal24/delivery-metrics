@@ -104,9 +104,10 @@ def q_q3():
 WITH ordered AS (SELECT user_id uid, coalesce(start_time,created_on) ts, user_type utp, no_of_images ni, no_of_image_editingtool nit, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on)), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
 marked AS (SELECT uid, ts, utp, ni, nit, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
 withday AS (SELECT uid, ni, nit, utp,
-   least(toHour(toTimeZone(ts,'Asia/Kolkata')) + 24*dateDiff('day', toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),'Asia/Kolkata')), toDate(toTimeZone(ts,'Asia/Kolkata'))), 35) h,
+   least(toHour(toTimeZone(ts,'Asia/Kolkata'))*4 + intDiv(toMinute(toTimeZone(ts,'Asia/Kolkata')),15)
+     + 96*dateDiff('day', toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),'Asia/Kolkata')), toDate(toTimeZone(ts,'Asia/Kolkata'))), 143) q,
    %s d FROM marked)
-SELECT uid, d, h, toUInt64(sum(if(utp='qc',ni,0))) qc_img, toUInt64(sum(nit)) tool_img, toUInt64(sum(if(utp='editor',ni,0))) ed_img FROM withday GROUP BY uid,d,h FORMAT JSONCompact""" % (W, SHIFT_GAP, SHIFT_DAY))
+SELECT uid, d, q, toUInt64(sum(if(utp='qc',ni,0))) qc_img, toUInt64(sum(nit)) tool_img, toUInt64(sum(if(utp='editor',ni,0))) ed_img FROM withday GROUP BY uid,d,q FORMAT JSONCompact""" % (W, SHIFT_GAP, SHIFT_DAY))
 
 def q_hbd():
     return ch("""
@@ -177,10 +178,10 @@ def build():
         if d is None: continue
         rec = U(uid)['days'].setdefault(d, {})
         rec.update(sessions=sessions, span=span, prod=prod, idle=idle, b5=b5, mic=mic, longest=longest, tasks=tasks)
-    for uid, d, h, qc_img, tool_img, ed_img in q3:
+    for uid, d, q, qc_img, tool_img, ed_img in q3:
         if d is None: continue
-        hd = U(uid)['hd'].setdefault(d, [[0, 0, 0] for _ in range(36)])
-        hd[int(h)] = [qc_img, tool_img, ed_img]
+        hd = U(uid)['hd'].setdefault(d, [[0, 0, 0] for _ in range(144)])
+        hd[int(q)] = [qc_img, tool_img, ed_img]
 
     acc_by_u = {}
     for uid, ent, d, sub, imgs, acc, reed in acctday:

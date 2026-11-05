@@ -38,6 +38,7 @@ small{color:var(--mut)}
 .strip span{width:6px;background:var(--acc);border-radius:1px;display:inline-block;min-height:1px}
 .hm{border-collapse:collapse;font-size:11px}
 .hm td{padding:0;width:19px;height:20px;border:1px solid var(--bg)}
+.hm td.qcell{width:5px;min-width:5px;padding:0}
 .hm th{padding:3px 4px;font-size:10px;background:var(--card);position:static;color:var(--mut);cursor:default}
 .hm td.lbl{text-align:left;padding-right:10px;white-space:nowrap;color:var(--txt);width:auto}
 .hm tbody tr{cursor:pointer}
@@ -134,7 +135,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person hourly pattern (IST) — when each person works</h2>
     <label style="font-size:12px;color:var(--mut)"><input type="checkbox" id="hmNorm" checked> Normalize each row (show shift shape, not volume)</label></div>
     <div style="overflow:auto"><table class="hm" id="heat"></table></div>
-    <div class="legend"><span style="display:inline-block;width:11px;height:11px;background:#14171d;border:1px solid #2a2f3a;vertical-align:middle"></span> no activity &nbsp; <span style="display:inline-block;width:70px;height:11px;background:linear-gradient(90deg,rgba(79,140,255,.12),rgba(79,140,255,1));vertical-align:middle;border-radius:2px"></span> more images &nbsp;·&nbsp; <b>Normalized</b> scales each person to their own busy hour so you can read <b>when</b> they work and whether it is a tight band (fixed shift) or scattered (irregular). Uncheck to compare absolute volume across people. <span style="display:inline-block;width:11px;height:11px;background:rgba(231,76,60,.6);border-radius:2px;vertical-align:middle"></span> idle hour inside shift · <b>Peak</b> = busiest hour; <b>Span</b> = shift window (clock hours). 36-hour axis: columns right of the divider (24–35) are <b>next-day</b> hours (0–11) for shifts crossing midnight. A gap &gt;3 blocks = separate shift; red idle is marked only within the <b>latest</b> shift. <b>Dur</b> = blocks start→end; <b>Active</b> = blocks with data (Dur−Active = idle blocks).</div>
+    <div class="legend"><span style="display:inline-block;width:11px;height:11px;background:#14171d;border:1px solid #2a2f3a;vertical-align:middle"></span> no activity &nbsp; <span style="display:inline-block;width:70px;height:11px;background:linear-gradient(90deg,rgba(79,140,255,.12),rgba(79,140,255,1));vertical-align:middle;border-radius:2px"></span> more images &nbsp;·&nbsp; Each hourly column contains four 15-minute cells; the labels show hours. <b>Normalized</b> scales each person to their own busiest 15-minute period so you can read <b>when</b> they work. Uncheck to compare absolute volume. <span style="display:inline-block;width:11px;height:11px;background:rgba(231,76,60,.6);border-radius:2px;vertical-align:middle"></span> idle 15-minute period inside shift · <b>Peak</b> = busiest hour; <b>Span</b> = shift window (clock hours). The 36-hour axis continues with next-day hours after the divider. A gap over 3 hours = separate shift; red idle is marked only within the <b>latest</b> shift. <b>Dur</b> and <b>Active</b> are in hours.</div>
   </div>
 </div>
 
@@ -280,30 +281,34 @@ function rSes(){let l=proc(sesType).filter(u=>u.sessions>0);
 
 // ---------- Hourly heatmap ----------
 let hmSort='tot',hmAsc=false;
-function hmProfile(u){const p=Array(36).fill(0);SEL.forEach(d=>{const a=u.hd[d];if(a)for(let i=0;i<a.length;i++)p[i]+=a[i][0]+a[i][2];});return p;}
+function hmProfile(u){const p=Array(144).fill(0);SEL.forEach(d=>{const a=u.hd[d];if(a)for(let i=0;i<a.length;i++)p[i]+=a[i][0]+a[i][2];});return p;}
 function rHeat(){
-  const NH=36;
+  const NH=144;
   let list=DATA.users.filter(u=>sesType==='all'?true:u.ut===sesType).map(u=>{const p=hmProfile(u);const tot=p.reduce((a,b)=>a+b,0);
     const act=p.map((v,i)=>v>0?i:-1).filter(i=>i>=0);
-    let we=act.length?act[act.length-1]:0,ws=we;for(let ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>3)break;ws=act[ii-1];}
-    const peak=tot?p.indexOf(Math.max.apply(null,p)):-1;const dur=act.length?(we-ws+1):0;const actn=act.filter(i=>i>=ws&&i<=we).length;
-    return {u,p,tot,ws,we,peak,dur,actn,start:ws,span:act.length?(ws%24)+'–'+(we%24):'—'};}).filter(x=>x.tot>0);
+    let we=act.length?act[act.length-1]:0,ws=we;for(let ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>12)break;ws=act[ii-1];}
+    const peak=tot?p.indexOf(Math.max.apply(null,p)):-1;
+    const busyHours=[...new Set(act.filter(i=>i>=ws&&i<=we).map(i=>Math.floor(i/4)))];
+    const dur=act.length?(we-ws+1)/4:0;const actn=busyHours.length;
+    return {u,p,tot,ws,we,peak,dur,actn,start:Math.floor(ws/4),span:act.length?(Math.floor(ws/4)%24)+'–'+(Math.floor(we/4)%24):'—'};}).filter(x=>x.tot>0);
   const key={name:x=>x.u.name.toLowerCase(),tot:x=>x.tot,peak:x=>x.peak,span:x=>x.start,dur:x=>x.dur,act:x=>x.actn}[hmSort];
   list.sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:0)*(hmAsc?1:-1);});
   const norm=document.getElementById('hmNorm').checked;const gmax=Math.max(1,...list.flatMap(x=>x.p));
   const ar=k=>hmSort===k?(hmAsc?' ▴':' ▾'):'';
   const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
   let html='<tr><th>#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
-  for(let h=0;h<NH;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th'+cl+bd+'>'+lab+'</th>';}
+  for(let h=0;h<36;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
   html+=sh('tot','Images')+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
   list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:right">'+(idx+1)+'</td><td class="lbl">'+x.u.name+'</td>';
     const rm=Math.max(1,...x.p);
     for(let h=0;h<NH;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
       if(v>0){const a=norm?v/rm:v/gmax;bg='rgba(79,140,255,'+(0.10+a*0.90).toFixed(3)+')';}
       else if(inWin){bg='rgba(231,76,60,0.45)';}else{bg='#14171d';}
-      const bd=h===24?'border-left:2px solid #3a4150;':'';
-      html+='<td style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+(h<24?h+'h':(h-24)+'h +1d')+': '+n(v)+' imgs'+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
-    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(x.peak%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
+      const bd=h===96?'border-left:2px solid #3a4150;':'';
+      const hour=Math.floor(h/4),quarter=h%4,shownHour=hour%24;
+      const when=(hour>=24?shownHour+'h +1d':shownHour+'h')+' : '+['00','15','30','45'][quarter]+'–'+['15','30','45','00'][quarter]+'m';
+      html+='<td class="qcell" style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' imgs'+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
+    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
   document.getElementById('heat').innerHTML=html;
 }
 const valLabel={id:'valLabel',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.fillStyle='#aeb6c6';ctx.font='9px sans-serif';ctx.textAlign='center';
@@ -331,7 +336,7 @@ function openUser(uid){
     ['Sec/img',simg==null?'—':simg,''],['Tool time',toolH.toFixed(1)+'h',''],['Tool imgs%',toolPct.toFixed(1),''],['Active%',active.toFixed(0),cls(active,80,60)],['Abandon%',abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b']];
   document.getElementById('um_kpis').innerHTML=K.map(k=>'<div class="kpi"><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
   const hr_rev=Array(36).fill(0),hr_tool=Array(36).fill(0),hr_ed=Array(36).fill(0);
-  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
+  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i],h=Math.floor(i/4);hr_rev[h]+=Math.max(0,c[0]-c[1]);hr_tool[h]+=c[1];hr_ed[h]+=c[2];}});
   mk('um_hour',{type:'bar',data:{labels:[...Array(36).keys()].map(h=>h<24?h:h-24),datasets:[
     {label:'QC review',data:hr_rev,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:hr_tool,backgroundColor:'#f1c40f'},{label:'Editor',data:hr_ed,backgroundColor:'#2ecc71'}]},
     options:stOpts(''),plugins:[stackTotal]});
