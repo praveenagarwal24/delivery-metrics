@@ -166,7 +166,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       <span id="um_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
     <div id="um_sub" class="sub" style="margin-bottom:12px"></div>
     <div class="kpis" id="um_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
-    <div class="card" style="background:var(--card2)"><h2>Hourly pattern (IST, images) — QC review · tool-edit · editor</h2><canvas id="um_hour" height="80"></canvas></div>
+    <div class="card" style="background:var(--card2)"><h2>15-minute pattern (IST, images) — QC review · tool-edit · editor</h2><canvas id="um_hour" height="80"></canvas></div>
     <div class="row">
       <div class="card" style="background:var(--card2)"><h2>Time spent / day (h) — QC review · tool-edit · editor</h2><canvas id="um_daily" height="130"></canvas></div>
       <div class="card" style="background:var(--card2)"><h2>Insights</h2><div id="um_insights" style="font-size:13px;line-height:1.95;color:var(--txt)"></div></div>
@@ -335,11 +335,12 @@ function openUser(uid){
   const K=[['Images',n(imgs),''],['SKUs',n(sub),''],['Time spent',timeH.toFixed(1)+'h',''],['Accept%',accp.toFixed(1),cls(accp,97,93)],['Rework%',rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'],
     ['Sec/img',simg==null?'—':simg,''],['Tool time',toolH.toFixed(1)+'h',''],['Tool imgs%',toolPct.toFixed(1),''],['Active%',active.toFixed(0),cls(active,80,60)],['Abandon%',abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b']];
   document.getElementById('um_kpis').innerHTML=K.map(k=>'<div class="kpi"><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
-  const hr_rev=Array(36).fill(0),hr_tool=Array(36).fill(0),hr_ed=Array(36).fill(0);
-  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i],h=Math.floor(i/4);hr_rev[h]+=Math.max(0,c[0]-c[1]);hr_tool[h]+=c[1];hr_ed[h]+=c[2];}});
-  mk('um_hour',{type:'bar',data:{labels:[...Array(36).keys()].map(h=>h<24?h:h-24),datasets:[
+  const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
+  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
+  const qLabels=Array.from({length:144},(_,i)=>i%4===0?String(Math.floor(i/4)%24):'');
+  mk('um_hour',{type:'bar',data:{labels:qLabels,datasets:[
     {label:'QC review',data:hr_rev,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:hr_tool,backgroundColor:'#f1c40f'},{label:'Editor',data:hr_ed,backgroundColor:'#2ecc71'}]},
-    options:stOpts(''),plugins:[stackTotal]});
+    options:(()=>{const o=stOpts('');o.scales.x.ticks=Object.assign({},o.scales.x.ticks,{autoSkip:false,maxRotation:0,minRotation:0});o.plugins.tooltip.callbacks.title=items=>{if(!items.length)return '';const i=items[0].dataIndex,h=Math.floor(i/4),m=(i%4)*15,fmt=v=>String(v).padStart(2,'0');return (h>=24?'+'+(h-24)+'d ':'')+fmt(h%24)+':'+fmt(m)+'–'+fmt((h+(m+15>=60?1:0))%24)+':'+fmt((m+15)%60);};return o;})()});
   const lbl=SEL.map(d=>d.slice(5));
   const rev=SEL.map(d=>{const r=u.days[d];return r?Math.max(0,(r.qc_t-r.tool_t))/3600000:0;});
   const tool=SEL.map(d=>{const r=u.days[d];return r?r.tool_t/3600000:0;});
