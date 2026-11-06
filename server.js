@@ -326,10 +326,15 @@ app.use(function requireAuth(req, res, next) {
 /* ----- Delivery Guidelines (guidelines/): any signed-in user, before the per-page lists ----- */
 
 guidelines.mountPrivate(app, config);
-// a guidelines-only session (e.g. @spyne.co.in not on a list) can't open the dashboards
+// A guidelines-only session (signed in through /delivery-guidelines, not on any dashboard's list)
+// gets the dashboard's own "not on the access list" answer for every other page, as if it had
+// signed in there (no redirect: the per-page gate below would loop on "/" for such a user).
 app.use(function (req, res, next) {
-  if (req.session.user.guidelinesOnly) return res.redirect(guidelines.BASE);
-  next();
+  if (!req.session.user.guidelinesOnly) return next();
+  if (req.method === 'GET' && req.accepts('html')) {
+    return res.status(403).send('You are not on the access list for any dashboard. Ask praveen@spyne.ai for access.');
+  }
+  return res.status(403).json({ error: 'Not on the access list for this page.' });
 });
 
 /* ----- per-page gate: signed in is not enough; you must be on THIS page's list ----- */
