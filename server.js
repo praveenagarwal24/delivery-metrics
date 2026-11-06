@@ -51,7 +51,7 @@ function buildQcDashboard(cfg) {
 }
 function startQcRefresh(cfg) {
   setTimeout(function () { buildQcDashboard(cfg); }, 8000);          // after boot
-  setInterval(function () { buildQcDashboard(cfg); }, 60 * 60 * 1000); // hourly
+  setInterval(function () { buildQcDashboard(cfg); }, 15 * 60 * 1000); // every 15 min
 }
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
