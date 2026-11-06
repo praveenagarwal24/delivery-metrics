@@ -27,6 +27,32 @@ const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const live = require('./live');
 const dm360 = require('./dm360');
+const { execFile } = require('child_process');
+
+// The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
+// Rather than depend on an hourly GitHub cron (which GitHub throttles), the
+// always-running container rebuilds public/qc_team_performance.html in-process:
+// shortly after boot and every hour, running tools/build_qc_dashboard.py against
+// ClickHouse. Page loads never hit ClickHouse; only this timer does. No-op (and
+// keeps serving the last file) if CLICKHOUSE_* is not configured or a build fails.
+function buildQcDashboard(cfg) {
+  const env = Object.assign({}, process.env, {
+    CLICKHOUSE_URL: cfg.CLICKHOUSE_URL || '',
+    CLICKHOUSE_USER: cfg.CLICKHOUSE_USER || '',
+    CLICKHOUSE_PASSWORD: cfg.CLICKHOUSE_PASSWORD || ''
+  });
+  if (!env.CLICKHOUSE_URL) { console.log('[qc] CLICKHOUSE_* not configured; skip dashboard build'); return; }
+  execFile('python3', [path.join(__dirname, 'tools', 'build_qc_dashboard.py')],
+    { env: env, timeout: 300000, maxBuffer: 16 * 1024 * 1024 },
+    function (err, stdout, stderr) {
+      if (err) console.warn('[qc] build failed: ' + String(stderr || err.message).slice(0, 400));
+      else console.log('[qc] ' + String(stdout).trim());
+    });
+}
+function startQcRefresh(cfg) {
+  setTimeout(function () { buildQcDashboard(cfg); }, 8000);          // after boot
+  setInterval(function () { buildQcDashboard(cfg); }, 60 * 60 * 1000); // hourly
+}
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
 
@@ -337,4 +363,5 @@ app.listen(PORT, '0.0.0.0', function () {
   // without a signed-in browser. Quiet on success.
   cost.selfTest(config, COST_PARAMS);
   live.start(config);
+  startQcRefresh(config);
 });

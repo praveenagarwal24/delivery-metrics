@@ -12,6 +12,9 @@ RUN npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
+# python3 + CA certs: the server regenerates the QC dashboard hourly in-container
+# by running tools/build_qc_dashboard.py (reads ClickHouse, writes public/).
+RUN apk add --no-cache python3 ca-certificates
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/server.js ./server.js
@@ -19,7 +22,10 @@ COPY --from=builder /app/cost.js ./cost.js
 COPY --from=builder /app/live.js ./live.js
 COPY --from=builder /app/dm360.js ./dm360.js
 COPY --from=builder /app/sql ./sql
+COPY --from=builder /app/tools ./tools
 COPY --from=builder /app/public ./public
+# the hourly build writes public/qc_team_performance.html, so node must own public/
+RUN chown -R node:node /app/public
 EXPOSE 3000
 USER node
 CMD ["node", "server.js"]
