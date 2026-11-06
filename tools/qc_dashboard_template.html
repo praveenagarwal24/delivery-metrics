@@ -175,7 +175,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       <div class="tablewrap" style="max-height:320px"><table id="um_acc"><thead></thead><tbody></tbody></table></div></div>
     <div class="card" style="background:var(--card2)"><h2>Last 15 shift-days (per day)</h2>
       <div class="tablewrap" style="max-height:360px"><table id="um_days"><thead></thead><tbody></tbody></table></div></div>
-    <div class="card" style="background:var(--card2)"><h2>15-minute pattern — last 15 shift-days (trend)</h2>
+    <div class="card" style="background:var(--card2)"><h2>15-minute heatmap — last 15 shift-days (rows = days, normalized per day)</h2>
       <div style="max-height:640px;overflow:auto" id="um_trend"></div></div>
   </div>
 </div>
@@ -315,6 +315,35 @@ function rHeat(){
     html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
   document.getElementById('heat').innerHTML=html;
 }
+function renderDayHeat(u){
+  const NH=144;
+  const dates=DATA.dates.slice(-15).slice().reverse();
+  const rows=dates.map(function(dt){var a=u.hd[dt];var p=Array(144).fill(0);if(a)for(var i=0;i<a.length;i++)p[i]=a[i][0]+a[i][2];
+    var tot=p.reduce(function(s,v){return s+v;},0);
+    var act=p.map(function(v,i){return v>0?i:-1;}).filter(function(i){return i>=0;});
+    var we=act.length?act[act.length-1]:0,ws=we;for(var ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>12)break;ws=act[ii-1];}
+    var peak=tot?p.indexOf(Math.max.apply(null,p)):-1;
+    var busyHours=Array.from(new Set(act.filter(function(i){return i>=ws&&i<=we;}).map(function(i){return Math.floor(i/4);})));
+    var dur=act.length?(we-ws+1)/4:0;
+    return {dt:dt,p:p,tot:tot,ws:ws,we:we,peak:peak,dur:dur,actn:busyHours.length,span:act.length?(Math.floor(ws/4)%24)+'–'+(Math.floor(we/4)%24):'—'};});
+  var html='<table class="hm"><tr><th class="lbl">Shift-day</th>';
+  for(var h=0;h<36;h++){var lab=h<24?h:(h-24);var cl=h>=24?' class="nd"':'';var bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
+  html+='<th>Images</th><th>Peak</th><th>Span</th><th>Dur</th><th>Active</th></tr>';
+  rows.forEach(function(x){
+    if(x.tot===0){html+='<tr><td class="lbl">'+x.dt+'</td><td colspan="'+(NH+5)+'" style="color:#3a3f4a;text-align:left">no activity</td></tr>';return;}
+    html+='<tr><td class="lbl">'+x.dt+'</td>';
+    var rm=Math.max.apply(null,x.p)||1;
+    for(var h=0;h<NH;h++){var v=x.p[h]||0;var inWin=h>=x.ws&&h<=x.we;var bg;
+      if(v>0){var a=v/rm;bg='rgba(79,140,255,'+(0.10+a*0.90).toFixed(3)+')';}
+      else if(inWin){bg='rgba(231,76,60,0.45)';}else{bg='#14171d';}
+      var bdc=h===96?'border-left:2px solid #3a4150;':'';
+      var hour=Math.floor(h/4),q=h%4,sh2=hour%24;
+      var when=(hour>=24?sh2+'h +1d':sh2+'h')+' : '+['00','15','30','45'][q]+'m';
+      html+='<td class="qcell" style="'+bdc+'background:'+bg+'" title="'+x.dt+' — '+when+': '+n(v)+' imgs'+(v===0&&inWin?' (idle)':'')+'"></td>';}
+    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
+  html+='</table>';
+  document.getElementById('um_trend').innerHTML=html;
+}
 const valLabel={id:'valLabel',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.fillStyle='#aeb6c6';ctx.font='9px sans-serif';ctx.textAlign='center';
   c.data.datasets.forEach((ds,di)=>{const m=c.getDatasetMeta(di);m.data.forEach((el,i)=>{const v=ds.data[i];if(v>0){const t=v>=1000?(v/1000).toFixed(1)+'k':v;ctx.fillText(t,el.x,el.y-2);}});});ctx.restore();}};
 const stackTotal={id:'stackTotal',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.fillStyle='#e6e9ef';ctx.font='9px -apple-system,sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';const nn=c.data.labels.length;let lastR=-1e9;for(let i=0;i<nn;i++){let tot=0,top=1e9,x=0;c.data.datasets.forEach((ds,di)=>{tot+=ds.data[i]||0;const el=c.getDatasetMeta(di).data[i];if(el){if(el.y<top)top=el.y;x=el.x;}});if(tot>0){const t=tot>=1000?(tot/1000).toFixed(1)+'k':Math.round(tot).toString();const w=ctx.measureText(t).width;if(x-w/2>lastR+3){ctx.fillText(t,x,Math.max(top-3,9));lastR=x+w/2;}}}ctx.restore();}};
@@ -378,17 +407,7 @@ function openUser(uid){
       '<td class="'+cls(ap,97,93)+'">'+(r.imgs?ap.toFixed(1):'—')+'</td><td class="'+(rw<=3?'g':rw<=6?'w':'b')+'">'+(r.imgs?rw.toFixed(2):'—')+'</td>'+
       '<td>'+r.sessions+'</td><td class="'+cls(act,80,60)+'">'+(r.span?act.toFixed(0):'—')+'</td><td>'+idh.toFixed(2)+'</td><td class="'+(abr<=10?'g':abr<=25?'w':'b')+'">'+abr.toFixed(1)+'</td></tr>';
   }).join('');
-  var trendHtml='';
-  d15.forEach(function(dt,ix){var r=u.days[dt];var tot=r?r.imgs:0;
-    trendHtml+='<div style="margin:0 0 8px"><div style="font-size:11px;color:var(--mut);margin-bottom:1px">'+dt+' &middot; '+n(tot)+' imgs</div><canvas id="um_t_'+ix+'" height="46"></canvas></div>';});
-  document.getElementById('um_trend').innerHTML=trendHtml;
-  d15.forEach(function(dt,ix){var aa=u.hd[dt];
-    var rv=Array(144).fill(0),tl=Array(144).fill(0),ed=Array(144).fill(0);
-    if(aa)for(var i=0;i<aa.length;i++){var c=aa[i];rv[i]=Math.max(0,c[0]-c[1]);tl[i]=c[1];ed[i]=c[2];}
-    var qL=Array.from({length:144},function(_,i){return i%4===0?String(Math.floor(i/4)%24):'';});
-    mk('um_t_'+ix,{type:'bar',data:{labels:qL,datasets:[
-      {label:'QC review',data:rv,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:tl,backgroundColor:'#f1c40f'},{label:'Editor',data:ed,backgroundColor:'#2ecc71'}]},
-      options:(function(){var o=stOpts('');o.plugins.legend={display:false};o.scales.x.ticks=Object.assign({},o.scales.x.ticks,{autoSkip:false,maxRotation:0,minRotation:0,font:{size:8}});o.scales.y.ticks=Object.assign({},o.scales.y.ticks,{font:{size:8}});o.plugins.tooltip.callbacks.title=function(items){if(!items.length)return '';var i=items[0].dataIndex,h=Math.floor(i/4),m=(i%4)*15,ff=function(v){return String(v).padStart(2,'0');};return (h>=24?'+'+(h-24)+'d ':'')+ff(h%24)+':'+ff(m);};return o;})()});});
+  renderDayHeat(u);
 }
 
 document.getElementById('heat').addEventListener('click',function(e){
