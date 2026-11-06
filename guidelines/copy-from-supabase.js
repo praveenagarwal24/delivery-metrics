@@ -13,9 +13,11 @@ const slackLib = require('./slack');
 
 const BUCKET = 'guideline-images';
 let state = { running: false };
+// the project's base URL, whether the secret holds https://x.supabase.co or .../rest/v1/
+const base = function (config) { return String(config.SUPABASE_URL).trim().replace(/\/+$/, '').replace(/\/(rest|storage)\/v1$/, ''); };
 
 async function rest(config, table, from, to) {
-  const r = await fetch(config.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/' + table + '?select=*&order=' + (table === 'clients' ? 'enterprise_id' : table === 'guideline_versions' ? 'id' : 'slack_ts'), {
+  const r = await fetch(base(config) + '/rest/v1/' + table + '?select=*&order=' + (table === 'clients' ? 'enterprise_id' : table === 'guideline_versions' ? 'id' : 'slack_ts'), {
     headers: { apikey: config.SUPABASE_SECRET_KEY, Authorization: 'Bearer ' + config.SUPABASE_SECRET_KEY, Range: from + '-' + to, 'Range-Unit': 'items' }
   });
   if (!r.ok) throw new Error('Supabase ' + table + ' ' + r.status + ': ' + (await r.text()).slice(0, 200));
@@ -31,7 +33,7 @@ async function allRows(config, table) {
   return out;
 }
 async function download(config, path) {
-  const r = await fetch(config.SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'), {
+  const r = await fetch(base(config) + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'), {
     headers: { apikey: config.SUPABASE_SECRET_KEY, Authorization: 'Bearer ' + config.SUPABASE_SECRET_KEY }
   });
   if (r.status === 404 || r.status === 400) return null;
