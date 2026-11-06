@@ -89,6 +89,28 @@ Spyne Delivery Metrics dashboard.
   (`CLICKHOUSE_URL/USER/PASSWORD`). Trigger manually with
   `gh workflow run "Refresh QC dashboard"`.
 
+## Delivery Guidelines: /delivery-guidelines (guidelines/)
+
+- Moved from the Vercel app `nandmodi/delivery-guidelines` (delivery-guidelines.vercel.app) on 2026-11-07,
+  off Supabase onto this app's RDS (same `PG_*` keys as the cost tab, own schema `guidelines`: tables
+  `guidelines`, `guideline_versions`, `clients`, `images`; created on boot). Images and their webp
+  thumbnails are stored in RDS (no S3, like spot-qc) and served at `/delivery-guidelines/img/<path>`.
+- **Sign-in:** the page also takes `@spyne.co.in` (as on Vercel). Those users, and anyone not on
+  `ALLOWED_EMAILS`, get a session limited to `/delivery-guidelines` (`guidelinesOnly`); `GUIDELINES_DOMAINS`
+  overrides the domain list (default `spyne.ai,spyne.co.in`). The guidelines sign-in leaves out Google's
+  `hd` hint so both domains can pick their account.
+- **Slack:** `POST /delivery-guidelines/api/slack-events` is outside the sign-in gate and checked with
+  `SLACK_SIGNING_SECRET`; it saves the message, then tells open pages over Server-Sent Events
+  (`/api/stream`). Keys: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_CHANNEL_ID` (C099BUXTS84).
+- **Nightly sync** (21:30 UTC = 03:00 IST, in the container; was a GitHub Action): enterprise list from
+  ClickHouse (Metabase card 13259's SQL, `guidelines/sync.js`), Slack messages of the last 7 days and
+  thread replies of the last 30, then re-tagging. By hand: `/delivery-guidelines/api/admin/sync?run=1`
+  (`&full=1` = whole channel).
+- **One-time copy from Supabase:** `/delivery-guidelines/api/admin/copy?run=1` (needs `SUPABASE_URL` +
+  `SUPABASE_SECRET_KEY` in APP_SECRETS; remove them afterwards); GET without `run` shows progress and the
+  row/image counts. Safe to run again. Admins: `GUIDELINES_ADMINS` (default kishor@spyne.ai).
+- Optional `LOGIN_LOG_URL` / `LOGIN_LOG_SECRET`: guidelines sign-ins are posted to the Google Sheet as before.
+
 ## Auth
 
 - **Sign-in is required on every route except `/health` and the auth callback

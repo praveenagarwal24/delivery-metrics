@@ -27,6 +27,7 @@ const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const live = require('./live');
 const dm360 = require('./dm360');
+const guidelines = require('./guidelines');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -176,6 +177,13 @@ function firstAllowedPath(email) {
 
 const oauth = new OAuth2Client(config.CLIENT_ID, config.CLIENT_SECRET, config.GOOGLE_REDIRECT_URI);
 
+// Delivery Guidelines (/delivery-guidelines, guidelines/) is open to these domains, as on its old
+// Vercel site, and is not behind the per-page access lists. A user who may open no other page
+// (another domain, not on any list, or not on ALLOWED_EMAILS) gets a session limited to it.
+const GUIDELINES_DOMAINS = String(config.GUIDELINES_DOMAINS || 'spyne.ai,spyne.co.in')
+  .split(',').map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+const forGuidelines = function (p) { return typeof p === 'string' && (p === guidelines.BASE || p.indexOf(guidelines.BASE + '/') === 0 || p.indexOf(guidelines.BASE + '?') === 0); };
+
 // Cost-query params (months window, assumed salary, delivery domains, weekOffset)
 // come from the same non-secret client config file the browser reads.
 let COST_PARAMS = {};
@@ -219,13 +227,15 @@ app.get('/health', function (req, res) {
 app.get('/api/auth/login', function (req, res) {
   const state = crypto.randomBytes(16).toString('hex');
   req.session.oauthState = state;
-  const url = oauth.generateAuthUrl({
+  const opts = {
     access_type: 'online',
     scope: ['openid', 'email', 'profile'],
     state: state,
-    prompt: 'select_account',
-    hd: config.GOOGLE_ALLOWED_DOMAIN
-  });
+    prompt: 'select_account'
+  };
+  // the guidelines page also takes @spyne.co.in: don't narrow Google's account picker there
+  if (!forGuidelines(req.session.returnTo)) opts.hd = config.GOOGLE_ALLOWED_DOMAIN;
+  const url = oauth.generateAuthUrl(opts);
   res.redirect(url);
 });
 
@@ -248,6 +258,17 @@ app.get('/api/auth/callback/google', async function (req, res) {
     const domain = String(p.hd || email.split('@')[1] || '').toLowerCase();
 
     if (!p.email_verified) return res.status(403).send('Your Google email is not verified.');
+    // Delivery Guidelines: any @spyne.ai / @spyne.co.in account, whatever the dashboard lists say
+    const guidelinesOk = forGuidelines(req.session.returnTo) && GUIDELINES_DOMAINS.indexOf(domain) >= 0;
+    const fullAccess = (domain === String(config.GOOGLE_ALLOWED_DOMAIN).toLowerCase() || emailAllowedAnywhere(email)) &&
+      !(ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0) &&
+      !(ENFORCE_ACCESS_LIST && !emailAllowedAnywhere(email));
+    if (guidelinesOk && !fullAccess) {
+      req.session.user = { email: email, name: p.name || email, guidelinesOnly: true };
+      const to = req.session.returnTo; req.session.returnTo = undefined;
+      logGuidelinesLogin(email, p.name);
+      return res.redirect(to);
+    }
     // Any verified account in the GOOGLE_ALLOWED_DOMAIN may sign in (subject to the
     // access lists below); accounts on other domains are allowed ONLY if explicitly
     // named on an access list (e.g. a specific @spyne.co.in viewer).
@@ -266,7 +287,8 @@ app.get('/api/auth/callback/google', async function (req, res) {
     // otherwise send them to the first page they can access.
     let dest = (req.session && typeof req.session.returnTo === 'string' && req.session.returnTo.charAt(0) === '/')
       ? req.session.returnTo : '/';
-    if (!emailAllowedForPage(email, pageForPath(dest))) dest = firstAllowedPath(email);
+    if (guidelinesOk) logGuidelinesLogin(email, p.name);
+    else if (!emailAllowedForPage(email, pageForPath(dest))) dest = firstAllowedPath(email);
     req.session.returnTo = undefined;
     res.redirect(dest);
   } catch (e) {
@@ -276,16 +298,38 @@ app.get('/api/auth/callback/google', async function (req, res) {
 
 app.get('/api/auth/logout', function (req, res) {
   req.session = null;
-  res.redirect('/api/auth/login');
+  // ?next=/delivery-guidelines: back to that page, which sends you to its sign-in
+  res.redirect(forGuidelines(req.query.next) ? guidelines.BASE : '/api/auth/login');
 });
+
+// the old guidelines app logged its sign-ins to a Google Sheet; kept when LOGIN_LOG_URL is set
+function logGuidelinesLogin(email, name) {
+  if (!config.LOGIN_LOG_URL) return;
+  fetch(config.LOGIN_LOG_URL, { method: 'POST', body: JSON.stringify({ secret: config.LOGIN_LOG_SECRET, email: email, name: name || '' }) })
+    .catch(function (e) { console.error('[guidelines] login log failed', e.message); });
+}
+
+// Slack webhook for Delivery Guidelines: no session (Slack signs each request instead)
+guidelines.mountPublic(app, config);
 
 /* ----- the gate: a Spyne session is required on every route below ----- */
 
 app.use(function requireAuth(req, res, next) {
   if (req.session && req.session.user && req.session.user.email) return next();
+  // the guidelines page's own requests get a 401 (the page reloads into sign-in), not a redirect
+  if (req.path.indexOf(guidelines.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   // Remember where they were headed so the callback can send them back.
   if (req.method === 'GET') req.session.returnTo = req.originalUrl;
   return res.redirect('/api/auth/login');
+});
+
+/* ----- Delivery Guidelines (guidelines/): any signed-in user, before the per-page lists ----- */
+
+guidelines.mountPrivate(app, config);
+// a guidelines-only session (e.g. @spyne.co.in not on a list) can't open the dashboards
+app.use(function (req, res, next) {
+  if (req.session.user.guidelinesOnly) return res.redirect(guidelines.BASE);
+  next();
 });
 
 /* ----- per-page gate: signed in is not enough; you must be on THIS page's list ----- */
@@ -364,4 +408,5 @@ app.listen(PORT, '0.0.0.0', function () {
   cost.selfTest(config, COST_PARAMS);
   live.start(config);
   startQcRefresh(config);
+  guidelines.start(config);
 });
