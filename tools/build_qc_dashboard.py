@@ -50,8 +50,19 @@ def ch(sql):
     if os.environ.get("CH_INSECURE") == "1":   # local testing only
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    with urllib.request.urlopen(req, timeout=300, context=ctx) as r:
-        body = r.read().decode("utf-8")
+    body = None
+    last = None
+    for attempt in range(3):   # retry transient network errors
+        try:
+            with urllib.request.urlopen(req, timeout=300, context=ctx) as r:
+                body = r.read().decode("utf-8")
+            break
+        except Exception as e:
+            last = e
+            import time as _t
+            _t.sleep(5 * (attempt + 1))
+    if body is None:
+        sys.exit("ClickHouse request failed after retries: " + str(last))
     try:
         j = json.loads(body)
     except Exception:
