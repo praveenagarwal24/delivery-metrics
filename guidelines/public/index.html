@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Guidelines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F5F7;--card:#FFFFFF;--line:#E2E5EA;--line2:#D1D5DB;--ink:#1A1D23;--ink2:#374151;--muted:#4B5563;--accent:#1D4FB8;--accent-ink:#FFFFFF;--chip:#F1F3F6;--rule-bg:#E3ECFB;--rule-fg:#1D3F8F;--onb-bg:#FDEBD3;--onb-fg:#8A3A05}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1B1E23;--line:#2A2F36;--line2:#3A404A;--ink:#E8EAED;--ink2:#C9CDD3;--muted:#A3A9B2;--accent:#6D9BFF;--accent-ink:#0B1530;--chip:#252A31;--rule-bg:#1E2A44;--rule-fg:#AFC6FF;--onb-bg:#3A2614;--onb-fg:#F6C08A}}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans','Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.hidden{display:none!important}
+
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:32px;max-width:380px;width:100%;display:flex;flex-direction:column;gap:16px;align-items:flex-start}
+.login-box h1{margin:0;font-size:22px}
+.login-box p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+.err{color:#B42318;font-size:14px}
+
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 28px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:20px;font-weight:600}
+.sub{font-size:13px;color:var(--muted)}
+.hdr-right{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;background:#15803D;display:inline-block;margin-right:6px}
+.link-btn{background:none;border:0;color:var(--accent);cursor:pointer;font-weight:500;min-height:36px;padding:0 6px}
+
+main{max-width:1240px;margin:0 auto;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
+.filters{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:6px;position:relative}
+.field>.lbl{font-size:13px;font-weight:600;color:var(--muted)}
+.dd{flex:1 1 260px;max-width:360px}.dd.team{flex:1 1 220px;max-width:300px}
+.search{flex:1 1 200px;max-width:300px}
+.toggle{min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:8px;background:var(--card);cursor:pointer;font-weight:500;white-space:nowrap}
+.toggle.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--card);cursor:pointer;text-align:left;width:100%}
+.trigger.on{border-color:var(--accent)}
+.trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel{position:absolute;top:100%;margin-top:6px;left:0;right:0;z-index:30;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.16);padding:8px;display:flex;flex-direction:column;gap:6px}
+.inbox{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:8px;padding:0 10px;min-height:40px;background:var(--card)}
+.inbox input{flex:1;border:0;outline:none;background:transparent;min-width:0;font-size:14px}
+.search .inbox{min-height:44px}
+.opts{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;padding:6px 10px;border-radius:6px;border:0;background:transparent;cursor:pointer;text-align:left;font-size:14px}
+.opt:hover{background:var(--chip)}
+.opt.sel{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.opt small{display:block;font-size:11px;opacity:.8}
+.cnt{font-size:12px;opacity:.75}
+.none{padding:10px;font-size:13px;color:var(--muted)}
+
+.meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.card-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.card-top h3{margin:0;font-size:16px;font-weight:600}
+.untagged{color:var(--muted);font-style:italic;font-weight:500}
+.chip{font-size:12px;border-radius:4px;padding:3px 8px;font-weight:500}
+.chip.id{background:var(--chip);color:var(--ink2)}
+.chip.team{border:1px solid var(--line2);color:var(--ink2)}
+.chip.rule{background:var(--rule-bg);color:var(--rule-fg)}
+.chip.onb{background:var(--onb-bg);color:var(--onb-fg)}
+.chip.new{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.chip.edit{background:var(--chip);color:var(--ink2)}
+.grow{flex:1}
+.when{font-size:13px;color:var(--muted)}
+.txt{margin:0;font-size:15px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.imgs{display:flex;flex-wrap:wrap;gap:10px}
+.thumb{width:180px;height:120px;border-radius:8px;border:1px solid var(--line2);background:var(--chip);padding:0;cursor:zoom-in;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--ink2)}
+.av{width:26px;height:26px;border-radius:50%;background:var(--rule-bg);color:var(--rule-fg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.foot a{color:var(--accent);font-weight:500;text-decoration:none;min-height:32px;display:inline-flex;align-items:center}
+.empty{background:var(--card);border:1px dashed var(--line2);border-radius:10px;padding:40px;text-align:center;font-size:14px;color:var(--muted)}
+
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:24px;z-index:100}
+#lightbox img{max-width:100%;max-height:100%;border-radius:6px}
+#lightbox button{position:absolute;top:16px;right:16px;background:#fff;color:#111;border:0;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer;font-weight:600}
+@media (max-width:640px){header,main{padding-left:14px;padding-right:14px}.dd,.dd.team{max-width:none}.thumb{width:140px;height:96px}}
+</style>
+</head>
+<body>
+
+
+<section id="app" class="hidden">
+  <header>
+    <div>
+      <h1>Delivery Guidelines</h1>
+      <div class="sub mono">#team-production-delivery-guidelines</div>
+    </div>
+    <div class="hdr-right">
+      <span><span class="dot" aria-hidden="true"></span><span id="synced">Loading…</span></span>
+      <span id="who"></span>
+      <button class="link-btn" id="logout">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="filters">
+      <div class="field dd" id="dd-ent"></div>
+      <label class="field search">
+        <span class="lbl">Search</span>
+        <span class="inbox">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="q" placeholder="Search guidelines">
+        </span>
+      </label>
+      <button class="toggle" id="common" aria-pressed="false">Common Guideline</button>
+      <button class="link-btn hidden" id="clear" style="min-height:44px">Clear filters</button>
+    </div>
+    <div class="meta"><span id="count"></span><span>Latest update first</span></div>
+    <div id="list"></div>
+  </main>
+</section>
+
+<div id="lightbox" class="hidden" role="dialog" aria-modal="true" aria-label="Image preview">
+  <button id="lbClose">Close</button>
+  <img id="lbImg" alt="">
+</div>
+
+<script>
+// Served by delivery-metrics at /delivery-guidelines (moved from delivery-guidelines.vercel.app,
+// 2026-11-07). The server does the Google sign-in (@spyne.ai / @spyne.co.in) before this page
+// loads; data comes from RDS through BASE + '/api/...'.
+const BASE = '/delivery-guidelines';
+const S = { rows: [], ent: 'all', team: 'all', q: '', open: null, dq: '', lastLoad: 0 };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Slack markup -> plain text
+function clean(t = '') {
+  return t
+    .replace(/<!(here|channel|everyone)[^>]*>/g, '@$1')
+    .replace(/<@[A-Z0-9]+(\|([^>]+))?>/g, (m, a, n) => '@' + (n || 'user'))
+    .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2')
+    .replace(/<(https?:[^>]+)>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+const fmt = iso => {
+  if (!iso) return '';
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  if (d >= day) return 'Today, ' + time;
+  if (d >= new Date(day - 864e5)) return 'Yesterday, ' + time;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + time;
+};
+const initials = n => (n || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+
+// ---------- auth (the server signs in before this page loads) ----------
+async function boot() {
+  const r = await fetch(BASE + '/api/me', { cache: 'no-store' });
+  if (!r.ok) return location.reload();                // session gone: the server sends you to sign-in
+  const me = await r.json();
+  startApp(me.user);
+}
+$('logout').onclick = () => { location.href = '/api/auth/logout?next=' + encodeURIComponent(BASE); };
+
+function startApp(user) {
+  $('app').classList.remove('hidden');
+  $('who').textContent = user;
+  load();
+  live();                                             // refresh only when a Slack message arrives
+  setInterval(() => { $('synced').textContent = (S.live ? 'Live · updated ' : 'Updated ') + ago(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDelta(); });
+}
+const ago = () => { const s = Math.round((Date.now() - S.lastLoad) / 1000); return s < 60 ? 'just now' : Math.round(s / 60) + ' min ago'; };
+
+async function load() {
+  const r = await fetch(BASE + '/api/guidelines', { cache: 'no-store' });
+  if (r.status === 401) return location.reload();     // session over -> sign in again
+  const j = await r.json();
+  if (!r.ok) { $('list').innerHTML = `<div class="empty">Could not load data: ${esc(j.error)}</div>`; return; }
+  S.rows = sortRows(j.rows.map(x => ({ ...x, text: clean(x.text) })));
+  S.cursor = j.now;
+  S.lastLoad = Date.now();
+  $('synced').textContent = 'Updated just now';
+  render();
+}
+
+const lastOf = r => r.edited_at || r.posted_at || '';
+const sortRows = a => a.sort((x, y) => lastOf(y).localeCompare(lastOf(x)));
+
+// Fetch only changed guidelines and merge them into the list
+async function loadDelta() {
+  if (!S.cursor) return;
+  if (S.busy) { S.again = true; return; }
+  S.busy = true;
+  try {
+    const r = await fetch(BASE + '/api/guidelines?since=' + encodeURIComponent(S.cursor), { cache: 'no-store' });
+    if (r.status === 401) return location.reload();
+    const j = await r.json();
+    if (!r.ok) return;
+    S.cursor = j.now; S.lastLoad = Date.now();
+    if (j.rows.length) {
+      const m = new Map(S.rows.map(x => [x.slack_ts, x]));
+      j.rows.forEach(x => x.is_deleted ? m.delete(x.slack_ts) : m.set(x.slack_ts, { ...x, text: clean(x.text) }));
+      S.rows = sortRows([...m.values()]);
+      render();
+    }
+    $('synced').textContent = (S.live ? 'Live · updated ' : 'Updated ') + ago();
+  } finally {
+    S.busy = false;
+    if (S.again) { S.again = false; loadDelta(); }
+  }
+}
+
+// Live: the server pushes "changed" as soon as a Slack message is saved (Server-Sent Events;
+// the browser reconnects by itself). A 5-minute check stays as a safety net.
+function live() {
+  if (window.EventSource) {
+    const es = new EventSource(BASE + '/api/stream');
+    es.addEventListener('hello', () => { S.live = true; loadDelta(); });
+    es.addEventListener('changed', () => setTimeout(loadDelta, 500));
+    es.onerror = () => { S.live = false; };
+  }
+  setInterval(() => { if (!document.hidden) loadDelta(); }, 5 * 60000);
+}
+
+// ---------- dropdowns ----------
+function options(key) {
+  const field = key === 'ent' ? 'client' : 'team';
+  const counts = {}, ids = {};
+  S.rows.forEach(r => {
+    const v = r[field] || '__none';
+    counts[v] = (counts[v] || 0) + 1;
+    if (key === 'ent' && r.ent_id) ids[v] = r.ent_id;
+  });
+  const named = Object.keys(counts).filter(k => k !== '__none').sort((a, b) => a.localeCompare(b));
+  const list = [{ v: 'all', label: key === 'ent' ? 'All enterprises' : 'All teams', n: S.rows.length }]
+    .concat(named.map(k => ({ v: k, label: k, sub: ids[k] ? 'Ent ID ' + ids[k] : '', n: counts[k] })));
+  if (counts.__none) list.push({ v: '__none', label: 'Common Guideline', n: counts.__none });
+  const q = S.dq.toLowerCase();
+  return q ? list.filter(o => (o.label + ' ' + (o.sub || '')).toLowerCase().includes(q)) : list;
+}
+function labelOf(key) {
+  const v = S[key];
+  if (v === 'all') return key === 'ent' ? 'All enterprises' : 'All teams';
+  return v === '__none' ? 'Common Guideline' : v;
+}
+function renderDropdown(key) {
+  const box = $('dd-' + key), open = S.open === key;
+  const opts = open ? options(key) : [];
+  box.innerHTML = `
+    <span class="lbl">${key === 'ent' ? 'Enterprise' : 'Team'}</span>
+    <button class="trigger ${S[key] !== 'all' ? 'on' : ''}" aria-expanded="${open}" data-t="${key}">
+      <span>${esc(labelOf(key))}</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    ${open ? `<div class="panel">
+      <label class="inbox"><span class="hidden">Search</span>
+        <input id="dq" value="${esc(S.dq)}" placeholder="${key === 'ent' ? 'Search name or Ent ID' : 'Search team'}">
+      </label>
+      <div class="opts">${opts.map(o => `
+        <button class="opt ${S[key] === o.v ? 'sel' : ''}" data-k="${key}" data-v="${esc(o.v)}">
+          <span>${esc(o.label)}${o.sub ? `<small class="mono">${esc(o.sub)}</small>` : ''}</span>
+          <span class="cnt mono">${o.n}</span>
+        </button>`).join('') || '<div class="none">No match found</div>'}
+      </div></div>` : ''}`;
+  if (open) {
+    const inp = $('dq'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+    inp.oninput = e => { S.dq = e.target.value; renderDropdown(key); };
+  }
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-t]'), o = e.target.closest('.opt');
+  if (t) { S.open = S.open === t.dataset.t ? null : t.dataset.t; S.dq = ''; render(); return; }
+  if (o) { S[o.dataset.k] = o.dataset.v; S.open = null; S.dq = ''; render(); return; }
+  if (S.open && !e.target.closest('.panel')) { S.open = null; render(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('lightbox').classList.contains('hidden')) return closeLb();
+  if (S.open) { S.open = null; render(); }
+});
+$('q').oninput = e => { S.q = e.target.value; render(); };
+$('common').onclick = () => { S.ent = S.ent === '__none' ? 'all' : '__none'; render(); };
+$('clear').onclick = () => { S.ent = 'all'; S.team = 'all'; S.q = ''; $('q').value = ''; render(); };
+
+// ---------- list ----------
+function render() {
+  renderDropdown('ent');
+  const q = S.q.toLowerCase().trim();
+  const items = S.rows.filter(r =>
+    (S.ent === 'all' || (S.ent === '__none' ? !r.client : r.client === S.ent)) &&
+    (!q || q.split(/\s+/).every(w => `${r.client || ''} ${r.ent_id || ''} ${r.text}`.toLowerCase().includes(w))));
+  $('clear').classList.toggle('hidden', S.ent === 'all' && S.team === 'all' && !S.q);
+  $('common').classList.toggle('on', S.ent === '__none');
+  $('common').setAttribute('aria-pressed', S.ent === '__none');
+  $('count').textContent = items.length + (items.length === 1 ? ' guideline' : ' guidelines');
+  if (!items.length) { $('list').innerHTML = '<div class="empty">No guidelines match these filters.</div>'; return; }
+  const dayAgo = Date.now() - 864e5;
+  $('list').innerHTML = '<div style="display:flex;flex-direction:column;gap:14px">' + items.map(r => {
+    const lastIso = r.edited_at || r.posted_at, onb = r.category === 'Onboarding';
+    return `<article class="card">
+      <div class="card-top">
+        <h3 class="${r.client ? '' : 'untagged'}">${esc(r.client || 'Common Guideline')}</h3>
+        ${r.ent_id ? `<span class="chip id mono">${esc(r.ent_id)}</span>` : ''}
+        <span class="chip ${onb ? 'onb' : 'rule'}">${onb ? 'New Ent onboarding' : 'Processing rule'}</span>
+        <span class="grow"></span>
+        ${new Date(lastIso) > dayAgo ? '<span class="chip new">New</span>' : ''}
+        ${r.edited_at ? '<span class="chip edit">Edited</span>' : ''}
+        <span class="when">${esc(fmt(lastIso))}</span>
+      </div>
+      <p class="txt">${esc(r.text)}</p>
+      ${r.images.length ? `<div class="imgs">${r.images.map(i => `
+        <button class="thumb" data-img="${esc(i.url)}" aria-label="Open ${esc(i.name)}"><img src="${esc(i.thumb)}" data-full="${esc(i.url)}" onerror="this.onerror=null;this.src=this.dataset.full" alt="${esc(i.name)}" loading="lazy"></button>`).join('')}</div>` : ''}
+      <div class="foot">
+        <span class="av" aria-hidden="true">${esc(initials(r.author_name))}</span>
+        <span style="font-weight:500">${esc(r.author_name || 'Unknown')}</span>
+        ${r.thread_ts ? '<span style="color:var(--muted)">thread reply</span>' : ''}
+        <span class="grow"></span>
+        ${r.permalink ? `<a href="${esc(r.permalink)}" target="_blank" rel="noopener">Open in Slack</a>` : ''}
+      </div>
+    </article>`;
+  }).join('') + '</div>';
+}
+
+// ---------- lightbox ----------
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('.thumb'); if (!b) return;
+  $('lbImg').src = b.dataset.img; $('lightbox').classList.remove('hidden'); $('lbClose').focus();
+});
+const closeLb = () => $('lightbox').classList.add('hidden');
+$('lbClose').onclick = closeLb;
+$('lightbox').onclick = e => { if (e.target.id === 'lightbox') closeLb(); };
+
+boot();
+</script>
+</body>
+</html>
