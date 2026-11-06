@@ -173,6 +173,8 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     </div>
     <div class="card" style="background:var(--card2)"><h2>Accounts worked (selected period)</h2>
       <div class="tablewrap" style="max-height:320px"><table id="um_acc"><thead></thead><tbody></tbody></table></div></div>
+    <div class="card" style="background:var(--card2)"><h2>Last 15 shift-days (per day)</h2>
+      <div class="tablewrap" style="max-height:360px"><table id="um_days"><thead></thead><tbody></tbody></table></div></div>
   </div>
 </div>
 
@@ -365,6 +367,15 @@ function openUser(uid){
   document.getElementById('um_insights').innerHTML=ins.map(x=>'• '+x).join('<br>');
   document.querySelector('#um_acc thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>Images</th><th>SKUs</th><th>Accept%</th><th>Rework%</th></tr>';
   document.querySelector('#um_acc tbody').innerHTML=accList.length?accList.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+n(x.imgs)+'</td><td>'+n(x.sub)+'</td><td>'+(x.imgs?pct(x.acc,x.imgs).toFixed(1):'—')+'</td><td>'+(x.imgs?pct(x.reed,x.imgs).toFixed(2):'—')+'</td></tr>').join(''):'<tr><td colspan="6" style="color:var(--mut)">No account activity in selected period</td></tr>';
+  var d15=DATA.dates.slice(-15).slice().reverse();
+  document.querySelector('#um_days thead').innerHTML='<tr><th style="text-align:left">Shift-day</th><th>Images</th><th>SKUs</th><th>Time h</th><th>Accept%</th><th>Rework%</th><th>Sessions</th><th>Active%</th><th>Idle h</th><th>Abandon%</th></tr>';
+  document.querySelector('#um_days tbody').innerHTML=d15.map(function(dt){var r=u.days[dt];
+    if(!r||(!r.sub&&!r.ab)) return '<tr><td style="text-align:left;color:var(--mut)">'+dt+'</td><td colspan="9" style="text-align:left;color:#3a3f4a">no activity</td></tr>';
+    var th=(r.qc_t+r.ed_t)/3600000, ap=pct(r.acc,r.imgs), rw=pct(r.reed,r.imgs), act=r.span?100*(r.span-r.idle)/r.span:0, idh=r.idle/3600, abr=pct(r.ab,r.sub+r.ab);
+    return '<tr><td style="text-align:left">'+dt+'</td><td>'+n(r.imgs)+'</td><td>'+n(r.sub)+'</td><td>'+th.toFixed(1)+'</td>'+
+      '<td class="'+cls(ap,97,93)+'">'+(r.imgs?ap.toFixed(1):'—')+'</td><td class="'+(rw<=3?'g':rw<=6?'w':'b')+'">'+(r.imgs?rw.toFixed(2):'—')+'</td>'+
+      '<td>'+r.sessions+'</td><td class="'+cls(act,80,60)+'">'+(r.span?act.toFixed(0):'—')+'</td><td>'+idh.toFixed(2)+'</td><td class="'+(abr<=10?'g':abr<=25?'w':'b')+'">'+abr.toFixed(1)+'</td></tr>';
+  }).join('');
 }
 
 document.getElementById('heat').addEventListener('click',function(e){
