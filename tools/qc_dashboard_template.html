@@ -175,6 +175,8 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       <div class="tablewrap" style="max-height:320px"><table id="um_acc"><thead></thead><tbody></tbody></table></div></div>
     <div class="card" style="background:var(--card2)"><h2>Last 15 shift-days (per day)</h2>
       <div class="tablewrap" style="max-height:360px"><table id="um_days"><thead></thead><tbody></tbody></table></div></div>
+    <div class="card" style="background:var(--card2)"><h2>15-minute pattern — last 15 shift-days (trend)</h2>
+      <div style="max-height:640px;overflow:auto" id="um_trend"></div></div>
   </div>
 </div>
 
@@ -376,6 +378,17 @@ function openUser(uid){
       '<td class="'+cls(ap,97,93)+'">'+(r.imgs?ap.toFixed(1):'—')+'</td><td class="'+(rw<=3?'g':rw<=6?'w':'b')+'">'+(r.imgs?rw.toFixed(2):'—')+'</td>'+
       '<td>'+r.sessions+'</td><td class="'+cls(act,80,60)+'">'+(r.span?act.toFixed(0):'—')+'</td><td>'+idh.toFixed(2)+'</td><td class="'+(abr<=10?'g':abr<=25?'w':'b')+'">'+abr.toFixed(1)+'</td></tr>';
   }).join('');
+  var trendHtml='';
+  d15.forEach(function(dt,ix){var r=u.days[dt];var tot=r?r.imgs:0;
+    trendHtml+='<div style="margin:0 0 8px"><div style="font-size:11px;color:var(--mut);margin-bottom:1px">'+dt+' &middot; '+n(tot)+' imgs</div><canvas id="um_t_'+ix+'" height="46"></canvas></div>';});
+  document.getElementById('um_trend').innerHTML=trendHtml;
+  d15.forEach(function(dt,ix){var aa=u.hd[dt];
+    var rv=Array(144).fill(0),tl=Array(144).fill(0),ed=Array(144).fill(0);
+    if(aa)for(var i=0;i<aa.length;i++){var c=aa[i];rv[i]=Math.max(0,c[0]-c[1]);tl[i]=c[1];ed[i]=c[2];}
+    var qL=Array.from({length:144},function(_,i){return i%4===0?String(Math.floor(i/4)%24):'';});
+    mk('um_t_'+ix,{type:'bar',data:{labels:qL,datasets:[
+      {label:'QC review',data:rv,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:tl,backgroundColor:'#f1c40f'},{label:'Editor',data:ed,backgroundColor:'#2ecc71'}]},
+      options:(function(){var o=stOpts('');o.plugins.legend={display:false};o.scales.x.ticks=Object.assign({},o.scales.x.ticks,{autoSkip:false,maxRotation:0,minRotation:0,font:{size:8}});o.scales.y.ticks=Object.assign({},o.scales.y.ticks,{font:{size:8}});o.plugins.tooltip.callbacks.title=function(items){if(!items.length)return '';var i=items[0].dataIndex,h=Math.floor(i/4),m=(i%4)*15,ff=function(v){return String(v).padStart(2,'0');};return (h>=24?'+'+(h-24)+'d ':'')+ff(h%24)+':'+ff(m);};return o;})()});});
 }
 
 document.getElementById('heat').addEventListener('click',function(e){
