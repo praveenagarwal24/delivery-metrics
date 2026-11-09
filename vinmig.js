@@ -111,7 +111,7 @@ const IMAGE_DAYS = 90;
 const SQL_IMG = `SELECT image_id AS id, any(sku_id) AS sku_id FROM eventila.ai_image
   WHERE created_on >= now() - INTERVAL ${IMAGE_DAYS} DAY AND image_id IN {ids:Array(String)} GROUP BY image_id`;
 const SQL_ENT = `SELECT enterprise_id AS id, any(name) AS name FROM eventila.enterprise_details WHERE enterprise_id IN {ids:Array(String)} GROUP BY enterprise_id`;
-const CRM_STATUSES = { qc_unassigned: 0, qc_done: 0, qc_rejected: 1, editing_unassigned: 1 };   // 1 = reason required
+const CRM_STATUSES = { qc_unassigned: 1, qc_done: 1, qc_rejected: 1, editing_unassigned: 1 };   // 1 = reason required (owner 2026-11-10: every change needs a reason)
 const ID_RE = /^[A-Za-z0-9_-]{3,100}$/, MAX_IDS = 500;
 const CRM_PER_MINUTE = 120;   // CRM calls per IP per minute (signed-in only); the login button keeps PER_MINUTE
 const SPYNE_PARALLEL = 5;     // Spyne calls at the same time (one per enterprise)
