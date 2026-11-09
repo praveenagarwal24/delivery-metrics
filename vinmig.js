@@ -18,6 +18,17 @@
  *   GET  /vin-migration              the page
  *   GET  /vin-migration/config       { googleClientId }
  *   POST /vin-migration/api/login    { accessToken } -> { loginToken, uid, email, name } | 403 not registered
+ *        also sets the vm_sess cookie (signed with AUTH_SECRET, 12 h): the CRM endpoints need it.
+ *
+ * CRM Status (same calls as admin.spyne.ai CS Tools → CRM Status, made with the user's own token,
+ * sent by the page as X-Spyne-Token; only for a vm_sess session):
+ *   POST /vin-migration/api/crm/lookup  { mode: 'sku'|'img', ids, catalog, spin }
+ *        ClickHouse (read only): sku → eventila.ai_sku (enterprise, crm_status); image → eventila.ai_image
+ *        (created in the last 90 days only, see IMAGE_DAYS) → sku → ai_sku; enterprise name from
+ *        eventila.enterprise_details. Image mode: a SKU ID pasted by mistake gets a "switch to SKU IDs" hint. Then per enterprise Spyne
+ *        console/v1/reprocess/get-sku-status (admin's "Calculate SKUs") gives the Catalog / 360 lists.
+ *   POST /vin-migration/api/crm/update  { mode, enterpriseId, ids, crmStatus, reason }
+ *        → Spyne console/v1/sku/update-sku-crm-status { enterpriseId, emailId, crmStatus, reason?, skuIdList | imageIdList }
  *
  * APP_SECRETS (optional): SPYNE_AUTHKEY_SECRET (needed when Spyne sends authKey encrypted),
  * VIN_GOOGLE_CLIENT_ID (defaults to public/config.json clientId), SPYNE_API (default https://api.spyne.ai).
@@ -61,6 +72,47 @@ async function spyne(api, url, opts) {
   }
   return (j && j.data) || {};
 }
+
+// ── vm_sess: our own short session after a successful Spyne login (the page is outside the gate) ──
+const SESS = 'vm_sess', SESS_MS = 12 * 3600 * 1000;
+const hmac = (secret, v) => crypto.createHmac('sha256', String(secret)).update(v).digest('base64url');
+function makeSess(secret, email) { const p = Buffer.from(email + '|' + (Date.now() + SESS_MS)).toString('base64url'); return p + '.' + hmac(secret, p); }
+function readSess(secret, req) {
+  const m = /(?:^|;\s*)vm_sess=([^;]+)/.exec(req.headers.cookie || ''); if (!m) return null;
+  const [p, sig] = m[1].split('.'); if (!p || !sig) return null;
+  const want = hmac(secret, p);
+  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  const [email, exp] = Buffer.from(p, 'base64url').toString().split('|');
+  return email && Number(exp) > Date.now() ? email : null;
+}
+
+// ── ClickHouse, read only, IDs as query parameters (never in the SQL text) ──
+function chBase(config) {
+  let raw = String(config.CLICKHOUSE_URL || '').trim();
+  if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+  const u = new URL(raw);
+  if (!u.port || u.port === '9000' || u.port === '9440') u.port = '8443';
+  if (u.port === '8443') u.protocol = 'https:';
+  return u.protocol + '//' + u.host;
+}
+async function chQuery(config, sql, ids) {
+  const q = new URLSearchParams({ default_format: 'JSON', readonly: '1', max_execution_time: '30', log_comment: 'delivery-metrics:vin-migration-crm', param_ids: '[' + ids.map(i => "'" + i + "'").join(',') + ']' });
+  const r = await fetch(chBase(config) + '/?' + q, { method: 'POST', body: sql, signal: AbortSignal.timeout(40000),
+    headers: { Authorization: 'Basic ' + Buffer.from(config.CLICKHOUSE_USER + ':' + config.CLICKHOUSE_PASSWORD).toString('base64') } });
+  const t = await r.text();
+  if (!r.ok) throw new Error('ClickHouse ' + r.status + ': ' + t.slice(0, 200));
+  return JSON.parse(t).data || [];
+}
+const SQL_SKU = `SELECT sku_id AS id, argMax(enterprise_id, updated_on) AS enterprise_id, argMax(crm_status, updated_on) AS crm_status,
+  argMax(is_360, updated_on) AS is_360 FROM eventila.ai_sku WHERE sku_id IN {ids:Array(String)} GROUP BY sku_id`;
+// ai_image (270M rows) isn't sorted by image_id: without a date bound one lookup reads the whole table
+// (~47 GB, query-doctor: block). Owner's choice 2026-11-09: images of the last 90 days (~4.6 GB).
+const IMAGE_DAYS = 90;
+const SQL_IMG = `SELECT image_id AS id, any(sku_id) AS sku_id FROM eventila.ai_image
+  WHERE created_on >= now() - INTERVAL ${IMAGE_DAYS} DAY AND image_id IN {ids:Array(String)} GROUP BY image_id`;
+const SQL_ENT = `SELECT enterprise_id AS id, any(name) AS name FROM eventila.enterprise_details WHERE enterprise_id IN {ids:Array(String)} GROUP BY enterprise_id`;
+const CRM_STATUSES = { qc_unassigned: 0, qc_done: 0, qc_rejected: 1, editing_unassigned: 1 };   // 1 = reason required
+const ID_RE = /^[A-Za-z0-9_-]{3,100}$/, MAX_IDS = 500;
 
 function mount(app, config) {
   const API = String(config.SPYNE_API || 'https://api.spyne.ai').replace(/\/+$/, '');
@@ -117,10 +169,103 @@ function mount(app, config) {
       // 4. the same token the console keeps as defaultBearerToken
       const loginToken = 'Bearer ' + b64json({ authKey: authKey, deviceId: deviceId, enterprise_id: ent, team_id: team });
       console.log('[vin-migration] ' + email + ': signed in');
+      res.cookie(SESS, makeSess(config.AUTH_SECRET, email), { httpOnly: true, secure: true, sameSite: 'strict', path: BASE, maxAge: SESS_MS });
       res.json({ loginToken: loginToken, uid: ud.userId || ud._id || '', email: email, name: ud.name || gi.name || '' });
     } catch (e) {
       console.error('[vin-migration] login failed:', e.message);
       res.status(502).json({ error: 'Spyne login failed: ' + e.message });
+    }
+  });
+
+  // ── CRM Status ──
+  const crmGuard = function (req, res, next) {
+    res.set('Cache-Control', 'no-store');
+    const email = readSess(config.AUTH_SECRET, req);
+    const tok = String(req.get('X-Spyne-Token') || '');
+    if (!email || !/^Bearer [A-Za-z0-9+/=_-]{20,}$/.test(tok)) return res.status(401).json({ error: 'Sign in again (Continue with Google)' });
+    if (limited(req.ip)) return res.status(429).json({ error: 'Too many requests, wait a minute' });
+    req.vmEmail = email; req.spyneToken = tok; next();
+  };
+  const spyneAsUser = (req, path, body) => spyne(API, path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Authorization: req.spyneToken } });
+  const cleanIds = v => Array.from(new Set((Array.isArray(v) ? v : []).map(x => String(x).trim()).filter(Boolean)));
+
+  app.post(BASE + '/api/crm/lookup', express.json({ limit: '64kb' }), crmGuard, async function (req, res) {
+    const b = req.body || {}, img = b.mode === 'img', ids = cleanIds(b.ids);
+    if (!ids.length) return res.status(400).json({ error: 'Paste at least one ID' });
+    if (ids.length > MAX_IDS) return res.status(400).json({ error: 'At most ' + MAX_IDS + ' IDs at a time' });
+    const bad = ids.filter(i => !ID_RE.test(i));
+    if (bad.length) return res.status(400).json({ error: 'These don\'t look like IDs: ' + bad.slice(0, 5).join(', ') });
+    if (!config.CLICKHOUSE_URL) return res.status(503).json({ error: 'ClickHouse is not configured' });
+    try {
+      // 1. ID → SKU → enterprise (ClickHouse)
+      let skuOf = {};   // pasted id → sku_id
+      let wrong = [];
+      if (img) {
+        (await chQuery(config, SQL_IMG, ids)).forEach(r => { skuOf[r.id] = r.sku_id; });
+        const miss = ids.filter(i => !skuOf[i]);
+        if (miss.length) wrong = (await chQuery(config, SQL_SKU, miss)).map(r => r.id);   // SKU IDs pasted in Image mode
+      } else {
+        ids.forEach(i => { skuOf[i] = i; });
+      }
+      const skus = Array.from(new Set(Object.values(skuOf).filter(Boolean)));
+      const skuRows = {};
+      if (skus.length) (await chQuery(config, SQL_SKU, skus)).forEach(r => { skuRows[r.id] = r; });
+      // (SKU mode: no ai_image scan for the missing IDs, too heavy; the page just suggests Image IDs mode)
+      const entIds = Array.from(new Set(Object.values(skuRows).map(r => r.enterprise_id).filter(Boolean)));
+      const entName = {};
+      if (entIds.length) (await chQuery(config, SQL_ENT, entIds)).forEach(r => { entName[r.id] = r.name; });
+
+      // 2. per enterprise: admin's "Calculate SKUs" (Spyne, the user's token) → the exact Catalog / 360 lists
+      const byEnt = {};
+      ids.forEach(i => { const r = skuRows[skuOf[i]]; if (r && r.enterprise_id) (byEnt[r.enterprise_id] = byEnt[r.enterprise_id] || []).push(i); });
+      const items = [], groups = [], skipped = [], errors = [];
+      for (const ent of Object.keys(byEnt)) {
+        const entIdsList = byEnt[ent];
+        let d;
+        try {
+          d = await spyneAsUser(req, '/console/v1/reprocess/get-sku-status', img
+            ? { enterpriseId: ent, isCatalogReprocess: true, is360SpinReprocess: true, imageIdList: entIdsList, isImageIdReprocess: true }
+            : { enterpriseId: ent, isCatalogReprocess: !!b.catalog, is360SpinReprocess: !!b.spin, skuIdList: entIdsList });
+        } catch (e) { errors.push({ enterpriseId: ent, enterpriseName: entName[ent] || ent, error: e.message }); }
+        const cat = new Set(((d && d.catalogList) || []).map(x => x.sku_id));
+        const spin = new Set(((d && d.threeSixtyList) || []).map(x => x.sku_id));
+        const imgs = new Set(((d && d.catalogImageList) || []).map(x => (x && (x.image_id || x.imageId)) || x));
+        const keep = [];
+        entIdsList.forEach(i => {
+          const r = skuRows[skuOf[i]];
+          let type = img ? 'Image' : (cat.has(i) ? 'Catalog' : spin.has(i) ? '360 Spin' : (String(r.is_360) === '1' || String(r.is_360) === 'true' ? '360 Spin' : 'Catalog'));
+          const ok = d && (img ? (imgs.size ? imgs.has(i) : true) : (cat.has(i) || spin.has(i)));
+          if (ok) keep.push(i); else if (d) skipped.push(i);
+          items.push({ id: i, enterpriseId: ent, enterpriseName: entName[ent] || ent, type: type, crmStatus: r.crm_status, skipped: !!d && !ok });
+        });
+        if (keep.length) groups.push({ enterpriseId: ent, enterpriseName: entName[ent] || ent, ids: keep });
+      }
+      const notFound = ids.filter(i => !(skuRows[skuOf[i]] && skuRows[skuOf[i]].enterprise_id));
+      notFound.forEach(i => items.push({ id: i, hint: img
+        ? (wrong.indexOf(i) >= 0 ? 'This is a SKU ID: switch to SKU IDs' : 'Not found in images of the last ' + IMAGE_DAYS + ' days')
+        : 'Not found. If this is an Image ID, switch to Image IDs' }));
+      console.log('[vin-migration] crm lookup by ' + req.vmEmail + ': ' + ids.length + ' ' + (img ? 'images' : 'SKUs') + ', ' + groups.length + ' enterprise(s), ' + notFound.length + ' not found');
+      res.json({ items: items, groups: groups, notFound: notFound, skipped: skipped, errors: errors });
+    } catch (e) {
+      console.error('[vin-migration] crm lookup failed:', e.message);
+      res.status(502).json({ error: 'Lookup failed: ' + e.message });
+    }
+  });
+
+  app.post(BASE + '/api/crm/update', express.json({ limit: '64kb' }), crmGuard, async function (req, res) {
+    const b = req.body || {}, img = b.mode === 'img', ids = cleanIds(b.ids), st = String(b.crmStatus || ''), reason = String(b.reason || '').trim().slice(0, 500);
+    if (!(st in CRM_STATUSES)) return res.status(400).json({ error: 'Choose a CRM status' });
+    if (CRM_STATUSES[st] && !reason) return res.status(400).json({ error: 'A reason is required for ' + st });
+    if (!/^[A-Za-z0-9_-]{2,100}$/.test(String(b.enterpriseId || ''))) return res.status(400).json({ error: 'Bad enterprise' });
+    if (!ids.length || ids.length > MAX_IDS || ids.some(i => !ID_RE.test(i))) return res.status(400).json({ error: 'Bad ID list' });
+    try {
+      const body = Object.assign({ enterpriseId: b.enterpriseId, emailId: req.vmEmail, crmStatus: st }, reason ? { reason: reason } : {}, img ? { imageIdList: ids } : { skuIdList: ids });
+      await spyneAsUser(req, '/console/v1/sku/update-sku-crm-status', body);
+      console.log('[vin-migration] crm update by ' + req.vmEmail + ': enterprise ' + b.enterpriseId + ', ' + ids.length + ' ' + (img ? 'images' : 'SKUs') + ' → ' + st + (reason ? ' (reason given)' : ''));
+      res.json({ ok: true });
+    } catch (e) {
+      console.error('[vin-migration] crm update failed:', e.message);
+      res.status(e.status === 401 || e.status === 403 ? e.status : 502).json({ error: e.message });
     }
   });
 }

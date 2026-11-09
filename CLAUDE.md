@@ -123,6 +123,13 @@ Spyne Delivery Metrics dashboard.
   token `Bearer base64({authKey, deviceId, enterprise_id, team_id})`. Spyne sends `authKey` encrypted:
   `SPYNE_AUTHKEY_SECRET` (APP_SECRETS) decrypts it. The token lives in the tab (sessionStorage), never in the URL.
 - 10 login tries per IP per minute. Logs `[vin-migration] <email>: signed in / not a Spyne console user`.
+- **CRM Status** (button on the page, 2026-11-09): change `crm_status` by SKU IDs or Image IDs, the same calls as
+  admin.spyne.ai CS Tools → CRM Status, made with the user's own Spyne token: per enterprise
+  `console/v1/reprocess/get-sku-status` (Calculate SKUs) then `console/v1/sku/update-sku-crm-status`
+  (`emailId` = the signed-in email). The enterprise comes from ClickHouse (`eventila.ai_sku`; images via
+  `eventila.ai_image`, **last 90 days only**: unbounded it reads ~47 GB, query-doctor block). Statuses: qc_unassigned,
+  qc_done, qc_rejected and editing_unassigned (the last two need a reason). Needs the `vm_sess` cookie set by
+  `/api/login` (signed with AUTH_SECRET, 12 h); max 500 IDs per lookup. Logs `[vin-migration] crm …`.
 
 ## Auth
 
