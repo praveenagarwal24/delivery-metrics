@@ -2502,16 +2502,38 @@ function crmReview() {
 async function crmUpdate() {
   var st = document.getElementById('crmStatus').value, reason = document.getElementById('crmReason').value.trim();
   document.getElementById('crmConfirm').style.display = 'none';
-  var go = document.getElementById('crmGo'); go.disabled = true; go.textContent = 'Changing…';
-  var out = [];
-  for (var i = 0; i < CRM.found.groups.length; i++) {
-    var g = CRM.found.groups[i];
-    try { await crmApi('update', { mode: CRM.mode, enterpriseId: g.enterpriseId, ids: g.ids, crmStatus: st, reason: reason }); out.push([g, true, 'Changed to ' + CRM_LABEL[st]]); log('ok', 'CRM Status: ' + g.enterpriseName + ' · ' + g.ids.length + ' → ' + st); }
-    catch (e) { out.push([g, false, e.message]); log('err', 'CRM Status: ' + g.enterpriseName + ' failed: ' + e.message); }
+  var go = document.getElementById('crmGo'); go.disabled = true;
+  var groups = CRM.found.groups, out = new Array(groups.length), next = 0, done = 0;
+  var tb = document.getElementById('crmResRows'); document.getElementById('crmResult').style.display = '';
+  function paint() {
+    tb.innerHTML = groups.map(function (g, k) {
+      var o = out[k];
+      if (!o) return '<tr><td>' + crmEsc(g.enterpriseName) + '</td><td>' + g.ids.length + '</td><td class="warn">…working</td></tr>';
+      if (o.error) return '<tr><td>' + crmEsc(g.enterpriseName) + '</td><td>' + g.ids.length + '</td><td class="bad">' + crmEsc(o.error) + '</td></tr>';
+      var parts = [];
+      if (o.changed.length) parts.push('<span class="ok">Changed ' + o.changed.length + '</span>');
+      if (o.already.length) parts.push('<span class="warn">Already ' + CRM_LABEL[st] + ': ' + o.already.length + '</span>');
+      o.failed.forEach(function (f) { parts.push('<span class="bad">Failed ' + f.ids.length + ': ' + crmEsc(f.error) + '</span>'); });
+      return '<tr><td>' + crmEsc(g.enterpriseName) + '</td><td>' + g.ids.length + '</td><td>' + parts.join(' · ') + '</td></tr>';
+    }).join('');
+    go.textContent = done < groups.length ? 'Changing… ' + done + '/' + groups.length : 'Change status';
   }
-  document.getElementById('crmResRows').innerHTML = out.map(function (o) { return '<tr><td>' + crmEsc(o[0].enterpriseName) + '</td><td>' + o[0].ids.length + '</td><td class="' + (o[1] ? 'ok' : 'bad') + '">' + crmEsc(o[2]) + '</td></tr>'; }).join('');
-  document.getElementById('crmResult').style.display = '';
-  go.textContent = 'Change status'; crmReasonRule();
+  paint();
+  async function worker() {
+    while (next < groups.length) {
+      var k = next++, g = groups[k];
+      try {
+        var r = await crmApi('update', { mode: CRM.mode, enterpriseId: g.enterpriseId, ids: g.ids, crmStatus: st, reason: reason });
+        out[k] = r;
+        log(r.failed.length ? 'err' : 'ok', 'CRM Status: ' + g.enterpriseName + ' · changed ' + r.changed.length + ', already ' + r.already.length + (r.failed.length ? ', failed ' + r.failed.reduce(function (a, f) { return a + f.ids.length; }, 0) + ' (' + r.failed[0].error + ')' : ''));
+      } catch (e) { out[k] = { error: e.message }; log('err', 'CRM Status: ' + g.enterpriseName + ' failed: ' + e.message); }
+      done++; paint();
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);   // 3 enterprises at a time
+  var tot = out.reduce(function (a, o) { if (o && !o.error) { a.c += o.changed.length; a.a += o.already.length; a.f += o.failed.reduce(function (x, f) { return x + f.ids.length; }, 0); } else if (o) a.e++; return a; }, { c: 0, a: 0, f: 0, e: 0 });
+  log('blue', 'CRM Status done: changed ' + tot.c + ', already ' + tot.a + ', failed ' + tot.f + (tot.e ? ', ' + tot.e + ' enterprise(s) with errors' : ''));
+  crmReasonRule();
 }
 </script>
 </body>
