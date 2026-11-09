@@ -23,12 +23,16 @@
     --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   }
   *{box-sizing:border-box;margin:0;padding:0;}
-  /* CRM Status panel */
-  .crm-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;z-index:300;padding:40px 16px;overflow-y:auto;}
-  .crm{background:var(--surface);border:1px solid var(--border2);border-radius:14px;width:min(860px,100%);padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
-  .crm h2{font-size:17px;margin-bottom:2px}
-  .crm .sub{color:var(--muted);font-size:12.5px;margin-bottom:16px}
-  .crm .row{margin-bottom:14px}
+  /* CRM Status: a card in the main column (above the Activity Log); .main.crm-open hides the rest */
+  .main.crm-open > :not(.stats):not(#crmCard):not(.log-wrap){display:none!important;}
+  #cap-crm.crm-on{border-color:var(--blue)!important;color:var(--blue)!important;background:var(--blue-dim)!important;}
+  .crm{background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:16px 18px;margin-bottom:16px;display:grid;gap:14px;}
+  .crm-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .crm h2{font-size:15px;margin:0}
+  .crm .sub{color:var(--muted);font-size:12px}
+  .crm-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
+  .crm-col{display:grid;gap:10px;align-content:start;min-width:0}
+  @media(max-width:900px){.crm-grid{grid-template-columns:1fr}}
   .crm .lbl{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--hint);text-transform:uppercase;margin-bottom:6px}
   .crm .seg{display:inline-flex;border:1px solid var(--border2);border-radius:8px;overflow:hidden}
   .crm .seg button{background:none;border:none;color:var(--muted);padding:6px 14px;font-size:12.5px;cursor:pointer}
@@ -36,14 +40,18 @@
   .crm textarea,.crm select{width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:8px;padding:9px 11px;color:var(--text);font-size:12.5px;font-family:var(--mono);outline:none}
   .crm textarea:focus,.crm select:focus{border-color:var(--blue)}
   .crm .chk{display:inline-flex;align-items:center;gap:6px;margin-right:16px;font-size:12.5px;color:var(--text)}
-  .crm table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
-  .crm th{text-align:left;color:var(--hint);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border)}
-  .crm td{padding:6px 8px;border-bottom:1px solid var(--border);font-family:var(--mono)}
+  .crm-tbl{max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px}
+  .crm table{width:100%;border-collapse:collapse;font-size:12px}
+  .crm th{position:sticky;top:0;background:var(--surface2);text-align:left;color:var(--hint);font-weight:600;padding:6px 8px}
+  .crm td{padding:6px 8px;border-top:1px solid var(--border);font-family:var(--mono);white-space:nowrap}
   .crm .ok{color:var(--green)} .crm .bad{color:var(--red)} .crm .warn{color:var(--amber)}
-  .crm .sum{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+  .crm .sum{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
   .crm .chip{background:var(--surface2);border-radius:99px;padding:3px 10px;font-size:11.5px;color:var(--muted)}
-  .crm .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
-  .crm .confirm{background:var(--blue-dim);border:1px solid var(--blue);border-radius:10px;padding:12px 14px;margin-top:12px;font-size:13px;display:none}
+  .crm .chip.ok{color:var(--green);background:var(--green-dim)} .crm .chip.bad{color:var(--red);background:var(--red-dim)} .crm .chip.warn{color:var(--amber)}
+  .crm .confirm{background:var(--blue-dim);border:1px solid var(--blue);border-radius:10px;padding:10px 12px;font-size:13px;display:none;}
+  .crm .confirm[style*="block"]{display:flex!important;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+  .crm-done{border:1px solid var(--border2);border-radius:10px;padding:12px;background:var(--bg);display:grid;gap:8px}
+  .crm-done-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
   body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;min-height:100vh;}
   .topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;}
   .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;}
@@ -334,6 +342,55 @@
     <div class="stat"><div class="stat-lbl">Spyne Submitted</div><div class="stat-val amber" id="sSpyne">0</div></div>
     <div class="stat"><div class="stat-lbl">Errors</div><div class="stat-val red" id="sErrors">0</div></div>
   </div>
+
+  <!-- CRM Status: opens here, above the Activity Log (no popup). While open, the Processing Queue is hidden. -->
+  <section class="crm" id="crmCard" style="display:none" aria-labelledby="crmTitle">
+    <div class="crm-h">
+      <div><h2 id="crmTitle">CRM Status</h2><div class="sub">Enterprise is found from each ID. Your own Spyne login makes the change.</div></div>
+      <button class="btn sm" onclick="crmClose()" aria-label="Close CRM Status">✕</button>
+    </div>
+    <div class="crm-grid">
+      <div class="crm-col">
+        <div><div class="lbl">Change by</div>
+          <div class="seg" role="group" aria-label="Change by"><button id="crmModeSku" class="on" onclick="crmMode('sku')">SKU IDs</button><button id="crmModeImg" onclick="crmMode('img')">Image IDs</button></div>
+        </div>
+        <div><div class="lbl" id="crmIdsLbl">SKU IDs</div>
+          <textarea id="crmIds" rows="5" aria-labelledby="crmIdsLbl" placeholder="One per line, or separated by commas / spaces"></textarea>
+        </div>
+        <div id="crmProdRow">
+          <label class="chk"><input type="checkbox" id="crmCat" checked> Catalog</label>
+          <label class="chk"><input type="checkbox" id="crmSpin" checked> 360 Spin</label>
+        </div>
+        <div><button class="btn" onclick="crmLookup()" id="crmFind">Find enterprises</button></div>
+      </div>
+      <div class="crm-col">
+        <div><div class="lbl">New CRM status</div>
+          <select id="crmStatus" onchange="crmReasonRule()" aria-label="New CRM status">
+            <option value="">Choose a status</option>
+            <option value="qc_unassigned">QC Unassigned</option>
+            <option value="qc_done">QC Done</option>
+            <option value="qc_rejected">QC Rejected</option>
+            <option value="editing_unassigned">Editing Unassigned</option>
+          </select></div>
+        <div><div class="lbl" id="crmReasonLbl">Reason (required)</div><textarea id="crmReason" rows="2" aria-labelledby="crmReasonLbl" placeholder="Why are you changing it?"></textarea></div>
+        <div><button class="btn primary" id="crmGo" onclick="crmReview()" disabled>Change status</button></div>
+      </div>
+    </div>
+    <div id="crmFound" style="display:none">
+      <div class="lbl">Found</div>
+      <div class="sum" id="crmSum"></div>
+      <div class="crm-tbl"><table><thead><tr><th>ID</th><th>Enterprise</th><th>Type</th><th>Current CRM status</th></tr></thead><tbody id="crmRows"></tbody></table></div>
+    </div>
+    <div class="confirm" id="crmConfirm"></div>
+    <div class="crm-done" id="crmDone" style="display:none">
+      <div class="crm-done-h">
+        <div><b id="crmDoneTitle">Done</b> <span class="sub" id="crmDoneTime"></span></div>
+        <div class="sum" id="crmDoneSum"></div>
+        <button class="btn primary" id="crmCsv" onclick="crmDownload()">⬇ Download result (CSV)</button>
+      </div>
+      <div class="crm-tbl"><table><thead><tr><th>ID</th><th>Enterprise</th><th>Type</th><th>Old status</th><th>New status</th><th>Result</th><th>Note</th></tr></thead><tbody id="crmDoneRows"></tbody></table></div>
+    </div>
+  </section>
 
   <div class="log-wrap">
     <div class="log-head"><span>Activity Log</span><button class="btn sm" onclick="clearLog()">Clear</button></div>
@@ -2384,61 +2441,28 @@ function downloadSampleCSV() {
     </div>
   </div>
 </div>
-<!-- CRM Status panel: IDs → enterprise found automatically → new status (+ reason) → confirm -->
-<div class="crm-bg" id="crmBg" onclick="if(event.target.id==='crmBg')crmClose()">
-  <div class="crm" role="dialog" aria-modal="true" aria-labelledby="crmTitle">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-      <div><h2 id="crmTitle">CRM Status</h2><div class="sub">Change crm_status for SKUs or images. The enterprise is found from each ID; your own Spyne login makes the change.</div></div>
-      <button class="btn sm" onclick="crmClose()">✕</button>
-    </div>
-    <div class="row"><div class="lbl">Change by</div>
-      <div class="seg"><button id="crmModeSku" class="on" onclick="crmMode('sku')">SKU IDs</button><button id="crmModeImg" onclick="crmMode('img')">Image IDs</button></div>
-    </div>
-    <div class="row"><div class="lbl" id="crmIdsLbl">SKU IDs</div>
-      <textarea id="crmIds" rows="5" placeholder="One per line, or separated by commas / spaces"></textarea>
-    </div>
-    <div class="row" id="crmProdRow"><div class="lbl">Change status for</div>
-      <label class="chk"><input type="checkbox" id="crmCat" checked> Catalog</label>
-      <label class="chk"><input type="checkbox" id="crmSpin" checked> 360 Spin</label>
-    </div>
-    <div class="row"><button class="btn" onclick="crmLookup()" id="crmFind">Find enterprises</button></div>
-    <div class="row" id="crmFound" style="display:none">
-      <div class="lbl">Found</div>
-      <div class="sum" id="crmSum"></div>
-      <div style="max-height:260px;overflow:auto"><table><thead><tr><th>ID</th><th>Enterprise</th><th>Type</th><th>Current CRM status</th></tr></thead><tbody id="crmRows"></tbody></table></div>
-    </div>
-    <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div><div class="lbl">New CRM status</div>
-        <select id="crmStatus" onchange="crmReasonRule()">
-          <option value="">Choose a status</option>
-          <option value="qc_unassigned">QC Unassigned</option>
-          <option value="qc_done">QC Done</option>
-          <option value="qc_rejected">QC Rejected (reason required)</option>
-          <option value="editing_unassigned">Editing Unassigned (reason required)</option>
-        </select></div>
-      <div><div class="lbl" id="crmReasonLbl">Reason (optional)</div><textarea id="crmReason" rows="1" placeholder="Why are you changing it?"></textarea></div>
-    </div>
-    <div class="confirm" id="crmConfirm"></div>
-    <div class="row" id="crmResult" style="display:none"><div class="lbl">Result</div><table><thead><tr><th>Enterprise</th><th>IDs</th><th>Result</th></tr></thead><tbody id="crmResRows"></tbody></table></div>
-    <div class="actions">
-      <button class="btn" onclick="crmClose()">Close</button>
-      <button class="btn primary" id="crmGo" onclick="crmReview()" disabled>Change status</button>
-    </div>
-  </div>
-</div>
 <script>
 /* ════════════════════════════════════════════
-   CRM STATUS — /vin-migration/api/crm/lookup + /crm/update (vinmig.js)
+   CRM STATUS — in the page (above the Activity Log); /vin-migration/api/crm/lookup + /crm/update (vinmig.js)
    ════════════════════════════════════════════ */
-var CRM = { mode: 'sku', found: null };
+var CRM = { mode: 'sku', found: null, run: null };
 var CRM_LABEL = { qc_unassigned: 'QC Unassigned', qc_done: 'QC Done', qc_rejected: 'QC Rejected', editing_unassigned: 'Editing Unassigned' };
-var CRM_NEEDS_REASON = { qc_rejected: 1, editing_unassigned: 1 };
+var CRM_NEEDS_REASON = { qc_unassigned: 1, qc_done: 1, qc_rejected: 1, editing_unassigned: 1 };   // owner: a reason for every change
 function crmEsc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+function crmMain() { return document.querySelector('.main'); }
 function crmOpen() {
   if (!loginToken) { log('err', 'CRM Status: sign in with Google first (left panel)'); vmShowSignIn('Sign in with Google first, then open CRM Status.', true); return; }
-  document.getElementById('crmBg').style.display = 'flex';
+  if (document.getElementById('crmCard').style.display !== 'none') { crmClose(); return; }   // the button toggles
+  document.getElementById('crmCard').style.display = '';
+  crmMain().classList.add('crm-open');
+  document.getElementById('cap-crm').classList.add('crm-on');
+  document.getElementById('crmCard').scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
-function crmClose() { document.getElementById('crmBg').style.display = 'none'; }
+function crmClose() {
+  document.getElementById('crmCard').style.display = 'none';
+  crmMain().classList.remove('crm-open');
+  document.getElementById('cap-crm').classList.remove('crm-on');
+}
 function crmMode(m) {
   CRM.mode = m;
   document.getElementById('crmModeSku').className = m === 'sku' ? 'on' : '';
@@ -2449,17 +2473,17 @@ function crmMode(m) {
 }
 function crmResetFound() {
   CRM.found = null;
-  ['crmFound', 'crmConfirm', 'crmResult'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+  ['crmFound', 'crmConfirm'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
   crmReasonRule();
 }
-['crmIds', 'crmCat', 'crmSpin'].forEach(function (id) { document.getElementById(id).addEventListener('input', crmResetFound); document.getElementById(id).addEventListener('change', crmResetFound); });
+['crmIds', 'crmCat', 'crmSpin'].forEach(function (id) { var el = document.getElementById(id); el.addEventListener('input', crmResetFound); el.addEventListener('change', crmResetFound); });
 document.getElementById('crmReason').addEventListener('input', crmReasonRule);
 function crmIds() { return Array.from(new Set(document.getElementById('crmIds').value.split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean))); }
 function crmReasonRule() {
   var st = document.getElementById('crmStatus').value, need = !!CRM_NEEDS_REASON[st];
-  document.getElementById('crmReasonLbl').textContent = need ? 'Reason (required)' : 'Reason (optional)';
   var ok = CRM.found && CRM.found.groups.length && st && (!need || document.getElementById('crmReason').value.trim());
-  document.getElementById('crmGo').disabled = !ok;
+  document.getElementById('crmGo').disabled = !ok || !!CRM.busy;
+  if (CRM.found && document.getElementById('crmConfirm').style.display === 'block') crmReview();   // keep the counts in step
 }
 async function crmApi(path, body) {
   var r = await fetch('/vin-migration/api/crm/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Spyne-Token': 'Bearer ' + loginToken }, body: JSON.stringify(body) });
@@ -2489,12 +2513,16 @@ async function crmLookup() {
   } catch (e) { log('err', 'CRM Status lookup failed: ' + e.message); document.getElementById('crmSum').innerHTML = '<span class="chip bad">' + crmEsc(e.message) + '</span>'; document.getElementById('crmRows').innerHTML = ''; document.getElementById('crmFound').style.display = ''; }
   finally { btn.disabled = false; btn.textContent = 'Find enterprises'; crmReasonRule(); }
 }
+function crmItem(id) { return (CRM.found.items || []).filter(function (it) { return it.id === id; })[0] || {}; }
 function crmReview() {
-  var st = document.getElementById('crmStatus').value, f = CRM.found, n = f.groups.reduce(function (a, g) { return a + g.ids.length; }, 0);
+  var st = document.getElementById('crmStatus').value, f = CRM.found; if (!f || !st) return;
+  var all = [].concat.apply([], f.groups.map(function (g) { return g.ids; }));
+  var already = all.filter(function (id) { return crmItem(id).crmStatus === st; }).length, n = all.length - already;
   var box = document.getElementById('crmConfirm');
-  box.innerHTML = 'Change <b>' + n + '</b> ' + (CRM.mode === 'sku' ? 'SKUs' : 'images') + ' in <b>' + f.groups.length + '</b> enterprise(s) to <b>' + CRM_LABEL[st] + '</b>?' +
-    (f.notFound.length ? ' <span class="bad">' + f.notFound.length + ' not-found ID(s) are left out.</span>' : '') +
-    '<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn sm" id="crmNo">Cancel</button><button class="btn sm primary" id="crmYes">Yes, change</button></div>';
+  box.innerHTML = '<span>Change <b>' + n + '</b> ' + (CRM.mode === 'sku' ? 'SKUs' : 'images') + ' in <b>' + f.groups.length + '</b> enterprise(s) to <b>' + CRM_LABEL[st] + '</b>?' +
+    (already ? ' <span class="warn">' + already + ' already ' + (already === 1 ? 'has' : 'have') + ' it and ' + (already === 1 ? 'is' : 'are') + ' skipped.</span>' : '') +
+    (f.notFound.length ? ' <span class="bad">' + f.notFound.length + ' not-found ID(s) are left out.</span>' : '') + '</span>' +
+    '<span style="display:flex;gap:8px"><button class="btn sm" id="crmNo">Cancel</button><button class="btn sm primary" id="crmYes">Yes, change</button></span>';
   box.style.display = 'block';
   document.getElementById('crmNo').onclick = function () { box.style.display = 'none'; };
   document.getElementById('crmYes').onclick = crmUpdate;
@@ -2502,17 +2530,68 @@ function crmReview() {
 async function crmUpdate() {
   var st = document.getElementById('crmStatus').value, reason = document.getElementById('crmReason').value.trim();
   document.getElementById('crmConfirm').style.display = 'none';
-  var go = document.getElementById('crmGo'); go.disabled = true; go.textContent = 'Changing…';
-  var out = [];
-  for (var i = 0; i < CRM.found.groups.length; i++) {
-    var g = CRM.found.groups[i];
-    try { await crmApi('update', { mode: CRM.mode, enterpriseId: g.enterpriseId, ids: g.ids, crmStatus: st, reason: reason }); out.push([g, true, 'Changed to ' + CRM_LABEL[st]]); log('ok', 'CRM Status: ' + g.enterpriseName + ' · ' + g.ids.length + ' → ' + st); }
-    catch (e) { out.push([g, false, e.message]); log('err', 'CRM Status: ' + g.enterpriseName + ' failed: ' + e.message); }
+  var go = document.getElementById('crmGo'); CRM.busy = true; go.disabled = true;
+  var groups = CRM.found.groups, out = new Array(groups.length), next = 0, done = 0;
+  async function worker() {
+    while (next < groups.length) {
+      var k = next++, g = groups[k];
+      try {
+        var r = await crmApi('update', { mode: CRM.mode, enterpriseId: g.enterpriseId, ids: g.ids, crmStatus: st, reason: reason });
+        out[k] = r;
+        log(r.failed.length ? 'err' : 'ok', 'CRM Status: ' + g.enterpriseName + ' · changed ' + r.changed.length + ', already ' + CRM_LABEL[st] + ' ' + r.already.length + (r.failed.length ? ', failed ' + r.failed.reduce(function (a, f) { return a + f.ids.length; }, 0) + ' (' + r.failed[0].error + ')' : ''));
+      } catch (e) { out[k] = { error: e.message }; log('err', 'CRM Status: ' + g.enterpriseName + ' failed: ' + e.message); }
+      done++; go.textContent = 'Changing… ' + done + '/' + groups.length;
+    }
   }
-  document.getElementById('crmResRows').innerHTML = out.map(function (o) { return '<tr><td>' + crmEsc(o[0].enterpriseName) + '</td><td>' + o[0].ids.length + '</td><td class="' + (o[1] ? 'ok' : 'bad') + '">' + crmEsc(o[2]) + '</td></tr>'; }).join('');
-  document.getElementById('crmResult').style.display = '';
-  go.textContent = 'Change status'; crmReasonRule();
+  go.textContent = 'Changing… 0/' + groups.length;
+  await Promise.all([worker(), worker(), worker()]);   // 3 enterprises at a time
+  // one row per pasted ID, for the Done box and the CSV
+  var res = {};
+  groups.forEach(function (g, k) {
+    var o = out[k] || {};
+    if (o.error) { g.ids.forEach(function (id) { res[id] = ['failed', o.error]; }); return; }
+    (o.changed || []).forEach(function (id) { res[id] = ['changed', '']; });
+    (o.already || []).forEach(function (id) { res[id] = ['skipped', 'already ' + st]; });
+    (o.failed || []).forEach(function (f) { f.ids.forEach(function (id) { res[id] = ['failed', f.error]; }); });
+  });
+  var now = new Date(), rows = CRM.found.items.map(function (it) {
+    var r = res[it.id] || (it.enterpriseId ? (it.skipped ? ['left out', 'type unticked / not in Spyne\'s list'] : ['failed', 'no answer']) : ['not found', it.hint || '']);
+    var newSt = r[0] === 'changed' ? st : (it.crmStatus || '');
+    return { id: it.id, enterprise: it.enterpriseName || '', type: it.type || '', old_status: it.crmStatus || '', new_status: r[0] === 'not found' ? '' : newSt, result: r[0], note: r[1] };
+  });
+  CRM.run = { rows: rows, status: st, reason: reason, at: now, by: (function () { try { return (JSON.parse(sessionStorage.getItem('vm_session') || '{}').email) || ''; } catch (e) { return ''; } })() };
+  var cnt = function (x) { return rows.filter(function (r) { return r.result === x; }).length; };
+  var c = { changed: cnt('changed'), skipped: cnt('skipped'), failed: cnt('failed'), nf: cnt('not found'), lo: cnt('left out') };
+  document.getElementById('crmDoneTime').textContent = '· ' + now.toLocaleTimeString() + ' · ' + CRM_LABEL[st];
+  document.getElementById('crmDoneSum').innerHTML = '<span class="chip ok">Changed ' + c.changed + '</span>' +
+    (c.skipped ? '<span class="chip warn">Skipped, already ' + CRM_LABEL[st] + ' ' + c.skipped + '</span>' : '') +
+    (c.failed ? '<span class="chip bad">Failed ' + c.failed + '</span>' : '') + (c.nf ? '<span class="chip bad">Not found ' + c.nf + '</span>' : '') +
+    (c.lo ? '<span class="chip warn">Left out ' + c.lo + '</span>' : '');
+  var cls = { changed: 'ok', skipped: 'warn', 'left out': 'warn' };
+  document.getElementById('crmDoneRows').innerHTML = rows.map(function (r) {
+    return '<tr><td>' + crmEsc(r.id) + '</td><td>' + crmEsc(r.enterprise) + '</td><td>' + crmEsc(r.type) + '</td><td>' + crmEsc(r.old_status) + '</td><td>' + crmEsc(r.new_status) + '</td><td class="' + (cls[r.result] || 'bad') + '">' + crmEsc(r.result) + '</td><td>' + crmEsc(r.note) + '</td></tr>';
+  }).join('');
+  document.getElementById('crmDone').style.display = '';
+  document.getElementById('crmDone').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  log('blue', 'CRM Status done: changed ' + c.changed + ', skipped (already) ' + c.skipped + ', failed ' + c.failed + ', not found ' + c.nf);
+  CRM.busy = false; go.textContent = 'Change status'; crmReasonRule();
+}
+function crmDownload() {
+  var run = CRM.run; if (!run) return;
+  var cols = ['id', 'enterprise', 'type', 'old_status', 'new_status', 'result', 'note', 'run_by', 'reason', 'run_at'];
+  var at = run.at.toISOString();
+  var cell = function (v) { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var csv = [cols.join(',')].concat(run.rows.map(function (r) {
+    return cols.map(function (c) { return cell(c === 'run_by' ? run.by : c === 'reason' ? run.reason : c === 'run_at' ? at : r[c]); }).join(',');
+  })).join('\n');
+  var p = function (n) { return String(n).padStart(2, '0'); }, d = run.at;
+  var name = 'crm-status_' + run.status + '_' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.csv';
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  log('ok', 'CRM Status: downloaded ' + name + ' (' + run.rows.length + ' rows)');
 }
 </script>
+
 </body>
 </html>

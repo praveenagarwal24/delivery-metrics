@@ -130,6 +130,15 @@ Spyne Delivery Metrics dashboard.
   `eventila.ai_image`, **last 90 days only**: unbounded it reads ~47 GB, query-doctor block). Statuses: qc_unassigned,
   qc_done, qc_rejected and editing_unassigned (the last two need a reason). Needs the `vm_sess` cookie set by
   `/api/login` (signed with AUTH_SECRET, 12 h); max 500 IDs per lookup. Logs `[vin-migration] crm …`.
+- CRM speed/safety (2026-11-09, after the first live run): Spyne calls run 5 at a time (lookup) and the page
+  sends 3 enterprises at a time; CRM has its own limit (120 calls/IP/min). Update per enterprise: SKUs already at
+  the target status (Spyne's own get-sku-status) are left out ("already"), because Spyne refuses a whole batch for
+  one such SKU; if Spyne still names some ("CRM status is already 'x' for SKU(s) …") they are dropped and the
+  batch retried once; batches of 25; after a 504/timeout the status is re-read to report what really changed.
+- CRM UI (2026-11-10, owner): opens inside the page above the Activity Log (no popup; `.main.crm-open` hides
+  the Processing Queue), a **reason is required for every status** (page and server), and after a run a Done box
+  shows one row per ID with a **Download result (CSV)** (id, enterprise, type, old_status, new_status, result,
+  note, run_by, reason, run_at; made in the browser, nothing stored).
 
 ## Auth
 

@@ -111,8 +111,23 @@ const IMAGE_DAYS = 90;
 const SQL_IMG = `SELECT image_id AS id, any(sku_id) AS sku_id FROM eventila.ai_image
   WHERE created_on >= now() - INTERVAL ${IMAGE_DAYS} DAY AND image_id IN {ids:Array(String)} GROUP BY image_id`;
 const SQL_ENT = `SELECT enterprise_id AS id, any(name) AS name FROM eventila.enterprise_details WHERE enterprise_id IN {ids:Array(String)} GROUP BY enterprise_id`;
-const CRM_STATUSES = { qc_unassigned: 0, qc_done: 0, qc_rejected: 1, editing_unassigned: 1 };   // 1 = reason required
+const CRM_STATUSES = { qc_unassigned: 1, qc_done: 1, qc_rejected: 1, editing_unassigned: 1 };   // 1 = reason required (owner 2026-11-10: every change needs a reason)
 const ID_RE = /^[A-Za-z0-9_-]{3,100}$/, MAX_IDS = 500;
+const CRM_PER_MINUTE = 120;   // CRM calls per IP per minute (signed-in only); the login button keeps PER_MINUTE
+const SPYNE_PARALLEL = 5;     // Spyne calls at the same time (one per enterprise)
+const UPDATE_CHUNK = 25;      // IDs per update call: big batches made Spyne time out (504, 2026-11-09)
+// run fn over items, at most n at a time, results in the same order
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
+  return out;
+}
+const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+// Spyne refuses a whole batch when some IDs already have the status: "CRM status is already 'x' for SKU(s) a, b"
+function alreadyIds(msg) {
+  const m = /already\s+'?([a-z_]+)'?\s+for\s+(?:sku|image)[^A-Za-z0-9]*\(?s?\)?\s*:?\s*([A-Za-z0-9_,\s-]+)/i.exec(String(msg || ''));
+  return m ? m[2].split(/[\s,]+/).filter(x => ID_RE.test(x)) : [];
+}
 
 function mount(app, config) {
   const API = String(config.SPYNE_API || 'https://api.spyne.ai').replace(/\/+$/, '');
@@ -178,12 +193,18 @@ function mount(app, config) {
   });
 
   // ── CRM Status ──
+  const crmHits = new Map();
+  const crmLimited = ip => {
+    const now = Date.now(), list = (crmHits.get(ip) || []).filter(t => now - t < 60000);
+    list.push(now); crmHits.set(ip, list);
+    return list.length > CRM_PER_MINUTE;
+  };
   const crmGuard = function (req, res, next) {
     res.set('Cache-Control', 'no-store');
     const email = readSess(config.AUTH_SECRET, req);
     const tok = String(req.get('X-Spyne-Token') || '');
     if (!email || !/^Bearer [A-Za-z0-9+/=_-]{20,}$/.test(tok)) return res.status(401).json({ error: 'Sign in again (Continue with Google)' });
-    if (limited(req.ip)) return res.status(429).json({ error: 'Too many requests, wait a minute' });
+    if (crmLimited(req.ip)) return res.status(429).json({ error: 'Too many requests, wait a minute' });
     req.vmEmail = email; req.spyneToken = tok; next();
   };
   const spyneAsUser = (req, path, body) => spyne(API, path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Authorization: req.spyneToken } });
@@ -219,27 +240,29 @@ function mount(app, config) {
       const byEnt = {};
       ids.forEach(i => { const r = skuRows[skuOf[i]]; if (r && r.enterprise_id) (byEnt[r.enterprise_id] = byEnt[r.enterprise_id] || []).push(i); });
       const items = [], groups = [], skipped = [], errors = [];
-      for (const ent of Object.keys(byEnt)) {
-        const entIdsList = byEnt[ent];
-        let d;
-        try {
-          d = await spyneAsUser(req, '/console/v1/reprocess/get-sku-status', img
-            ? { enterpriseId: ent, isCatalogReprocess: true, is360SpinReprocess: true, imageIdList: entIdsList, isImageIdReprocess: true }
-            : { enterpriseId: ent, isCatalogReprocess: !!b.catalog, is360SpinReprocess: !!b.spin, skuIdList: entIdsList });
-        } catch (e) { errors.push({ enterpriseId: ent, enterpriseName: entName[ent] || ent, error: e.message }); }
-        const cat = new Set(((d && d.catalogList) || []).map(x => x.sku_id));
-        const spin = new Set(((d && d.threeSixtyList) || []).map(x => x.sku_id));
+      // one Spyne call per enterprise, SPYNE_PARALLEL at a time
+      const ents = Object.keys(byEnt);
+      const answers = await pool(ents, SPYNE_PARALLEL, ent => spyneAsUser(req, '/console/v1/reprocess/get-sku-status', img
+        ? { enterpriseId: ent, isCatalogReprocess: true, is360SpinReprocess: true, imageIdList: byEnt[ent], isImageIdReprocess: true }
+        : { enterpriseId: ent, isCatalogReprocess: !!b.catalog, is360SpinReprocess: !!b.spin, skuIdList: byEnt[ent] }).catch(e => ({ __error: e.message })));
+      ents.forEach((ent, k) => {
+        const entIdsList = byEnt[ent], d0 = answers[k], d = d0 && !d0.__error ? d0 : null;
+        if (!d) errors.push({ enterpriseId: ent, enterpriseName: entName[ent] || ent, error: d0 && d0.__error });
+        const live = {};   // Spyne's own current crm_status (fresher than ClickHouse)
+        const cat = new Set(), spin = new Set();
+        ((d && d.catalogList) || []).forEach(x => { cat.add(x.sku_id); live[x.sku_id] = x.crm_status; });
+        ((d && d.threeSixtyList) || []).forEach(x => { spin.add(x.sku_id); live[x.sku_id] = x.crm_status; });
         const imgs = new Set(((d && d.catalogImageList) || []).map(x => (x && (x.image_id || x.imageId)) || x));
         const keep = [];
         entIdsList.forEach(i => {
           const r = skuRows[skuOf[i]];
-          let type = img ? 'Image' : (cat.has(i) ? 'Catalog' : spin.has(i) ? '360 Spin' : (String(r.is_360) === '1' || String(r.is_360) === 'true' ? '360 Spin' : 'Catalog'));
+          const type = img ? 'Image' : (cat.has(i) ? 'Catalog' : spin.has(i) ? '360 Spin' : (String(r.is_360) === '1' || String(r.is_360) === 'true' ? '360 Spin' : 'Catalog'));
           const ok = d && (img ? (imgs.size ? imgs.has(i) : true) : (cat.has(i) || spin.has(i)));
           if (ok) keep.push(i); else if (d) skipped.push(i);
-          items.push({ id: i, enterpriseId: ent, enterpriseName: entName[ent] || ent, type: type, crmStatus: r.crm_status, skipped: !!d && !ok });
+          items.push({ id: i, enterpriseId: ent, enterpriseName: entName[ent] || ent, type: type, crmStatus: live[i] || r.crm_status, skipped: !!d && !ok });
         });
         if (keep.length) groups.push({ enterpriseId: ent, enterpriseName: entName[ent] || ent, ids: keep });
-      }
+      });
       const notFound = ids.filter(i => !(skuRows[skuOf[i]] && skuRows[skuOf[i]].enterprise_id));
       notFound.forEach(i => items.push({ id: i, hint: img
         ? (wrong.indexOf(i) >= 0 ? 'This is a SKU ID: switch to SKU IDs' : 'Not found in images of the last ' + IMAGE_DAYS + ' days')
@@ -258,11 +281,42 @@ function mount(app, config) {
     if (CRM_STATUSES[st] && !reason) return res.status(400).json({ error: 'A reason is required for ' + st });
     if (!/^[A-Za-z0-9_-]{2,100}$/.test(String(b.enterpriseId || ''))) return res.status(400).json({ error: 'Bad enterprise' });
     if (!ids.length || ids.length > MAX_IDS || ids.some(i => !ID_RE.test(i))) return res.status(400).json({ error: 'Bad ID list' });
+    const ent = b.enterpriseId;
+    // current crm_status per SKU from Spyne (SKU mode); images: Spyne tells us via the "already" error
+    const current = async list => {
+      const d = await spyneAsUser(req, '/console/v1/reprocess/get-sku-status', { enterpriseId: ent, isCatalogReprocess: true, is360SpinReprocess: true, skuIdList: list });
+      const m = {}; [].concat(d.catalogList || [], d.threeSixtyList || []).forEach(x => { m[x.sku_id] = x.crm_status; }); return m;
+    };
+    const send = list => spyneAsUser(req, '/console/v1/sku/update-sku-crm-status',
+      Object.assign({ enterpriseId: ent, emailId: req.vmEmail, crmStatus: st }, reason ? { reason: reason } : {}, img ? { imageIdList: list } : { skuIdList: list }));
+    const out = { changed: [], already: [], failed: [] };
     try {
-      const body = Object.assign({ enterpriseId: b.enterpriseId, emailId: req.vmEmail, crmStatus: st }, reason ? { reason: reason } : {}, img ? { imageIdList: ids } : { skuIdList: ids });
-      await spyneAsUser(req, '/console/v1/sku/update-sku-crm-status', body);
-      console.log('[vin-migration] crm update by ' + req.vmEmail + ': enterprise ' + b.enterpriseId + ', ' + ids.length + ' ' + (img ? 'images' : 'SKUs') + ' → ' + st + (reason ? ' (reason given)' : ''));
-      res.json({ ok: true });
+      let todo = ids;
+      if (!img) {   // leave out SKUs that already have the status (Spyne would refuse the whole batch)
+        const cur = await current(ids).catch(() => ({}));
+        out.already = ids.filter(i => cur[i] === st);
+        todo = ids.filter(i => cur[i] !== st);
+      }
+      for (const part of chunks(todo, UPDATE_CHUNK)) {
+        let list = part;
+        for (let attempt = 0; attempt < 2 && list.length; attempt++) {
+          try { await send(list); out.changed.push(...list); list = []; }
+          catch (e) {
+            const al = alreadyIds(e.message).filter(x => list.indexOf(x) >= 0);
+            if (al.length && attempt === 0) { out.already.push(...al); list = list.filter(x => al.indexOf(x) < 0); continue; }   // retry without them
+            if ((e.status === 504 || /timeout|aborted/i.test(e.message)) && !img) {   // did it go through anyway?
+              const cur = await current(list).catch(() => ({}));
+              const done = list.filter(i => cur[i] === st);
+              out.changed.push(...done);
+              const rest = list.filter(i => cur[i] !== st);
+              if (rest.length) out.failed.push({ ids: rest, error: 'Spyne timed out (' + (e.status || 'timeout') + '); these did not change' });
+            } else out.failed.push({ ids: list, error: e.message });
+            list = [];
+          }
+        }
+      }
+      console.log('[vin-migration] crm update by ' + req.vmEmail + ': enterprise ' + ent + ' → ' + st + (reason ? ' (reason given)' : '') + ': changed ' + out.changed.length + ', already ' + out.already.length + ', failed ' + out.failed.reduce((a, f) => a + f.ids.length, 0));
+      res.json(out);
     } catch (e) {
       console.error('[vin-migration] crm update failed:', e.message);
       res.status(e.status === 401 || e.status === 403 ? e.status : 502).json({ error: e.message });
