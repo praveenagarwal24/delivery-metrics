@@ -54,6 +54,7 @@ function startQcRefresh(cfg) {
   setTimeout(function () { buildQcDashboard(cfg); }, 8000);          // after boot
   setInterval(function () { buildQcDashboard(cfg); }, 15 * 60 * 1000); // every 15 min
 }
+const vinmig = require('./vinmig');
 
 /* ---------- configuration: one env var, parsed once, fail fast ---------- */
 
@@ -311,6 +312,9 @@ function logGuidelinesLogin(email, name) {
 
 // Slack webhook for Delivery Guidelines: no session (Slack signs each request instead)
 guidelines.mountPublic(app, config);
+
+// VIN Migration (/vin-migration): anyone with a Spyne console login, via Google; its own sign-in (vinmig.js)
+vinmig.mount(app, config);
 
 /* ----- the gate: a Spyne session is required on every route below ----- */
 
