@@ -111,6 +111,19 @@ Spyne Delivery Metrics dashboard.
   row/image counts. Safe to run again. Admins: `GUIDELINES_ADMINS` (default kishor@spyne.ai).
 - Optional `LOGIN_LOG_URL` / `LOGIN_LOG_SECRET`: guidelines sign-ins are posted to the Google Sheet as before.
 
+## VIN Migration: /vin-migration (vinmig.js, vinmig/page.html)
+
+- Moved from the GitHub Pages tool `nandmodi/vin-upload` (2026-11-09). Bulk VIN upload + enterprise
+  migration; the page still calls that tool's backend (API Gateway `ylyqnhitu9` + Lambdas, ap-south-1).
+- **Outside this app's sign-in gate:** anyone with a Spyne console login may use it (owner's rule).
+  The page has "Continue with Google" only. The browser gets a Google access token (client
+  `VIN_GOOGLE_CLIENT_ID`, default `public/config.json` clientId) and `POST /vin-migration/api/login`
+  logs in to Spyne the way console.spyne.ai does: Google userinfo → `user-management/v1/user/user-exists-v2`
+  (not a Spyne user → 403, never signs up) → `user/login-encrypted` (strategy GOOGLE) → the console's
+  token `Bearer base64({authKey, deviceId, enterprise_id, team_id})`. Spyne sends `authKey` encrypted:
+  `SPYNE_AUTHKEY_SECRET` (APP_SECRETS) decrypts it. The token lives in the tab (sessionStorage), never in the URL.
+- 10 login tries per IP per minute. Logs `[vin-migration] <email>: signed in / not a Spyne console user`.
+
 ## Auth
 
 - **Sign-in is required on every route except `/health` and the auth callback

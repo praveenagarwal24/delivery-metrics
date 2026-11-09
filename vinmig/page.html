@@ -1,0 +1,2362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VIN Migration · Spyne</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root {
+    --bg:#0f1117;--surface:#181b23;--surface2:#1e2230;
+    --border:rgba(255,255,255,0.08);--border2:rgba(255,255,255,0.14);
+    --text:#e8eaf0;--muted:#8b90a0;--hint:#555b6e;
+    --blue:#4f8ef7;--blue-dim:rgba(79,142,247,0.12);
+    --green:#3ecf8e;--green-dim:rgba(62,207,142,0.12);
+    --amber:#f5a623;--amber-dim:rgba(245,166,35,0.12);
+    --red:#f25757;--red-dim:rgba(242,87,87,0.12);
+    --purple:#a78bfa;
+    --radius:10px;--radius-sm:6px;
+    --mono:'SF Mono','Fira Code',monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;min-height:100vh;}
+  .topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 8px var(--blue);}
+  .pill{font-size:11px;padding:2px 10px;border-radius:99px;font-weight:500;}
+  .pill.idle   {background:var(--surface2);color:var(--muted);}
+  .pill.running{background:var(--blue-dim);color:var(--blue);}
+  .pill.done   {background:var(--green-dim);color:var(--green);}
+  .pill.error  {background:var(--red-dim);color:var(--red);}
+  .layout{display:grid;grid-template-columns:300px 1fr;min-height:calc(100vh - 56px);}
+  .sidebar{background:var(--surface);border-right:1px solid var(--border);padding:20px;overflow-y:auto;height:calc(100vh - 56px);position:sticky;top:56px;}
+  .main{padding:24px;overflow-y:auto;}
+  .s-title{font-size:10px;font-weight:700;letter-spacing:0.1em;color:var(--hint);text-transform:uppercase;margin-bottom:12px;}
+  .s-section{margin-bottom:22px;padding-bottom:22px;border-bottom:1px solid var(--border);}
+  .s-section:last-child{border-bottom:none;}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;}
+  .field input{width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text);font-size:13px;outline:none;font-family:var(--mono);}
+  .field input:focus{border-color:var(--blue);}
+  .field .hint{font-size:11px;margin-top:3px;}
+  .field .hint.ok{color:var(--green);}
+  .field .hint.err{color:var(--red);}
+  .field .hint.muted{color:var(--hint);}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    padding:9px 16px;border-radius:8px;
+    border:1px solid rgba(255,255,255,0.1);
+    background:linear-gradient(180deg,rgba(255,255,255,0.07) 0%,rgba(255,255,255,0.03) 100%);
+    color:var(--text);font-size:12.5px;font-family:var(--sans);font-weight:500;
+    cursor:pointer;transition:all 0.15s;white-space:nowrap;
+    box-shadow:0 1px 2px rgba(0,0,0,0.3),inset 0 1px 0 rgba(255,255,255,0.06);
+    letter-spacing:0.01em;
+  }
+  .btn:hover:not(:disabled){
+    background:linear-gradient(180deg,rgba(255,255,255,0.11) 0%,rgba(255,255,255,0.05) 100%);
+    border-color:rgba(255,255,255,0.18);
+    box-shadow:0 2px 8px rgba(0,0,0,0.35),inset 0 1px 0 rgba(255,255,255,0.08);
+    transform:translateY(-1px);
+  }
+  .btn:active:not(:disabled){transform:translateY(0) !important;box-shadow:0 1px 2px rgba(0,0,0,0.3) !important;}
+  .btn:disabled{opacity:0.35;cursor:not-allowed;}
+  .btn.full{width:100%;margin-bottom:7px;}
+  .btn.primary{
+    background:linear-gradient(180deg,#5c9aff 0%,#3b7ef8 100%);
+    border-color:rgba(91,153,255,0.5);
+    color:#fff;font-weight:600;
+    box-shadow:0 2px 10px rgba(59,126,248,0.4),inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .btn.primary:hover:not(:disabled){
+    background:linear-gradient(180deg,#74aaff 0%,#4f8ef7 100%);
+    box-shadow:0 4px 16px rgba(59,126,248,0.5),inset 0 1px 0 rgba(255,255,255,0.25);
+    transform:translateY(-1px);
+  }
+  .btn.primary:disabled{
+    background:linear-gradient(180deg,rgba(92,154,255,0.35) 0%,rgba(59,126,248,0.35) 100%);
+    box-shadow:none;border-color:rgba(91,153,255,0.2);
+  }
+  .btn.sm{
+    padding:5px 11px;font-size:11.5px;border-radius:6px;
+    box-shadow:0 1px 2px rgba(0,0,0,0.2),inset 0 1px 0 rgba(255,255,255,0.05);
+    letter-spacing:0;
+  }
+  .btn.sm:hover:not(:disabled){transform:translateY(-1px);}
+  .drop-zone{border:1.5px dashed var(--border2);border-radius:var(--radius);padding:22px 12px;text-align:center;cursor:pointer;transition:all 0.2s;background:var(--bg);}
+  .drop-zone:hover,.drop-zone.hover{border-color:var(--blue);background:var(--blue-dim);}
+  .drop-zone svg{margin:0 auto 8px;display:block;color:var(--muted);}
+  .drop-zone p{font-size:13px;color:var(--muted);}
+  .drop-zone span{font-size:11px;color:var(--hint);}
+  input[type="file"]{display:none;}
+  .combos-wrap{margin-top:8px;display:flex;flex-direction:column;gap:8px;}
+  .combo-card{background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius);padding:14px 16px;transition:border-color 0.15s;} .combo-card:hover{border-color:rgba(255,255,255,0.22);}
+  .combo-header{display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;}
+  .combo-ent{font-size:11px;font-weight:600;color:var(--purple);font-family:var(--mono);}
+  .combo-sep{font-size:11px;color:var(--hint);}
+  .combo-team{font-size:11px;font-weight:600;color:var(--blue);font-family:var(--mono);}
+  .combo-meta{font-size:11px;color:var(--hint);margin-left:auto;}
+  .cs{font-size:10px;padding:1px 7px;border-radius:99px;font-weight:500;}
+  .cs.ok{background:var(--green-dim);color:var(--green);}
+  .cs.err{background:var(--red-dim);color:var(--red);}
+  .cs.loading{background:var(--amber-dim);color:var(--amber);}
+  .cs.pending{background:var(--surface2);color:var(--muted);}
+  .combo-row{display:flex;align-items:center;gap:8px;margin-top:5px;}
+  .combo-row label{font-size:11px;color:var(--muted);white-space:nowrap;width:45px;}
+  .combo-row input{flex:1;background:var(--surface);border:1px solid var(--border2);border-radius:4px;padding:5px 8px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;}
+  .combo-row input:focus{border-color:var(--blue);}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;}
+  .stat-lbl{font-size:11px;color:var(--muted);margin-bottom:4px;}
+  .stat-val{font-size:28px;font-weight:700;letter-spacing:-0.02em;line-height:1;}
+  .stat-val.blue{color:var(--blue);}
+  .stat-val.green{color:var(--green);}
+  .stat-val.amber{color:var(--amber);}
+  .stat-val.red{color:var(--red);}
+  .log-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:20px;overflow:hidden;}
+  .log-head{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:500;}
+  .log-body{padding:10px 14px;font-family:var(--mono);font-size:12px;max-height:150px;overflow-y:auto;line-height:1.9;}
+  .log-body:empty::before{content:'Waiting…';color:var(--hint);}
+  .le{display:flex;gap:10px;}
+  .lt{color:var(--hint);flex-shrink:0;}
+  .lm.ok{color:var(--green);}
+  .lm.err{color:var(--red);}
+  .lm.warn{color:var(--amber);}
+  .lm.blue{color:var(--blue);}
+  .lm.info{color:var(--muted);}
+  .tbl-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);}  .tbl-title{font-size:15px;font-weight:600;}  .tbl-sub{font-size:12px;color:var(--muted);margin-top:3px;}
+  .tbl-title{font-size:15px;font-weight:600;}
+  .tbl-sub{font-size:12px;color:var(--muted);margin-top:1px;}
+  .tbl-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
+  .tbl-wrap{overflow:auto;max-height:calc(100vh - 320px);}
+  .tbl-wrap table thead th{position:sticky;top:0;background:var(--surface);z-index:10;border-bottom:1px solid var(--border2);box-shadow:0 1px 0 var(--border2);}
+  table{width:100%;border-collapse:collapse;}
+  th{font-size:11px;font-weight:500;color:var(--hint);text-transform:uppercase;letter-spacing:0.06em;padding:10px 14px;border-bottom:1px solid var(--border);text-align:left;background:var(--surface2);}
+  td{padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:middle;}
+  tr:last-child td{border-bottom:none;}
+  tr:hover td{background:rgba(255,255,255,0.02);}
+  .badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:99px;font-weight:500;white-space:nowrap;}
+  .badge.pending{background:var(--surface2);color:var(--muted);}
+  .badge.running{background:var(--amber-dim);color:var(--amber);}
+  .badge.s3ok{background:var(--blue-dim);color:var(--blue);}
+  .badge.spyneok{background:var(--green-dim);color:var(--green);}
+  .badge.error{background:var(--red-dim);color:var(--red);}
+  .tag{display:inline-block;font-size:11px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);padding:1px 6px;border-radius:4px;font-family:var(--mono);}
+  .tag.ent{color:var(--purple);background:rgba(167,139,250,0.12);border-color:rgba(167,139,250,0.25);}
+  .tag.team{color:var(--blue);border-color:rgba(79,142,247,0.3);}
+  .empty{text-align:center;padding:50px 20px;color:var(--muted);}
+  .empty svg{margin:0 auto 12px;display:block;color:var(--hint);}
+  .spinner{display:inline-block;width:11px;height:11px;border:2px solid rgba(255,255,255,0.2);border-top-color:currentColor;border-radius:50%;animation:spin 0.7s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .info-box{font-size:11px;color:var(--hint);line-height:1.8;padding:10px;background:var(--surface2);border-radius:var(--radius-sm);margin-top:10px;}
+  ::-webkit-scrollbar{width:5px;}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:99px;}
+  @media(max-width:900px){.layout{grid-template-columns:1fr;}.sidebar{height:auto;position:static;}.stats{grid-template-columns:repeat(2,1fr);}}
+  /* Delete confirm modal */
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;visibility:visible;opacity:1;transition:opacity .2s;}
+  .modal-overlay.hidden{visibility:hidden !important;opacity:0 !important;pointer-events:none !important;z-index:-1 !important;}
+  .modal-box{background:var(--surface);border:1px solid var(--border2);border-radius:var(--radius);padding:24px 28px;width:360px;max-width:90vw;}
+  .modal-title{font-size:15px;font-weight:600;margin-bottom:6px;}
+  .modal-sub{font-size:12px;color:var(--muted);margin-bottom:18px;line-height:1.6;}
+  .modal-check{display:flex;align-items:flex-start;gap:10px;background:var(--red-dim);border:1px solid rgba(242,87,87,0.25);border-radius:var(--radius-sm);padding:12px;margin-bottom:18px;cursor:pointer;}
+  .modal-check input{margin-top:2px;accent-color:var(--red);width:15px;height:15px;cursor:pointer;flex-shrink:0;}
+  .modal-check-label{font-size:12.5px;color:var(--text);line-height:1.5;}
+  .modal-check-label span{color:var(--red);font-weight:500;}
+  .modal-btns{display:flex;gap:8px;justify-content:flex-end;}
+  /* Capsule active states */
+  #cap-folder.active{background:var(--blue);color:#fff;}
+  #cap-folder.loaded{background:var(--green-dim);color:var(--green);}
+  #cap-url.active{background:var(--blue);color:#fff;}
+  #cap-url.loaded{background:var(--green-dim);color:var(--green);}
+  #cap-csv.active{background:var(--blue);color:#fff;}
+  #cap-csv.loaded{background:var(--green-dim);color:var(--green);}
+  /* Migration */
+  .mig-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:16px;}
+  .mig-head{padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .mig-body{padding:16px;}
+  .mig-steps{display:flex;border-bottom:1px solid var(--border);}
+  .mig-step{flex:1;padding:10px 12px;font-size:11px;color:var(--hint);text-align:center;border-right:1px solid var(--border);}
+  .mig-step:last-child{border-right:none;}
+  .mig-step.active{color:var(--green);background:var(--green-dim);}
+  .mig-step.done{color:var(--muted);}
+  .mig-step-n{display:block;font-size:10px;opacity:.6;margin-bottom:2px;}
+  .prog-row{margin-bottom:10px;}
+  .prog-lbl{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px;}
+  .prog-bar{height:3px;background:var(--surface2);border-radius:2px;overflow:hidden;}
+  .prog-fill{height:100%;background:var(--green);border-radius:2px;transition:width .3s;}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><div class="dot"></div>Spyne Auto-Upload Dashboard</div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <span id="spyneDot" style="font-size:12px;color:var(--hint);">● spyne</span>
+    <span class="pill idle" id="gStatus">Idle</span>
+  </div>
+</div>
+
+<div class="layout">
+<div class="sidebar">
+
+  <!-- Login Token -->
+  <div class="s-section">
+    <div class="s-title">Spyne Login</div>
+    <div class="field">
+      <!-- the Spyne token comes from "Continue with Google" (vinmig.js); kept here for the existing code -->
+      <input type="hidden" id="loginTokenInput" />
+      <button class="btn primary full" id="vmGoogleBtn" onclick="vmGoogleLogin()" style="display:none;">Continue with Google</button>
+      <div class="hint muted" id="loginHint">Checking…</div>
+    </div>
+    <div id="tokenBtns" style="display:none;">
+      <button class="btn full" onclick="clearLoginToken()" style="color:var(--red);border-color:rgba(242,87,87,0.2);background:linear-gradient(180deg,rgba(242,87,87,0.08) 0%,rgba(242,87,87,0.04) 100%);">Sign out</button>
+    </div>
+  </div>
+
+  <!-- Folder + CSV capsule -->
+  <div class="s-section">
+    <div class="s-title">Select Source</div>
+    <!-- Capsule triggers file inputs appended to body on page load -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+      <!-- Upload Folder -->
+      <div id="cap-folder" onclick="triggerFolderPick()" style="display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;font-size:11px;color:var(--muted);transition:all .15s;padding:9px 6px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);white-space:nowrap;" title="root / enterprise / team / VIN / images">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+        <span id="cap-folder-txt">Upload Folder</span>
+      </div>
+      <!-- Upload CSV -->
+      <div id="cap-url" onclick="triggerURLCSVPick()" style="display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;font-size:11px;color:var(--muted);transition:all .15s;padding:9px 6px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);white-space:nowrap;" title=".csv with vin, enterprise_id, team_id, imageUrls">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
+        <span id="cap-url-txt">Upload CSV</span>
+      </div>
+      <!-- Migration -->
+      <div id="cap-csv" onclick="triggerCSVPick()" style="display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;font-size:11px;color:var(--muted);transition:all .15s;padding:9px 6px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);white-space:nowrap;" title="Migration CSV">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V9l-5-6z"/><polyline points="9 3 9 9 19 9"/></svg>
+        <span id="cap-csv-txt">Migration</span>
+      </div>
+      <!-- Reprocess -->
+      <div id="cap-reprocess" onclick="triggerReprocessPick()" style="display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;font-size:11px;color:var(--muted);transition:all .15s;padding:9px 6px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);white-space:nowrap;" title="Reprocess VINs CSV">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10M23 14l-4.64 4.36A9 9 0 013.51 15"/></svg>
+        <span id="cap-reprocess-txt">Reprocess</span>
+      </div>
+    </div>
+    <!-- Status rows for each source -->
+    <div id="cap-folder-info" style="display:none;margin-top:6px;font-size:11px;color:var(--green);align-items:center;justify-content:space-between;">
+      <span id="cap-folder-detail"></span>
+      <button class="btn sm" onclick="resetAll()" style="font-size:10px;padding:2px 8px;">✕</button>
+    </div>
+    <div id="cap-url-info" style="display:none;margin-top:6px;font-size:11px;color:var(--green);align-items:center;justify-content:space-between;">
+      <span id="cap-url-detail"></span>
+      <button class="btn sm" onclick="resetURLCSV()" style="font-size:10px;padding:2px 8px;">✕</button>
+    </div>
+    <div id="cap-csv-info" style="display:none;margin-top:6px;font-size:11px;color:var(--green);">
+      <span id="cap-csv-detail"></span>
+    </div>
+    <!-- Reprocess info row -->
+    <div id="cap-reprocess-info" style="display:none;margin-top:6px;font-size:11px;color:var(--green);align-items:center;justify-content:space-between;">
+      <span id="cap-reprocess-detail"></span>
+      <button class="btn sm" onclick="resetReprocess()" style="font-size:10px;padding:2px 8px;">✕</button>
+    </div>
+    <!-- Sample CSV hints — shown below each active source -->
+    <div style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+      <button onclick="downloadSampleURLCSV()" style="display:inline-flex;align-items:center;gap:4px;background:none;border:none;cursor:pointer;font-size:11px;color:var(--hint);padding:2px 0;transition:color .15s;" onmouseenter="this.style.color='var(--green)'" onmouseleave="this.style.color='var(--hint)'" title="Sample for Upload CSV">
+        <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+        ↓ Upload CSV
+      </button>
+      <button onclick="downloadSampleCSV()" style="display:inline-flex;align-items:center;gap:4px;background:none;border:none;cursor:pointer;font-size:11px;color:var(--hint);padding:2px 0;transition:color .15s;" onmouseenter="this.style.color='var(--green)'" onmouseleave="this.style.color='var(--hint)'" title="Sample for Migration">
+        <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+        ↓ Migration
+      </button>
+      <button onclick="downloadSampleReprocessCSV()" style="display:inline-flex;align-items:center;gap:4px;background:none;border:none;cursor:pointer;font-size:11px;color:var(--hint);padding:2px 0;transition:color .15s;" onmouseenter="this.style.color='var(--green)'" onmouseleave="this.style.color='var(--hint)'" title="Sample for Reprocess">
+        <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+        ↓ Reprocess
+      </button>
+    </div>
+  </div>
+
+  <!-- Combos -->
+  <div class="s-section" id="combosSection" style="display:none;">
+    <div class="s-title">Combos — bg_id required</div>
+    <div class="combos-wrap" id="combosWrap"></div>
+  </div>
+
+  <!-- Actions -->
+  <div class="s-section">
+    <button class="btn primary full" id="runBtn" disabled onclick="handleRunPipeline()">▶ Run Pipeline</button>
+    <button class="btn full" onclick="resetAll()" style="color:var(--muted);">↺ Reset</button>
+
+    <button class="btn full" id="exportBtn" onclick="exportCSV()" style="display:none;color:var(--green);border-color:rgba(62,207,142,0.2);background:linear-gradient(180deg,rgba(62,207,142,0.08) 0%,rgba(62,207,142,0.04) 100%);">↓ Export CSV</button>
+  </div>
+
+  <div class="info-box">
+    <strong style="color:var(--muted);">How it works:</strong><br/>
+    1. Continue with Google (your Spyne console account)<br/>
+    2. Upload folder<br/>
+    3. Enter bg_id per combo<br/>
+    4. Click Run Pipeline ✅<br/><br/>
+    <strong style="color:var(--muted);">Sign-in lasts for this tab</strong><br/>
+    Close the tab or Sign out to end it.
+  </div>
+
+</div>
+
+<div class="main">
+  <div class="stats">
+    <div class="stat"><div class="stat-lbl">VINs Detected</div><div class="stat-val blue" id="sVins">0</div></div>
+    <div class="stat"><div class="stat-lbl">Images Uploaded</div><div class="stat-val green" id="sUploaded">0</div></div>
+    <div class="stat"><div class="stat-lbl">Spyne Submitted</div><div class="stat-val amber" id="sSpyne">0</div></div>
+    <div class="stat"><div class="stat-lbl">Errors</div><div class="stat-val red" id="sErrors">0</div></div>
+  </div>
+
+  <div class="log-wrap">
+    <div class="log-head"><span>Activity Log</span><button class="btn sm" onclick="clearLog()">Clear</button></div>
+    <div class="log-body" id="logBody"></div>
+  </div>
+
+  <div class="tbl-head">
+    <div>
+      <div class="tbl-title">Processing Queue</div>
+      <div class="tbl-sub" id="tblSub">Select a folder to populate the queue</div>
+    </div>
+    <div id="mig-tbl-btns" style="display:none;gap:8px;align-items:center;">
+      <button class="btn sm" onclick="migExportCSV()">&#8595; Export</button>
+      <button class="btn sm" onclick="resetMig()">✕ Clear</button>
+    </div>
+    <div id="rp-tbl-btns" style="display:none;gap:8px;align-items:center;">
+      <button class="btn sm" onclick="rpExportCSV()">&#8595; Download Status</button>
+    </div>
+  </div>
+
+  <!-- Reprocess section — stats + table -->
+  <div id="rpSection" style="display:none;">
+    <div class="tbl-wrap">
+      <table id="rpTable">
+        <thead><tr>
+          <th>Enterprise</th><th>Team</th><th>VIN</th>
+          <th>Dealer VIN ID</th><th>Status</th><th>Image</th><th>360</th><th>Video</th><th>Result</th>
+        </tr></thead>
+        <tbody id="rpBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Migration stats+log — shown above table when CSV loaded -->
+  <div id="migSection" style="display:none;padding:0 0 8px 0;">
+    <div class="stats" style="margin-bottom:16px;">
+      <div class="stat"><div class="stat-lbl">Total VINs</div><div class="stat-val blue" id="mig-stat-total">0</div></div>
+      <div class="stat"><div class="stat-lbl">Images Found</div><div class="stat-val green" id="mig-stat-images">0</div></div>
+      <div class="stat"><div class="stat-lbl">Submitted</div><div class="stat-val amber" id="mig-stat-submitted">0</div></div>
+      <div class="stat"><div class="stat-lbl">Errors</div><div class="stat-val red" id="mig-stat-errors">0</div></div>
+    </div>
+    <div id="mig-progress" style="display:none;margin-bottom:14px;">
+      <div class="prog-row">
+        <div class="prog-lbl"><span id="mig-prog-label">Running…</span><span id="mig-prog-pct">0%</span></div>
+        <div class="prog-bar"><div class="prog-fill" id="mig-prog-fill" style="width:0%"></div></div>
+      </div>
+    </div>
+    <div id="mig-log-wrap" style="margin-bottom:14px;">
+      <div class="log-wrap">
+        <div class="log-head"><span>Migration Log</span><button class="btn sm" onclick="document.getElementById('migLog').innerHTML=''">Clear</button></div>
+        <div class="log-body" id="migLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <div id="emptyState" class="empty">
+      <svg width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.2" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+      <p>No folder selected</p>
+      <span style="font-size:12px;color:var(--hint);">Select your root folder from the sidebar</span>
+    </div>
+    <!-- Folder upload table -->
+    <table id="vinTable" style="display:none;">
+      <thead>
+        <tr>
+          <th>Enterprise</th><th>Team</th><th>VIN</th>
+          <th>BG ID</th><th>Images</th><th>Uploaded</th>
+          <th>S3</th><th>Spyne</th><th>Result</th>
+        </tr>
+      </thead>
+      <tbody id="vinBody"></tbody>
+    </table>
+    <!-- Migration table — shown instead of folder table when CSV loaded -->
+    <table id="migTable" style="display:none;">
+      <thead>
+        <tr>
+          <th>Enterprise</th><th>Team</th><th>VIN</th>
+          <th>BG ID</th><th>Images</th><th>360</th><th>Video</th><th>Spyne</th><th>Result</th>
+        </tr>
+      </thead>
+      <tbody id="migBody"></tbody>
+    </table>
+  </div>
+</div>
+
+
+  <!-- Hidden inputs for migration -->
+  <input type="hidden" id="mig-userId" value="">
+  <input type="hidden" id="mig-bgId" value="85433">
+  <input type="hidden" id="mig-catId" value="cat_d8R14zfNg">
+  <input type="hidden" id="mig-fetch-btn">
+  <input type="hidden" id="mig-run-btn">
+
+</div>
+</div>
+
+<script>
+const API_BASE      = 'https://ylyqnhitu9.execute-api.ap-south-1.amazonaws.com';
+const METABASE_API  = 'https://tlmz4dhc7qcljiwuca7d7nhdbu0tjevh.lambda-url.ap-south-1.on.aws';
+
+let vinMap={}, comboMap={}, results={};
+let tUploaded=0, tSpyne=0, tErrors=0;
+let loginToken=null, loginUserId=null;
+
+/* ─── Login token ─── */
+function clearLoginToken() {
+  loginToken = null; loginUserId = null;
+  try { sessionStorage.removeItem('vm_session'); } catch (e) {}
+
+  document.getElementById('loginTokenInput').value = '';
+  document.getElementById('tokenBtns').style.display = 'none';
+  document.getElementById('vmGoogleBtn').style.display = 'block';
+  document.getElementById('loginHint').textContent = 'Signed out. Continue with Google to sign in again.';
+  document.getElementById('loginHint').className = 'hint muted';
+  document.getElementById('spyneDot').style.color = 'var(--hint)';
+  log('info', 'Login token cleared');
+}
+
+
+
+/* ─── Generate tokens enterprise by enterprise via popup ─── */
+
+async function fetchAllTokens() {
+  // Skip during migration — Phase 3 generates fresh tokens per VIN
+  if (window._migrationRunning) { log('info', 'Skipping fetchAllTokens during migration'); return; }
+  // Group combos by enterprise
+  const entGroups = {};
+  Object.keys(comboMap).forEach(k => {
+    const ent = comboMap[k].ent;
+    if (!entGroups[ent]) entGroups[ent] = [];
+    entGroups[ent].push(k);
+  });
+
+  // Process each enterprise one by one
+  for (const ent of Object.keys(entGroups)) {
+    const combos = entGroups[ent];
+    const firstTeam = comboMap[combos[0]].team;
+    log('blue', `Processing enterprise: ${ent}`);
+
+    // Open Spyne with this enterprise's URL to switch session
+    // Use switch-enterprise URL — triggers localStorage update with new enterprise token
+    const spyneUrl = `https://console.spyne.ai/inventory/v2/overview?enterprise_id=${encodeURIComponent(ent)}&team_id=${encodeURIComponent(firstTeam)}`;
+    const entToken = await getEnterpriseToken(spyneUrl, ent, firstTeam);
+
+    if (!entToken) {
+      log('err', `[${ent}] Could not get enterprise token`);
+      combos.forEach(k => {
+        const stEl = document.getElementById('st-' + k.replace(/\//g,'_'));
+        if (stEl) { stEl.textContent='✗ No token'; stEl.className='cs err'; }
+      });
+      continue;
+    }
+
+    // Generate tokens for all teams in this enterprise
+    for (const comboKey of combos) {
+      await generateTokenViaLambda(comboKey, entToken.tok, entToken.uid);
+    }
+  }
+}
+
+function getEnterpriseToken(spyneUrl, ent, firstTeam) {
+  // No popup needed — loginToken works directly with generate-token Lambda
+  // Confirmed: any valid loginToken generates correct enterprise-scoped token
+  return new Promise((resolve) => {
+    log('ok', 'Token ready for enterprise ' + ent);
+    resolve({ tok: loginToken.replace(/^Bearer /i, ''), uid: loginUserId });
+  });
+}
+
+async function fetchToken(comboKey) {
+  // Individual token fetch - used when single combo needed
+  const combo = comboMap[comboKey];
+  await generateTokenViaLambda(comboKey, loginToken, loginUserId);
+}
+
+// Cache enterprise login tokens — key: enterpriseId, value: loginToken
+var enterpriseTokenCache = {};
+
+async function generateTokenViaLambda(comboKey, tok, uid) {
+  const combo = comboMap[comboKey];
+  const id    = comboKey.replace(/\//g,'_');
+  const stEl  = document.getElementById('st-'+id);
+  if (stEl) { stEl.textContent='Fetching…'; stEl.className='cs loading'; }
+  try {
+    if (!tok) {
+      // Try cached token for this enterprise
+      tok = enterpriseTokenCache[combo.ent] || null;
+      if (tok) log('info', `[${comboKey}] Using cached enterprise token`);
+      else throw new Error('No enterprise token for ' + combo.ent);
+    }
+    const cleanTok = tok.replace(/^Bearer\s+/i, '');
+    log('info', `[${comboKey}] generate-token with loginToken: ${cleanTok.substring(0,30)}…`);
+    const r = await fetch(API_BASE + '/generate-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        loginToken:   cleanTok,
+        enterpriseId: combo.ent,
+        teamId:       combo.team,
+        userId:       uid || loginUserId
+      })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.token) throw new Error(d.error || 'Failed');
+    combo.token = d.token;
+    // Cache the enterprise login token for reuse
+    enterpriseTokenCache[combo.ent] = cleanTok;
+    log('info', `[${combo.ent}] Login token cached for future use`);
+    // Verify generated token has correct teamId
+    try {
+      const tp = JSON.parse(atob(d.token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+      const tokenTeam = tp.teamId || tp.team_id || '';
+      if (tokenTeam && tokenTeam !== combo.team) {
+        log('err', `[${combo.ent}/${combo.team}] ⚠ TEAM MISMATCH — token has teamId=${tokenTeam} but need ${combo.team}`);
+        if (typeof migLog === 'function') migLog('err', '⚠ Team mismatch for ' + combo.ent + '/' + combo.team + ': token has ' + tokenTeam);
+      } else {
+        log('ok', `[${combo.ent}/${combo.team}] Token ready ✅ teamId=${tokenTeam}`);
+      }
+    } catch(e) {
+      log('ok', `[${combo.ent}/${combo.team}] Token ready ✅`);
+    }
+    if (stEl) { stEl.textContent='✓ Token ready'; stEl.className='cs ok'; }
+  } catch(err) {
+    combo.token = null;
+    if (stEl) { stEl.textContent='✗ Failed'; stEl.className='cs err'; }
+    log('err', `[${combo.ent}/${combo.team}] Token failed: ${err.message}`);
+    // Also log to migration log if visible
+    if (typeof migLog === 'function') migLog('err', '✗ Token failed for ' + combo.ent + '/' + combo.team + ': ' + err.message);
+  }
+}
+
+/* ─── Auto-fetch bg_id per combo ─── */
+async function fetchBgId(comboKey, tok) {
+  const combo = comboMap[comboKey];
+  const id    = comboKey.replace(/\//g,'_');
+  const bgEl  = document.getElementById('bg-'+id);
+  const stBg  = document.getElementById('stbg-'+id);
+
+  const token = tok || loginToken;
+  if (!token) { log('err', `[${comboKey}] No token for bg_id fetch`); return; }
+  // Ensure token has Bearer prefix — get-bg-id Lambda passes it to Spyne API
+  const bearerToken = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+  log('info', `[${combo.ent}/${combo.team}] Fetching bg_id…`);
+  migLog && migLog('info', '  Fetching bg_id for ' + combo.ent + '/' + combo.team);
+  if (stBg) { stBg.textContent = 'Fetching bg…'; stBg.style.color = 'var(--amber)'; }
+
+  try {
+    const r = await fetch(API_BASE + '/get-bg-id', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enterpriseId: combo.ent, teamId: combo.team, loginToken: bearerToken })
+    });
+    const d = await r.json();
+    log('info', `[${combo.ent}/${combo.team}] bg_id response: ${JSON.stringify(d)}`);
+    if (!r.ok) throw new Error(d.error || 'API failed');
+
+    const defaultBg = d.defaultBackground;
+    const teamBgs   = d.teamBgs || [];
+
+    if (defaultBg) {
+      // Use default_background directly
+      combo.bgId = String(defaultBg);
+      if (bgEl) {
+        bgEl.value = String(defaultBg);
+        bgEl.style.borderColor = 'var(--green)';
+      }
+      if (stBg) { stBg.textContent = '✓ Auto bg_id'; stBg.style.color = 'var(--green)'; }
+      log('ok', `[${combo.ent}/${combo.team}] bg_id auto-set: ${defaultBg}`);
+      combo.featureVideoConfig = d.featureVideoConfig || null;
+
+    } else if (teamBgs.length === 1) {
+      // Only one bg — use it
+      const bgId = teamBgs[0].background_id || teamBgs[0]._id || teamBgs[0].id || String(teamBgs[0]);
+      combo.bgId = String(bgId);
+      if (bgEl) {
+        bgEl.value = String(bgId);
+        bgEl.style.borderColor = 'var(--green)';
+      }
+      if (stBg) { stBg.textContent = '✓ Auto bg_id'; stBg.style.color = 'var(--green)'; }
+      log('ok', `[${combo.ent}/${combo.team}] bg_id auto-set: ${bgId}`);
+      combo.featureVideoConfig = d.featureVideoConfig || null;
+
+    } else if (teamBgs.length > 1) {
+      // Multiple bgs — show dropdown
+      const sel = document.createElement('select');
+      sel.style.cssText = 'flex:1;background:var(--surface);border:1px solid var(--border2);border-radius:4px;padding:5px 8px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;';
+      sel.innerHTML = '<option value="">Select bg_id…</option>' +
+        teamBgs.map(bg => {
+          const bgId = bg.background_id || bg._id || bg.id || String(bg);
+          const bgName = bg.name || bg.title || bgId;
+          return `<option value="${bgId}">${bgName} (${bgId})</option>`;
+        }).join('');
+      sel.onchange = () => { combo.bgId = sel.value; };
+      if (bgEl) bgEl.parentNode.replaceChild(sel, bgEl);
+      if (stBg) { stBg.textContent = `${teamBgs.length} options`; stBg.style.color = 'var(--blue)'; }
+      log('info', `[${combo.ent}/${combo.team}] ${teamBgs.length} bg_ids available — select one`);
+
+    } else {
+      // No bg_id found — manual entry
+      if (stBg) { stBg.textContent = 'Enter manually'; stBg.style.color = 'var(--hint)'; }
+      log('warn', `[${combo.ent}/${combo.team}] No bg_id found — enter manually`);
+    }
+
+  } catch(err) {
+    if (stBg) { stBg.textContent = 'Manual entry'; stBg.style.color = 'var(--hint)'; }
+    log('warn', `[${combo.ent}/${combo.team}] bg_id fetch failed — enter manually`);
+  }
+}
+
+/* ─── Folder input ─── */
+// Capsule folder handler
+function triggerFolderPick() {
+  var el = document.getElementById('fi');
+  if (el) { el.value = ''; el.click(); }
+}
+function triggerReprocessPick() {
+  var el = document.getElementById('csvReprocessInput');
+  if (el) { el.value = ''; el.click(); }
+}
+function triggerURLCSVPick() {
+  var el = document.getElementById('csvURLInput');
+  if (el) { el.value = ''; el.click(); }
+}
+function triggerCSVPick() {
+  var el = document.getElementById('csvMigInput');
+  if (el) { el.value = ''; el.click(); }
+}
+function onFolderChange(input) {
+  // Clear CSV if folder selected
+  resetMig();
+  var capC = document.getElementById('cap-csv');
+  if (capC) { capC.style.background = ''; capC.style.color = ''; }
+  var capCInfo = document.getElementById('cap-csv-info');
+  if (capCInfo) capCInfo.style.display = 'none';
+  parseFolder(Array.from(input.files));
+}
+// Keep old event listener for compatibility
+// fi input created dynamically in window.load — listener attached there
+
+function parseFolder(files) {
+  vinMap={}; comboMap={}; results={};
+  const IMG=/\.(jpg|jpeg|png|webp|gif|bmp|tiff?)$/i;
+  for (const f of files) {
+    const rel=f.webkitRelativePath||f.name;
+    const parts=rel.split('/').filter(Boolean);
+    if (parts.length<5||!IMG.test(parts[parts.length-1])) continue;
+    const [root,ent,team,vin]=parts;
+    const vk=`${ent}/${team}/${vin}`, ck=`${ent}/${team}`;
+    if (!vinMap[vk])    vinMap[vk]    = {ent,team,vin,files:[]};
+    if (!comboMap[ck])  comboMap[ck]  = {ent,team,bgId:'',token:null,enableSpin:false,enableVideo:false};
+    vinMap[vk].files.push({file:f, s3Key:parts.slice(1).join('/'), contentType:f.type||'image/jpeg'});
+  }
+  const vks=Object.keys(vinMap), cks=Object.keys(comboMap);
+  if (!vks.length){log('warn','No valid images found. Expected: root/enterprise/team/VIN/image.jpg');return;}
+  const total=vks.reduce((a,k)=>a+vinMap[k].files.length,0);
+  vks.forEach(k=>{results[k]={s3Urls:[],s3Status:'pending',spyneStatus:'pending',dealerVinID:'',errorMsg:''};});
+  renderCombos(cks);
+  renderTable(vks);
+  document.getElementById('sVins').textContent=vks.length;
+  document.getElementById('tblSub').textContent=`${vks.length} VINs · ${cks.length} combos · ${total} images`;
+  document.getElementById('runBtn').disabled=false;
+  log('blue',`Found ${vks.length} VINs · ${cks.length} combos · ${total} images`);
+  // Capsule: mark folder as loaded
+  const capF = document.getElementById('cap-folder');
+  if (capF) { capF.className=''; capF.style.cssText += ';background:var(--green-dim);color:var(--green);'; }
+  const capFInfo = document.getElementById('cap-folder-info');
+  const capFDetail = document.getElementById('cap-folder-detail');
+  if (capFInfo) capFInfo.style.display='flex';
+  if (capFDetail) capFDetail.textContent = vks.length + ' VINs · ' + cks.length + ' combos';
+}
+
+function renderCombos(keys) {
+  const wrap=document.getElementById('combosWrap');
+  wrap.innerHTML='';
+  keys.forEach(k=>{
+    const {ent,team}=comboMap[k];
+    const id=k.replace(/\//g,'_');
+    const vins=Object.keys(vinMap).filter(v=>v.startsWith(k+'/')).length;
+    const imgs=Object.keys(vinMap).filter(v=>v.startsWith(k+'/')).reduce((a,v)=>a+vinMap[v].files.length,0);
+    const c=document.createElement('div'); c.className='combo-card'; c.id='combo-'+id;
+    c.innerHTML=`
+      <div class="combo-header">
+        <span class="combo-ent">${esc(ent)}</span>
+        <span class="combo-sep">/</span>
+        <span class="combo-team">${esc(team)}</span>
+        <span class="combo-meta">${vins} VINs · ${imgs} imgs</span>
+        <span class="cs pending" id="st-${id}">Pending</span>
+      </div>
+      <div class="combo-row">
+        <label>BG ID</label>
+        <input type="text" id="bg-${id}" placeholder="Fetching…"
+          oninput="comboMap['${k}'].bgId=this.value.trim();" />
+        <span id="stbg-${id}" style="font-size:10px;color:var(--hint);white-space:nowrap;"></span>
+      </div>
+      <div style="display:flex;gap:16px;padding:6px 0 2px 0;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--muted);">
+          <input type="checkbox" id="spin-${id}"
+            onchange="comboMap['${k}'].enableSpin=this.checked;"
+            style="accent-color:var(--green);width:13px;height:13px;cursor:pointer;">
+          360
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--muted);" title="Requires video files">
+          <input type="checkbox" id="video-${id}"
+            onchange="comboMap['${k}'].enableVideo=this.checked;"
+            style="accent-color:var(--blue);width:13px;height:13px;cursor:pointer;">
+          Video
+        </label>
+      </div>`;
+    wrap.appendChild(c);
+  });
+  document.getElementById('combosSection').style.display='block';
+
+  // Restore existing bgId values into inputs (preserves values across re-renders)
+  keys.forEach(k => {
+    const id = k.replace(/\//g,'_');
+    const bgEl = document.getElementById('bg-'+id);
+    const stBgEl = document.getElementById('stbg-'+id);
+    if (bgEl && comboMap[k] && comboMap[k].bgId) {
+      bgEl.value = comboMap[k].bgId;
+      bgEl.style.borderColor = 'var(--green)';
+      if (stBgEl) { stBgEl.textContent = '✓ Auto bg_id'; stBgEl.style.color = 'var(--green)'; }
+    }
+    if (comboMap[k] && comboMap[k].token) {
+      const stEl = document.getElementById('st-'+id);
+      if (stEl) { stEl.textContent = '✓ Token ready'; stEl.className = 'cs ok'; }
+    }
+    const spinEl  = document.getElementById('spin-'+id);
+    const videoEl = document.getElementById('video-'+id);
+    if (spinEl  && comboMap[k]) spinEl.checked  = comboMap[k].enableSpin  || false;
+    if (videoEl && comboMap[k]) videoEl.checked = comboMap[k].enableVideo || false;
+  });
+}
+
+function renderTable(keys) {
+  document.getElementById('emptyState').style.display='none';
+  document.getElementById('vinTable').style.display='table';
+  const tbody=document.getElementById('vinBody');
+  tbody.innerHTML='';
+  keys.forEach(k=>{
+    const v=vinMap[k],r=results[k],id=k.replace(/\//g,'_');
+    const tr=document.createElement('tr'); tr.id='row-'+id;
+    tr.innerHTML=`
+      <td><span class="tag ent">${esc(v.ent)}</span></td>
+      <td><span class="tag team">${esc(v.team)}</span></td>
+      <td style="font-family:var(--mono);font-size:12px;">${esc(v.vin)}</td>
+      <td id="bgc-${id}" style="font-family:var(--mono);font-size:12px;color:var(--muted);">—</td>
+      <td style="color:var(--muted);">${v.urlImages ? v.urlImages.length : v.files.length}</td>
+      <td id="up-${id}" style="font-size:12px;color:var(--muted);">${v.urlImages ? v.urlImages.length+'/'+v.urlImages.length : '0/'+v.files.length}</td>
+      <td id="s3-${id}">${mkBadge('pending')}</td>
+      <td id="sp-${id}">${mkBadge('pending',true)}</td>
+      <td id="dt-${id}" style="font-size:12px;color:var(--muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function mkBadge(s,sp){
+  if(s==='pending') return '<span class="badge pending">Pending</span>';
+  if(s==='running') return '<span class="badge running"><span class="spinner"></span> Running</span>';
+  if(s==='ok')      return `<span class="badge ${sp?'spyneok':'s3ok'}">✓ Done</span>`;
+  if(s==='error')   return '<span class="badge error">✗ Error</span>';
+  return '<span class="badge pending">—</span>';
+}
+
+function updateRow(k){
+  const id=k.replace(/\//g,'_'),r=results[k];
+  const ck=`${vinMap[k].ent}/${vinMap[k].team}`;
+  const s3el=document.getElementById('s3-'+id);
+  const spel=document.getElementById('sp-'+id);
+  const dtel=document.getElementById('dt-'+id);
+  const upel=document.getElementById('up-'+id);
+  const bgel=document.getElementById('bgc-'+id);
+  if(s3el) s3el.innerHTML=mkBadge(r.s3Status,false);
+  if(spel) spel.innerHTML=mkBadge(r.spyneStatus,true);
+  if(upel) upel.textContent=`${r.s3Urls.length}/${vinMap[k].files.length}`;
+  if(bgel) bgel.textContent=comboMap[ck]?.bgId||'—';
+  if(dtel){
+    if(r.spyneStatus==='ok' && r.dealerVinID) {
+      dtel.innerHTML=`<span style="color:var(--green)">✓ Submitted</span> <span style="color:var(--hint);font-family:var(--mono);font-size:10px;">${esc(r.dealerVinID.slice(0,8))}…</span>`;
+    } else if(r.spyneStatus==='error' && r.errorMsg) {
+      // Show friendly error reason
+      let reason = r.errorMsg;
+      if(reason.includes('401')) reason = '🔑 Auth failed — token issue';
+      else if(reason.includes('BG ID') || reason.includes('background') || reason.includes('Background')) reason = '🎨 Wrong Background ID';
+      else if(reason.includes('Enterprise') || reason.includes('enterprise')) reason = '🏢 Enterprise mismatch';
+      else if(reason.includes('Team') || reason.includes('team')) reason = '👥 Team not found';
+      else if(reason.includes('400')) reason = '⚠️ Bad request';
+      else if(reason.includes('500')) reason = '🔥 Server error';
+      dtel.innerHTML=`<span style="color:var(--red);font-size:12px;" title="${esc(r.errorMsg)}">${esc(reason.slice(0,40))}</span>`;
+    } else if(r.s3Status==='ok' && r.spyneStatus==='pending') {
+      dtel.innerHTML=`<span style="color:var(--muted)">${r.s3Urls.length} images ready</span>`;
+    } else if(r.errorMsg) {
+      dtel.innerHTML=`<span style="color:var(--red)">${esc(r.errorMsg.slice(0,40))}</span>`;
+    }
+  }
+}
+
+/* ─── Pipeline ─── */
+async function runPipeline() {
+  if (!loginToken) { alert('Please paste your Spyne login token first.'); return; }
+
+  // Generate tokens enterprise by enterprise
+  log('blue', 'Generating tokens per enterprise…');
+  await fetchAllTokens();
+
+  // Validate tokens
+  const noToken = Object.keys(comboMap).filter(k => !comboMap[k].token);
+  if (noToken.length) { alert('Could not generate tokens for:\n' + noToken.join('\n')); return; }
+
+
+  document.getElementById('runBtn').disabled=true;
+  document.getElementById('runBtn').innerHTML='<span class="spinner"></span> Running…';
+  setStatus('running','Uploading to S3…');
+  clearLog();
+  tUploaded=0;tSpyne=0;tErrors=0;updateStats();
+  const vinKeys=Object.keys(vinMap);
+
+  /* Step 1 — S3 ALL at once */
+  for (const k of vinKeys){
+    results[k].s3Status='running';updateRow(k);
+    const v=vinMap[k];
+    // URL CSV mode — images already hosted, skip S3 upload
+    if (v.urlImages && v.urlImages.length) {
+      results[k].s3Status = 'ok';
+      results[k].s3Urls   = v.urlImages;
+      tUploaded += v.urlImages.length;
+      updateRow(k); updateStats();
+      log('ok', `[${v.vin}] Using ${v.urlImages.length} hosted URLs — S3 skipped`);
+      continue;
+    }
+    for (const fi of v.files){
+      for(let a=1;a<=3;a++){
+        try{
+          const url=await uploadFile(fi);
+          // Only add if not already in list
+          if(!results[k].s3Urls.includes(url)){
+            results[k].s3Urls.push(url);tUploaded++;
+          }
+          break;
+        }catch(err){
+          if(a===3){tErrors++;log('err',`[${v.vin}] ${fi.file.name}: ${err}`);}
+          else await new Promise(r=>setTimeout(r,500*a));
+        }
+      }
+      updateRow(k);updateStats();
+    }
+    results[k].s3Status=results[k].s3Urls.length===0?'error':'ok';
+    if(results[k].s3Urls.length<v.files.length) results[k].errorMsg=`${v.files.length-results[k].s3Urls.length} failed`;
+    updateRow(k);updateStats();
+    log('ok',`[${v.vin}] S3: ${results[k].s3Urls.length}/${v.files.length}`);
+  }
+
+  /* Step 2 — Spyne: one enterprise at a time */
+  setStatus('running','Submitting to Spyne…');
+
+  // Group VINs by enterprise
+  const entGroups = {};
+  vinKeys.forEach(k => {
+    const ent = vinMap[k].ent;
+    if (!entGroups[ent]) entGroups[ent] = [];
+    entGroups[ent].push(k);
+  });
+
+  for (const ent of Object.keys(entGroups)) {
+    const entVinKeys = entGroups[ent];
+    log('blue', `Processing enterprise: ${ent} (${entVinKeys.length} VINs)`);
+
+    // Get correct token for this enterprise via popup
+    const firstTeam = vinMap[entVinKeys[0]].team;
+    const spyneUrl  = `https://console.spyne.ai/inventory/v2/overview?enterprise_id=${encodeURIComponent(ent)}&team_id=${encodeURIComponent(firstTeam)}`;
+    const entToken  = await getEnterpriseToken(spyneUrl, ent, firstTeam);
+
+    if (!entToken) {
+      log('err', `[${ent}] Could not get token — skipping`);
+      entVinKeys.forEach(k => {
+        results[k].spyneStatus='error';
+        results[k].errorMsg='No enterprise token';
+        updateRow(k);
+      });
+      continue;
+    }
+
+    // Generate tokens and fetch bg_ids for all teams in this enterprise
+    const teamKeys = [...new Set(entVinKeys.map(k => `${vinMap[k].ent}/${vinMap[k].team}`))];
+    for (const ck of teamKeys) {
+      await generateTokenViaLambda(ck, entToken.tok, entToken.uid);
+    }
+    // Fetch bg_ids using enterprise login token
+    for (const ck of teamKeys) {
+      await fetchBgId(ck, loginToken); // always use current login token for bg_id
+    }
+
+    // Final check — validate bg_ids for this enterprise
+    const missingBg = teamKeys.filter(ck => !comboMap[ck]?.bgId);
+    if (missingBg.length) {
+      missingBg.forEach(ck => {
+        const el = document.getElementById('bg-'+ck.replace(/[/]/g,'_'));
+        if(el) el.style.borderColor = 'var(--red)';
+      });
+      log('err', `[${ent}] Missing bg_id for: ${missingBg.join(', ')} — skipping`);
+      entVinKeys.forEach(k => { results[k].spyneStatus='error'; results[k].errorMsg='Missing bg_id'; updateRow(k); });
+      tErrors += entVinKeys.length; updateStats();
+      continue;
+    }
+
+    // Submit all VINs for this enterprise — generate fresh token per VIN
+    for (const k of entVinKeys) {
+      if(!results[k].s3Urls.length){results[k].spyneStatus='error';updateRow(k);continue;}
+      results[k].spyneStatus='running';updateRow(k);
+      const v=vinMap[k],ck=`${v.ent}/${v.team}`;
+      try{
+        // Generate fresh token right before submit — prevents invalidation across teams
+        const freshTok = await fetch(API_BASE+'/generate-token',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({loginToken:loginToken,enterpriseId:v.ent,teamId:v.team,userId:loginUserId})
+        });
+        const freshTokData = await freshTok.json();
+        if (freshTokData.token) comboMap[ck].token = freshTokData.token;
+        const resp=await callSpyne(v,results[k].s3Urls,comboMap[ck]?.bgId,comboMap[ck]?.token);
+        results[k].spyneStatus='ok';
+        results[k].dealerVinID=resp?.data?.dealerVinID||'';
+        tSpyne++;
+        log('ok',`[${v.vin}] Spyne accepted · ${results[k].dealerVinID}`);
+      }catch(err){
+        results[k].spyneStatus='error';
+        results[k].errorMsg=String(err).slice(0,80);
+        tErrors++;
+        log('err',`[${v.vin}] Spyne: ${err}`);
+      }
+      updateRow(k);updateStats();
+    }
+    log('ok', `Enterprise ${ent} done ✅`);
+  }
+
+  document.getElementById('runBtn').disabled=false;
+  document.getElementById('runBtn').innerHTML='▶ Run Pipeline';
+  document.getElementById('exportBtn').style.display='';
+  setStatus('done',`${tSpyne} submitted · ${tErrors} errors`);
+  log('blue',`Done · ${tSpyne} submitted · ${tErrors} errors`);
+}
+
+async function uploadFile(fi){
+  const r1=await fetch(API_BASE+'/get-upload-url',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({s3Key:fi.s3Key,contentType:fi.contentType})});
+  const d1=await r1.json();
+  if(!r1.ok) throw new Error(d1.error||'Failed to get URL');
+  const r2=await fetch(d1.uploadUrl,{method:'PUT',headers:{'Content-Type':fi.contentType},body:fi.file});
+  if(!r2.ok) throw new Error(`S3 HTTP ${r2.status}`);
+  return d1.publicUrl;
+}
+
+async function callSpyne(vinData,imageUrls,bgId,token){
+  // Deduplicate image URLs
+  const uniqueUrls = [...new Set(imageUrls)];
+  // Get spin/video flags from comboMap
+  const ck = vinData.ent+'/'+vinData.team;
+  const enableSpin  = (comboMap[ck] && comboMap[ck].enableSpin)  || false;
+  const enableVideo = (comboMap[ck] && comboMap[ck].enableVideo) || false;
+  if (enableSpin)  log('info', `[${vinData.vin}] 360 Spin enabled`);
+  if (enableVideo) log('info', `[${vinData.vin}] Feature Video enabled`);
+  const res=await fetch(API_BASE+'/spyne-process',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+    vin:vinData.vin,
+    teamId:vinData.team,
+    imageUrls:uniqueUrls,
+    backgroundId:bgId,
+    spyneToken:token,
+    enableSpin,
+    enableVideo,
+    featureVideoConfig:(comboMap[ck]||{}).featureVideoConfig||{},
+    vehicleData:{}
+  })
+  });
+  const data=await res.json();
+  if(!res.ok) throw new Error(data.error||`HTTP ${res.status}`);
+
+  // Check for bg_id error even on success response
+  if(data?.data?.validationSummary?.isRequestRejected) {
+    const errMsg = data?.data?.validationSummary?.displayError?.message || 'Validation error';
+    // Highlight bg_id field in red if bg_id error
+    if(errMsg.toLowerCase().includes('background') || errMsg.toLowerCase().includes('config')) {
+      const ck = `${vinData.ent}/${vinData.team}`;
+      const id = ck.replace(/[/]/g,'_');
+      const bgEl = document.getElementById('bg-'+id);
+      if(bgEl) {
+        bgEl.style.borderColor = 'var(--red)';
+        bgEl.title = errMsg;
+      }
+      throw new Error('Wrong BG ID: ' + errMsg);
+    }
+  }
+  return data;
+}
+
+function exportCSV(){
+  const rows=[['Enterprise','Team','VIN','BG ID','Images','Uploaded','S3','Spyne','DealerVinID','Error']];
+  Object.keys(vinMap).forEach(k=>{
+    const v=vinMap[k],r=results[k]||{},ck=`${v.ent}/${v.team}`;
+    rows.push([v.ent,v.team,v.vin,comboMap[ck]?.bgId||'',v.files.length,r.s3Urls?.length||0,r.s3Status,r.spyneStatus,r.dealerVinID||'',r.errorMsg||'']);
+  });
+  const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='spyne-results.csv';a.click();
+}
+
+function resetAll(){
+  vinMap={};comboMap={};results={};
+  tUploaded=0;tSpyne=0;tErrors=0;updateStats();
+  document.getElementById('fi').value='';
+  // Reset capsule folder state
+  const capF = document.getElementById('cap-folder');
+  if (capF) capF.style.background='';
+  const capFI = document.getElementById('cap-folder-info');
+  if (capFI) capFI.style.display='none';
+  document.getElementById('combosSection').style.display='none';
+  document.getElementById('combosWrap').innerHTML='';
+  document.getElementById('runBtn').disabled=true;
+  document.getElementById('exportBtn').style.display='none';
+  document.getElementById('emptyState').style.display='block';
+  document.getElementById('vinTable').style.display='none';
+  document.getElementById('vinBody').innerHTML='';
+  document.getElementById('sVins').textContent='0';
+  document.getElementById('tblSub').textContent='Select a folder to populate the queue';
+  setStatus('idle','');clearLog();
+}
+
+function updateStats(){
+  document.getElementById('sUploaded').textContent=tUploaded;
+  document.getElementById('sSpyne').textContent=tSpyne;
+  document.getElementById('sErrors').textContent=tErrors;
+}
+function setStatus(t,x){const p=document.getElementById('gStatus');p.className='pill '+t;p.textContent=x||(t.charAt(0).toUpperCase()+t.slice(1));}
+function log(type,msg){
+  const body=document.getElementById('logBody');
+  const now=new Date();
+  const t=`${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const e=document.createElement('div');e.className='le';
+  e.innerHTML=`<span class="lt">${t}</span><span class="lm ${type}">${esc(msg)}</span>`;
+  body.appendChild(e);body.scrollTop=body.scrollHeight;
+}
+function clearLog(){document.getElementById('logBody').innerHTML='';}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function pad(n){return String(n).padStart(2,'0');}
+
+// (the GitHub Pages copy reloaded itself when its title lacked "v2.3" to beat old caches; the
+// server now sends this page with Cache-Control: no-store, so that check is gone)
+
+window.addEventListener('load', () => {
+  // Create file inputs directly on body — most reliable cross-browser approach
+  var fiInput = document.createElement('input');
+  fiInput.type = 'file'; fiInput.id = 'fi';
+  fiInput.setAttribute('webkitdirectory', '');
+  fiInput.setAttribute('multiple', '');
+  fiInput.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;width:1px;height:1px;';
+  fiInput.addEventListener('change', function(){ onFolderChange(this); });
+  document.body.appendChild(fiInput);
+
+  var csvInput = document.createElement('input');
+  csvInput.type = 'file'; csvInput.id = 'csvMigInput';
+  csvInput.accept = '.csv,.xlsx,.xls';
+  csvInput.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;width:1px;height:1px;';
+  csvInput.addEventListener('change', function(){ if(this.files[0]) handleMigCSV(this.files[0]); });
+  document.body.appendChild(csvInput);
+
+  // Reprocess CSV input
+  var rpInput = document.createElement('input');
+  rpInput.type = 'file'; rpInput.id = 'csvReprocessInput';
+  rpInput.accept = '.csv,.xlsx,.xls';
+  rpInput.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;width:1px;height:1px;';
+  rpInput.addEventListener('change', function(){ if(this.files[0]) handleReprocessCSV(this.files[0]); });
+  document.body.appendChild(rpInput);
+
+  // URL CSV input (vin + enterprise + team + imageUrls)
+  var urlCsvInput = document.createElement('input');
+  urlCsvInput.type = 'file'; urlCsvInput.id = 'csvURLInput';
+  urlCsvInput.accept = '.csv,.xlsx,.xls';
+  urlCsvInput.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;width:1px;height:1px;';
+  urlCsvInput.addEventListener('change', function(){ if(this.files[0]) handleURLCSV(this.files[0]); });
+  document.body.appendChild(urlCsvInput);
+
+
+  // ── Sign-in: "Continue with Google" → our server logs in to Spyne (vinmig.js) ──
+  // A sign-in lasts for this browser tab (sessionStorage). No token in the URL any more.
+  window.history.replaceState({}, '', window.location.pathname);
+  vmInit();
+});
+
+/* ─── Continue with Google (Spyne console users only) ─── */
+let vmTokenClient = null;
+async function vmInit() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('vm_session') || 'null');
+    if (saved && saved.loginToken) { vmSignedIn(saved); return; }
+  } catch (e) {}
+  vmShowSignIn('Sign in with the Google account you use on Spyne console.');
+}
+function vmShowSignIn(msg, isErr) {
+  document.getElementById('vmGoogleBtn').style.display = 'block';
+  document.getElementById('tokenBtns').style.display = 'none';
+  const h = document.getElementById('loginHint');
+  h.textContent = msg; h.className = isErr ? 'hint err' : 'hint muted';
+  document.getElementById('spyneDot').style.color = 'var(--hint)';
+}
+async function vmGoogleLogin() {
+  try {
+    if (!window.google || !google.accounts || !google.accounts.oauth2) { vmShowSignIn('Google sign-in is still loading, try again in a moment.', true); return; }
+    if (!vmTokenClient) {
+      const cfg = await fetch('/vin-migration/config', { cache: 'no-store' }).then(r => r.json());
+      vmTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: cfg.googleClientId, scope: 'openid email profile', prompt: 'select_account',
+        callback: vmGotGoogleToken,
+      });
+    }
+    vmTokenClient.requestAccessToken();
+  } catch (e) { vmShowSignIn('Google sign-in failed: ' + e.message, true); }
+}
+async function vmGotGoogleToken(resp) {
+  if (!resp || resp.error || !resp.access_token) { vmShowSignIn('Google sign-in was cancelled.', true); return; }
+  document.getElementById('loginHint').textContent = 'Signing in to Spyne…';
+  try {
+    const r = await fetch('/vin-migration/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken: resp.access_token }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { vmShowSignIn(j.error || ('Sign-in failed (HTTP ' + r.status + ')'), true); log('err', j.error || 'Sign-in failed'); return; }
+    try { sessionStorage.setItem('vm_session', JSON.stringify(j)); } catch (e) {}
+    vmSignedIn(j);
+  } catch (e) { vmShowSignIn('Sign-in failed: ' + e.message, true); }
+}
+function vmSignedIn(j) {
+  applyToken(String(j.loginToken).replace(/^Bearer\s+/i, ''), j.uid || '');
+  document.getElementById('vmGoogleBtn').style.display = 'none';
+  document.getElementById('tokenBtns').style.display = 'block';
+  document.getElementById('loginHint').textContent = '✓ Signed in as ' + (j.email || 'Spyne user') + (j.uid ? ' · userId: ' + j.uid : '');
+  log('ok', 'Signed in as ' + (j.email || '') + ' · userId: ' + (j.uid || 'unknown'));
+}
+
+function applyToken(rawJwt, uid) {
+  loginToken = rawJwt;
+
+  // Extract userId from JWT payload if not provided
+  if (!uid) {
+    try {
+      var parts = rawJwt.split('.');
+      if (parts.length >= 2) {
+        var b64 = parts[1].replace(/-/g,'+').replace(/_/g,'/');
+        var padded = b64 + '==='.slice((b64.length + 3) % 4 ? (b64.length + 3) % 4 : 4);
+        var payload = JSON.parse(atob(padded));
+        uid = payload.userId || payload.user_id || payload.sub || payload._id || payload.id || '';
+      }
+    } catch(e) {}
+  }
+  loginUserId = uid;
+
+  // Update UI
+  document.getElementById('loginTokenInput').value = rawJwt;
+  document.getElementById('loginHint').textContent = '✓ Token loaded · userId: ' + (uid || 'unknown');
+  document.getElementById('loginHint').className = 'hint ok';
+  document.getElementById('spyneDot').style.color = '#3ecf8e';
+  if (Object.keys(comboMap).length) fetchAllTokens();
+}
+
+
+
+
+
+/* ════════════════════════════════════════════
+   URL CSV UPLOAD — direct URL → spyne-process
+   ════════════════════════════════════════════ */
+
+var urlRows = [];
+
+function resetURLCSV() {
+  urlRows = [];
+  var el = document.getElementById('cap-url');
+  var elInfo = document.getElementById('cap-url-info');
+  var elTxt = document.getElementById('cap-url-txt');
+  if (el) { el.style.background = ''; el.style.color = ''; }
+  if (elInfo) elInfo.style.display = 'none';
+  if (elTxt) elTxt.textContent = 'Upload CSV';
+  var inp = document.getElementById('csvURLInput');
+  if (inp) inp.value = '';
+}
+
+function handleURLCSV(file) {
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      var data = new Uint8Array(e.target.result);
+      var wb   = XLSX.read(data, { type: 'array' });
+      var ws   = wb.Sheets[wb.SheetNames[0]];
+      var raw  = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      if (!raw.length) { alert('CSV is empty'); return; }
+
+      // Normalize headers
+      var rows = raw.map(function(r) {
+        var out = {};
+        Object.keys(r).forEach(function(k) {
+          out[k.toLowerCase().replace(/[\s-]/g, '_')] = r[k];
+        });
+        return out;
+      });
+
+      // Parse rows
+      urlRows = [];
+      rows.forEach(function(r) {
+        var vin  = String(r.vin  || r.vin_name || '').trim();
+        var ent  = String(r.enterprise_id       || '').trim();
+        var team = String(r.team_id             || '').trim();
+        if (!vin || !ent || !team || team === '#N/A') return;
+
+        // Collect imageUrls[0], imageUrls[1], ... columns
+        var imgs = [];
+        Object.keys(r).forEach(function(k) {
+          if (/^imageurls/.test(k)) {
+            var u = String(r[k] || '').trim();
+            if (u && u.startsWith('http')) imgs.push(u);
+          }
+        });
+        if (!imgs.length) return;
+        urlRows.push({ vin: vin, ent: ent, team: team, imageUrls: imgs });
+      });
+
+      if (!urlRows.length) {
+        alert('No valid rows — check vin, enterprise_id, team_id and imageUrls columns');
+        return;
+      }
+
+      // Update capsule
+      var capInfo = document.getElementById('cap-url-info');
+      var capDetail = document.getElementById('cap-url-detail');
+      if (capDetail) capDetail.textContent = '✓ ' + urlRows.length + ' rows · ' + file.name;
+      if (capInfo) capInfo.style.display = 'flex';
+
+      // Build comboMap
+      comboMap = {}; vinMap = {}; results = {};
+      urlRows.forEach(function(r) {
+        var ck = r.ent + '/' + r.team;
+        if (!comboMap[ck]) comboMap[ck] = { ent: r.ent, team: r.team, bgId: '', token: null, enableSpin: false, enableVideo: false, featureVideoConfig: null };
+        var vk = ck + '/' + r.vin;
+        vinMap[vk] = { vin: r.vin, ent: r.ent, team: r.team, files: [], urlImages: r.imageUrls };
+        results[vk] = { s3Status: 'url', s3Urls: r.imageUrls, spyneStatus: 'pending', errorMsg: '' };
+      });
+
+      // Render
+      renderCombos(Object.keys(comboMap));
+      renderTable(Object.keys(vinMap));
+      document.getElementById('emptyState').style.display = 'none';
+      document.getElementById('vinTable').style.display = 'table';
+      document.getElementById('tblSub').textContent = urlRows.length + ' VINs from CSV · click Run Pipeline';
+      updateStats();
+      // Highlight Upload CSV button
+      var capEl = document.getElementById('cap-url');
+      if (capEl) { capEl.className=''; capEl.style.cssText += ';background:rgba(62,207,142,0.25);color:#3ecf8e;border-bottom:2px solid #3ecf8e;'; }
+      // Fetch bg_ids only (no token pre-generation — tokens generated per VIN at submit)
+      var _cks = Object.keys(comboMap);
+      Promise.all(_cks.map(function(ck) { return fetchBgId(ck, loginToken); })).then(function() {
+        document.getElementById('runBtn').disabled = false;
+      });
+
+    } catch(err) { alert('Error reading file: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ════════════════════════════════════════════
+   REPROCESS — CSV → summary-count → reprocess-vins
+   ════════════════════════════════════════════ */
+
+var rpRows    = [];  // { vin, ent, team }
+var rpData    = [];  // { vin, ent, team, dealerVinId, status }
+
+function resetReprocess() {
+  rpRows = []; rpData = [];
+  var el = document.getElementById('cap-reprocess');
+  if (el) { el.style.background=''; el.style.color=''; }
+  document.getElementById('cap-reprocess-info').style.display = 'none';
+  document.getElementById('csvReprocessInput').value = '';
+  document.getElementById('rpSection').style.display = 'none';
+  document.getElementById('rp-tbl-btns').style.display = 'none';
+  document.getElementById('emptyState').style.display = '';
+  document.getElementById('vinTable').style.display = 'none';
+  document.getElementById('tblSub').textContent = 'Select a folder to populate the queue';
+  document.getElementById('runBtn').disabled = true;
+}
+
+function handleReprocessCSV(file) {
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      var data = new Uint8Array(e.target.result);
+      var wb = XLSX.read(data, { type: 'array' });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      if (!raw.length) { alert('CSV is empty'); return; }
+
+      var rows = raw.map(function(r) {
+        var out = {};
+        Object.keys(r).forEach(function(k) { out[k.toLowerCase().replace(/[\s-]/g,'_')] = r[k]; });
+        return out;
+      });
+
+      rpRows = [];
+      rows.forEach(function(r) {
+        var vin  = String(r.vin || r.vin_name || '').trim();
+        var ent  = String(r.enterprise_id || '').trim();
+        var team = String(r.team_id || '').trim();
+        if (!vin || !ent || !team) return;
+        rpRows.push({
+          vin:           vin,
+          ent:           ent,
+          team:          team,
+          enableImage:   String(r.enable_image || '').toLowerCase() === 'true',
+          enableSpin:    String(r.enable_360   || '').toLowerCase() === 'true',
+          enableVideo:   String(r.enable_video || '').toLowerCase() === 'true',
+        });
+      });
+
+      if (!rpRows.length) { alert('No valid rows — need vin, enterprise_id, team_id columns'); return; }
+
+      // Update capsule
+      var capEl = document.getElementById('cap-reprocess');
+      if (capEl) { capEl.style.background='rgba(62,207,142,0.18)'; capEl.style.color='#3ecf8e'; }
+      var infoEl = document.getElementById('cap-reprocess-info');
+      var detailEl = document.getElementById('cap-reprocess-detail');
+      if (detailEl) detailEl.textContent = '✓ ' + rpRows.length + ' rows · ' + file.name;
+      if (infoEl) infoEl.style.display = 'flex';
+
+      // Show reprocess section
+      document.getElementById('rpSection').style.display = '';
+      document.getElementById('rp-tbl-btns').style.display = 'flex';
+      document.getElementById('emptyState').style.display = 'none';
+      document.getElementById('tblSub').textContent = rpRows.length + ' VINs · click Run Pipeline to fetch status';
+      document.getElementById('runBtn').disabled = false;
+
+      // Render table with pending status
+      renderReprocessTable(rpRows);
+
+    } catch(err) { alert('Error reading file: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ── Reprocess: download current queue status as CSV (opens in Excel) ──
+function rpExportCSV() {
+  if (!rpRows || !rpRows.length) { alert('No VINs in queue'); return; }
+  var txt = function(id) { var el = document.getElementById(id); return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  var yn  = function(v) { return v ? 'Y' : 'N'; };
+  var cell = function(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var lines = [['enterprise_id','team_id','vin','dealer_vin_id','status','image','360','video','result'].join(',')];
+  rpRows.forEach(function(r, i) {
+    var d = (rpData && rpData[i]) || {};
+    var dvid = d.dealerVinId || txt('rp-dealerid-' + i).replace(/^—$/, '');
+    var res  = txt('rp-result-' + i).replace(/^—$/, '');
+    lines.push([r.ent, r.team, r.vin, dvid, txt('rp-status-' + i), yn(r.enableImage), yn(r.enableSpin), yn(r.enableVideo), res].map(cell).join(','));
+  });
+  var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  var a = document.createElement('a');
+  var ts = new Date().toISOString().slice(0,16).replace(/[-:T]/g, '');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'reprocess_status_' + ts + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+  log('ok', 'Reprocess status exported (' + rpRows.length + ' VINs)');
+}
+
+function renderReprocessTable(rows) {
+  var tb = document.getElementById('rpBody');
+  if (!tb) return;
+  tb.innerHTML = '';
+  rows.forEach(function(r, i) {
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><span class="tag ent">' + esc(r.ent.slice(0,8)) + '</span></td>' +
+      '<td><span class="tag team">' + esc(r.team.slice(0,8)) + '</span></td>' +
+      '<td style="font-family:var(--mono);font-size:12px;">' + esc(r.vin) + '</td>' +
+      '<td id="rp-dealerid-'+i+'" style="font-family:var(--mono);font-size:11px;color:var(--hint);">—</td>' +
+      '<td id="rp-status-'+i+'"><span class="badge pending">Pending</span></td>' +
+      '<td style="text-align:center;"><input type="checkbox" id="rp-img-'+i+'" style="accent-color:var(--blue);cursor:pointer;" onchange="if(rpRows['+i+'])rpRows['+i+'].enableImage=this.checked" ' + (r.enableImage?'checked':'') + '></td>' +
+      '<td style="text-align:center;"><input type="checkbox" id="rp-spin-'+i+'" style="accent-color:var(--green);cursor:pointer;" onchange="if(rpRows['+i+'])rpRows['+i+'].enableSpin=this.checked" ' + (r.enableSpin?'checked':'') + '></td>' +
+      '<td style="text-align:center;"><input type="checkbox" id="rp-vid-'+i+'" style="accent-color:var(--purple);cursor:pointer;" onchange="if(rpRows['+i+'])rpRows['+i+'].enableVideo=this.checked" ' + (r.enableVideo?'checked':'') + '></td>' +
+      '<td id="rp-result-'+i+'">—</td>';
+    tb.appendChild(tr);
+  });
+}
+
+async function runReprocess() {
+  if (!rpRows.length) return;
+
+  // Show reason modal
+  document.getElementById('rpReasonModal').style.display = 'flex';
+}
+
+function closeRpModal() {
+  document.getElementById('rpReasonModal').style.display = 'none';
+}
+
+// ── Reprocess: product keys + BG resolve ──
+// isSpin confirmed from admin curl; isImage NOT yet confirmed
+var RP_PRODUCT_KEYS = { image: 'isImage', spin: 'isSpin' };
+var rpBgCache = {};
+function rpAppendResult(el, html) { el.innerHTML = (el.innerHTML && el.innerHTML !== '—' ? el.innerHTML + ' ' : '') + html; }
+
+// Returns { base, spin, catalog } for an enterprise/team
+//   base    → get-bg-id (default, or the only team bg)
+//   spin    → Metabase 13199 spin_bg   (360 BG)
+//   catalog → Metabase 13199 catalog_bg (Image BG), falls back to base
+async function rpResolveBg(ent, team) {
+  var ck = ent + '/' + team;
+  if (rpBgCache[ck]) return rpBgCache[ck];
+  var out = { base: '', spin: '', catalog: '', reason: '' };
+
+  // 1. Base BG — same source as fetchBgId
+  try {
+    var bearerTok = loginToken.startsWith('Bearer ') ? loginToken : 'Bearer ' + loginToken;
+    var r = await fetch(API_BASE + '/get-bg-id', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enterpriseId: ent, teamId: team, loginToken: bearerTok })
+    });
+    var d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'API failed');
+    var teamBgs = d.teamBgs || [];
+    if (d.defaultBackground) {
+      out.base = String(d.defaultBackground);
+    } else if (teamBgs.length === 1) {
+      var t0 = teamBgs[0];
+      out.base = String(t0.background_id || t0._id || t0.id || t0);
+    }
+  } catch (e) {
+    log('warn', '[' + ck + '] get-bg-id failed: ' + e.message);
+    out.reason = 'get-bg-id failed: ' + e.message;
+  }
+  if (!out.base) {
+    if (!out.reason) out.reason = 'No default BG on team';
+    log('err', '[' + ck + '] ' + out.reason);
+    rpBgCache[ck] = out; return out;
+  }
+  log('info', '[' + ck + '] base BG: ' + out.base);
+
+  // 2. Spin / Catalog pair from Metabase 13199 (via Lambda)
+  try {
+    var mr = await fetch(METABASE_API, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'bg-type-finder', bgId: out.base })
+    });
+    var md = await mr.json();
+    if (!mr.ok) throw new Error(md.error || ('HTTP ' + mr.status));
+    if (md.found) {
+      out.spin    = md.spinBg || '';
+      out.catalog = md.catalogBg || '';
+      log('ok', '[' + ck + '] BG pair → 360: ' + (out.spin || '—') + ' | Image: ' + (out.catalog || '—') + ' (' + md.bgType + ')');
+    } else {
+      out.reason = 'BG ' + out.base + ' not in 13199';
+      log('warn', '[' + ck + '] ' + out.reason);
+    }
+  } catch (e) {
+    out.reason = '13199 lookup failed: ' + e.message;
+    log('warn', '[' + ck + '] ' + out.reason);
+  }
+  if (!out.catalog) out.catalog = out.base;   // Image → base BG fallback
+  // 360 → no guess: stays '' if Metabase didn't give spin_bg
+
+  rpBgCache[ck] = out;
+  return out;
+}
+
+async function confirmReprocess() {
+  var reason = document.getElementById('rpReasonSelect').value;
+  closeRpModal();
+
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('runBtn').innerHTML = '<span class="spinner"></span> Running…';
+  setStatus('running', 'Fetching VIN status…');
+
+  // Phase 1: fetch summary-count to get dealerVinIds + status
+  // Group by enterprise+team
+  var groups = {};
+  rpRows.forEach(function(r, i) {
+    var gk = r.ent + '/' + r.team;
+    if (!groups[gk]) groups[gk] = { ent: r.ent, team: r.team, rows: [] };
+    groups[gk].rows.push({ row: r, idx: i });
+  });
+
+  rpData = rpRows.map(function(r, i) {
+    return { vin: r.vin, ent: r.ent, team: r.team, idx: i, dealerVinId: null, status: null };
+  });
+
+  for (var gk in groups) {
+    var g = groups[gk];
+    var vins = g.rows.map(function(x){ return x.row.vin; });
+
+    try {
+      // Generate token for this enterprise
+      var tokResp = await fetch(API_BASE + '/generate-token', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ loginToken: loginToken, enterpriseId: g.ent, teamId: g.team, userId: loginUserId })
+      });
+      var tokData = await tokResp.json();
+      var token = tokData.token;
+      if (!token) throw new Error('Token generation failed');
+
+      // Call summary-count via METABASE Lambda proxy to avoid CORS
+      var scResp = await fetch(METABASE_API, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          action: 'summary-count',
+          enterpriseId: g.ent,
+          teamIds: [g.team],
+          vins: vins,
+          token: token
+        })
+      });
+      var scData = await scResp.json();
+      log('info', 'summary-count raw: ' + JSON.stringify(scData).substring(0, 200));
+
+      // Response: scData.data.records.done/failed/yetToStart
+      var scRecords = (scData.data && scData.data.records) ? scData.data.records : scData.data || scData;
+      var vinMap2 = {};
+      var doneList  = Array.isArray(scRecords.done)       ? scRecords.done       : [];
+      var failList  = Array.isArray(scRecords.failed)     ? scRecords.failed     : [];
+      var yetList   = Array.isArray(scRecords.yetToStart) ? scRecords.yetToStart : [];
+      doneList.forEach(function(x) { vinMap2[x.vin] = { dealerVinId: x.dealerVinId, status: 'done' }; });
+      failList.forEach(function(x) { vinMap2[x.vin] = { dealerVinId: x.dealerVinId, status: 'failed' }; });
+      yetList.forEach(function(x)  { vinMap2[x.vin] = { dealerVinId: x.dealerVinId, status: 'yetToStart' }; });
+
+      // Update table + rpData
+      g.rows.forEach(function(x) {
+        var info = vinMap2[x.row.vin] || {};
+        rpData[x.idx].dealerVinId = info.dealerVinId || null;
+        rpData[x.idx].status = info.status || 'unknown';
+
+        var dEl = document.getElementById('rp-dealerid-'+x.idx);
+        var sEl = document.getElementById('rp-status-'+x.idx);
+        if (dEl) dEl.textContent = info.dealerVinId ? info.dealerVinId.slice(0,16)+'…' : '—';
+        if (sEl) {
+          var badge = info.status === 'done' ? 'spyneok' : info.status === 'failed' ? 'error' : 'pending';
+          var label = info.status === 'done' ? '✓ Done' : info.status === 'failed' ? '✗ Failed' : info.status === 'yetToStart' ? 'Yet to Start' : 'Unknown';
+          sEl.innerHTML = '<span class="badge ' + badge + '">' + label + '</span>';
+        }
+      });
+
+    } catch(err) {
+      g.rows.forEach(function(x) {
+        var sEl = document.getElementById('rp-status-'+x.idx);
+        if (sEl) sEl.innerHTML = '<span class="badge error">✗ Error</span>';
+        var rEl = document.getElementById('rp-result-'+x.idx);
+        if (rEl) rEl.textContent = err.message;
+      });
+    }
+  }
+
+  setStatus('running', 'Reprocessing VINs…');
+
+  // Phase 2: call reprocess-vins per group (+ per product combo)
+  rpBgCache = {};
+  rpData.forEach(function(d){ var el = document.getElementById('rp-result-'+d.idx); if (el && d.dealerVinId) el.innerHTML = ''; });
+  for (var gk in groups) {
+    var g = groups[gk];
+    var gItems = g.rows.map(function(x){ return rpData[x.idx]; }).filter(function(d){ return d.dealerVinId; });
+    if (!gItems.length) continue;
+
+    // Sub-group by Image/360 checkbox combo — one call carries one outputData
+    // Image and 360 go as separate calls (each needs its own BG)
+    var subs = {};
+    gItems.forEach(function(d) {
+      var row = rpRows[d.idx] || {};
+      var keys = [];
+      if (row.enableImage) keys.push('I');
+      if (row.enableSpin)  keys.push('S');
+      if (!keys.length)    keys.push('DEFAULT');
+      keys.forEach(function(sk) {
+        if (!subs[sk]) subs[sk] = { img: sk === 'I', spin: sk === 'S', items: [] };
+        subs[sk].items.push(d);
+      });
+    });
+
+    for (var sk in subs) {
+      var sub   = subs[sk];
+      var items = sub.items;
+      var label = sk === 'DEFAULT' ? 'Default' : [sub.img ? 'Image' : '', sub.spin ? '360' : ''].filter(Boolean).join('+');
+
+      try {
+        // Use loginToken directly for reprocess — Spyne reprocess API uses loginToken not scoped token
+        var token2 = loginToken.replace(/^Bearer\s+/i, '');
+
+        var bgId = '', products = null;
+        if (sk !== 'DEFAULT') {
+          var bgs = await rpResolveBg(g.ent, g.team);
+          bgId = sub.spin ? bgs.spin : bgs.catalog;
+          if (!bgId) throw new Error((sub.spin ? 'No 360 BG' : 'No BG') + (bgs.reason ? ' (' + bgs.reason + ')' : ''));
+          products = {};
+          products[sub.spin ? RP_PRODUCT_KEYS.spin : RP_PRODUCT_KEYS.image] = true;
+        }
+
+        var pick = function(st) {
+          return items.filter(function(d){ return d.status === st; })
+                      .map(function(d){ return { dealerVinId: d.dealerVinId, vin: d.vin }; });
+        };
+
+        var rpPayload = {
+          reason: reason,
+          recordsWithStatus: { done: pick('done'), yetToStart: pick('yetToStart'), failed: pick('failed') },
+          enterpriseId: g.ent,
+          teamId: g.team,
+          source: 'REPROCESS_TOOL_V2',
+          dealerVinIds: items.map(function(d){ return d.dealerVinId; }),
+          processingConfigs: null   // no checkbox ticked → account default (old behaviour)
+        };
+        if (products) {
+          rpPayload.isHash = true;
+          rpPayload.processingConfigs = { backgroundId: bgId };
+          rpPayload.outputData = { products: products };
+        }
+        log('info', '['+g.ent+'/'+g.team+'] Reprocess ' + label + (bgId ? ' · BG ' + bgId : '') + ' · ' + items.length + ' VINs');
+
+        var rpResp = await fetch(METABASE_API, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ action: 'reprocess-vins', payload: rpPayload, token: token2 })
+        });
+        var rpResult = await rpResp.json();
+
+        if (!rpResp.ok) throw new Error('HTTP ' + rpResp.status + ' — ' + JSON.stringify(rpResult).substring(0,100));
+        items.forEach(function(d) {
+          var rEl = document.getElementById('rp-result-'+d.idx);
+          if (rEl) rpAppendResult(rEl, '<span class="badge spyneok">✓ ' + label + (bgId ? ' · BG ' + bgId : '') + '</span>');
+        });
+        log('ok', '['+g.ent+'/'+g.team+'] ' + items.length + ' VINs reprocessed (' + label + ') ✅');
+
+      } catch(err) {
+        items.forEach(function(d) {
+          var rEl = document.getElementById('rp-result-'+d.idx);
+          if (rEl) rpAppendResult(rEl, '<span class="badge error">✗ ' + label + ': ' + esc(err.message) + '</span>');
+        });
+        log('err', '['+g.ent+'/'+g.team+'] Reprocess (' + label + ') error: ' + err.message);
+      }
+    }
+  }
+
+  setStatus('idle', '');
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runBtn').innerHTML = '▶ Run Pipeline';
+}
+
+/* ════════════════════════════════════════════
+   MIGRATION — CSV → Metabase → bulk/process
+   ════════════════════════════════════════════ */
+// Metabase is called via Lambda proxy to avoid CORS
+// Direct URL kept only as reference — not used in browser fetch
+// const METABASE_DIRECT = 'https://metabase.spyne.ai/api/public/card/507971b0.../query/json';
+const MIG_COLS = ['old_enterprise_id','old_teamid','vin_name','new_enterprise_id','new_teamid'];
+
+let migRows = [];     // parsed CSV rows
+let migData = [];     // { row, images:[{url,category}] }
+
+function migLog(type, msg) {
+  const body = document.getElementById('migLog');
+  const now = new Date();
+  const t = pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds());
+  const e = document.createElement('div'); e.className = 'le';
+  e.innerHTML = '<span class="lt">'+t+'</span><span class="lm '+type+'">'+esc(msg)+'</span>';
+  body.appendChild(e); body.scrollTop = body.scrollHeight;
+}
+
+function setMigStep(n) {
+  for (var i = 1; i <= 4; i++) {
+    var el = document.getElementById('ms'+i);
+    if (!el) continue;
+    el.className = 'mig-step' + (i < n ? ' done' : i === n ? ' active' : '');
+  }
+}
+
+function setMigProg(pct, label) {
+  document.getElementById('mig-progress').style.display = '';
+  document.getElementById('mig-prog-fill').style.width = pct + '%';
+  document.getElementById('mig-prog-pct').textContent = pct + '%';
+  if (label) document.getElementById('mig-prog-label').textContent = label;
+}
+
+function handleMigCSV(file) {
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var wb;
+    try {
+      wb = file.name.endsWith('.csv')
+        ? XLSX.read(e.target.result, { type: 'string' })
+        : XLSX.read(e.target.result, { type: 'array' });
+    } catch(ex) { alert('Failed to parse file: ' + ex.message); return; }
+
+    var ws = wb.Sheets[wb.SheetNames[0]];
+    var raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    if (!raw.length) { alert('File is empty'); return; }
+
+    // Normalize headers
+    var rows = raw.map(function(r) {
+      var out = {};
+      Object.keys(r).forEach(function(k) { out[k.toLowerCase().replace(/[\s\-]/g,'_')] = r[k]; });
+      // Parse optional 360/video columns — convert to string first (handles boolean/number values)
+      out.enableSpin  = String(out.enable_360   || '').toLowerCase() === 'true';
+      out.enableVideo = String(out.enable_video || '').toLowerCase() === 'true';
+      return out;
+    });
+
+    // Validate required columns
+    var missing = MIG_COLS.filter(function(c) { return !(c in rows[0]); });
+    if (missing.length) {
+      alert('Missing columns: ' + missing.join(', ') + '\nFound: ' + Object.keys(rows[0]).join(', '));
+      return;
+    }
+
+    migRows = rows;
+    migData = [];
+    renderMigTable(rows);
+    rows.forEach(function(r, i) {
+      if (r.enableSpin)  { var c = document.getElementById('mig-spin-'+i);  if (c) c.checked = true; }
+      if (r.enableVideo) { var c = document.getElementById('mig-video-'+i); if (c) c.checked = true; }
+    });
+
+    // Clear folder upload if CSV selected — mutually exclusive
+    if (Object.keys(vinMap).length) {
+      vinMap = {}; comboMap = {}; results = {};
+      document.getElementById('folder-preview') && (document.getElementById('folder-preview').style.display = 'none');
+      document.getElementById('combosSection').style.display = 'none';
+      document.getElementById('combosWrap').innerHTML = '';
+      document.getElementById('emptyState').style.display = 'block';
+      document.getElementById('vinTable').style.display = 'none';
+      document.getElementById('vinBody').innerHTML = '';
+      document.getElementById('sVins').textContent = '0';
+      // Reset folder capsule
+      var capF = document.getElementById('cap-folder');
+      if (capF) { capF.style.background = ''; capF.style.color = ''; }
+      var capFInfo = document.getElementById('cap-folder-info');
+      if (capFInfo) capFInfo.style.display = 'none';
+    }
+
+    // Show migration table in Processing Queue area
+    document.getElementById('migSection').style.display = '';
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('vinTable').style.display = 'none';
+    document.getElementById('migTable').style.display = 'table';
+    document.getElementById('tblSub').textContent = rows.length + ' VINs loaded — click Run Pipeline to start';
+    document.getElementById('mig-tbl-btns').style.display = 'flex';
+
+    // Update stats
+    document.getElementById('mig-stat-total').textContent = rows.length;
+    document.getElementById('mig-stat-images').textContent = '0';
+    document.getElementById('mig-stat-submitted').textContent = '0';
+    document.getElementById('mig-stat-errors').textContent = '0';
+    // Enable Run Pipeline button
+    document.getElementById('runBtn').disabled = false;
+
+    // Capsule: mark CSV as loaded (green)
+    var capC = document.getElementById('cap-csv');
+    if (capC) { capC.style.background = 'var(--green-dim)'; capC.style.color = 'var(--green)'; }
+    var capCInfo = document.getElementById('cap-csv-info');
+    var capCDetail = document.getElementById('cap-csv-detail');
+    if (capCInfo) capCInfo.style.display = 'block';
+    if (capCDetail) capCDetail.textContent = '✓ ' + rows.length + ' rows · ' + file.name;
+
+    // Scroll to show migration section
+    document.getElementById('migSection').scrollIntoView({ behavior: 'smooth' });
+  };
+  file.name.endsWith('.csv') ? reader.readAsText(file) : reader.readAsArrayBuffer(file);
+}
+
+function renderMigTable(rows) {
+  var tb = document.getElementById('migBody');
+  tb.innerHTML = '';
+  rows.forEach(function(r, i) {
+    var tr = document.createElement('tr'); tr.id = 'migrow-'+i;
+    tr.innerHTML =
+      '<td><span class="tag ent">'+esc((r.new_enterprise_id||'').slice(0,8))+'</span></td>' +
+      '<td><span class="tag team">'+esc((r.new_teamid||'').slice(0,8))+'</span></td>' +
+      '<td style="font-family:var(--mono);font-size:12px;">'+esc(r.vin_name)+'</td>' +
+      '<td id="mig-bgid-'+i+'" style="color:var(--hint);font-family:var(--mono);font-size:12px;">—</td>' +
+      '<td id="mig-imgs-'+i+'" style="color:var(--hint)">—</td>' +
+      '<td style="text-align:center;"><input type="checkbox" id="mig-spin-'+i+'" style="accent-color:var(--green);width:13px;height:13px;cursor:pointer;" onchange="if(migRows['+i+'])migRows['+i+'].enableSpin=this.checked"></td>' +
+      '<td style="text-align:center;"><input type="checkbox" id="mig-video-'+i+'" style="accent-color:var(--blue);width:13px;height:13px;cursor:pointer;" onchange="if(migRows['+i+'])migRows['+i+'].enableVideo=this.checked"></td>' +
+      '<td id="mig-spyne-'+i+'"><span class="badge pending">Pending</span></td>' +
+      '<td id="mig-status-'+i+'">—</td>';
+    tb.appendChild(tr);
+  });
+}
+
+async function migFetchImages() {
+  if (!migRows.length) return;
+
+  // Deduplicate queries by old_enterprise + old_team + vin_name
+  var queryMap = {};
+  migRows.forEach(function(r, i) {
+    var qk = r.old_enterprise_id + '||' + r.old_teamid + '||' + r.vin_name;
+    if (!queryMap[qk]) queryMap[qk] = { row: r, indices: [], images: null };
+    queryMap[qk].indices.push(i);
+  });
+
+  var qKeys = Object.keys(queryMap);
+  var done = 0;
+
+  migLog('blue', 'Querying Metabase for ' + qKeys.length + ' unique VINs…');
+
+  // ── BATCH: send ALL unique rows to Lambda in one POST ──
+  migLog('info', 'Sending ' + qKeys.length + ' VINs to Lambda proxy…');
+  setMigProg(5, '📡 Calling Lambda — ' + qKeys.length + ' VINs…');
+
+  var batchRows = qKeys.map(function(qk) {
+    var r = queryMap[qk].row;
+    return {
+      enterprise_id: r.old_enterprise_id,
+      team_id:       r.old_teamid,
+      sku_name:      r.vin_name
+    };
+  });
+
+  try {
+    var batchResp = await fetch(METABASE_API + '/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows: batchRows })
+    });
+    if (!batchResp.ok) {
+      var errText = await batchResp.text();
+      throw new Error('Lambda HTTP ' + batchResp.status + ': ' + errText.slice(0,120));
+    }
+    var batchData = await batchResp.json();
+    // batchData = [ { enterprise_id, team_id, sku_name, images:[{url,category}] }, ... ]
+    migLog('ok', 'Lambda returned results for ' + batchData.length + ' VINs');
+
+    batchData.forEach(function(item) {
+      var qk = item.enterprise_id + '||' + item.team_id + '||' + item.sku_name;
+      if (!queryMap[qk]) return;
+      queryMap[qk].images = item.images || [];
+      queryMap[qk].dealerVinId = item.dealerVinId || '';
+    });
+
+  } catch(e) {
+    migLog('err', 'Lambda fetch failed: ' + e.message);
+    // Mark all as error
+    qKeys.forEach(function(qk) { queryMap[qk].images = []; });
+  }
+
+  // Update table rows with results
+  for (var qi = 0; qi < qKeys.length; qi++) {
+    var qk = qKeys[qi];
+    var qe = queryMap[qk];
+    var imgs = qe.images || [];
+    migLog(imgs.length ? 'ok' : 'warn', queryMap[qk].row.vin_name + ': ' + imgs.length + ' images');
+    qe.indices.forEach(function(i) {
+      var imgsEl  = document.getElementById('mig-imgs-'+i);
+      var spyneEl = document.getElementById('mig-spyne-'+i);
+      var statEl  = document.getElementById('mig-status-'+i);
+      if (imgsEl)  imgsEl.textContent = imgs.length;
+      if (spyneEl) spyneEl.innerHTML = '<span class="badge pending">Pending</span>';
+      if (statEl)  statEl.innerHTML = imgs.length
+        ? '<span class="badge s3ok">Ready</span>'
+        : '<span class="badge error">No images</span>';
+    });
+    done++;
+    setMigProg(5 + Math.round(done/qKeys.length*30), 'Metabase: ' + done + ' / ' + qKeys.length + ' VINs processed');
+  }
+
+  // Build migData for all rows
+  migData = migRows.map(function(r, i) {
+    var qk = r.old_enterprise_id + '||' + r.old_teamid + '||' + r.vin_name;
+    var qEntry = queryMap[qk] || {};
+    return { row: r, idx: i, images: qEntry.images || [], dealerVinId: qEntry.dealerVinId || '', vehicleData: qEntry.vehicleData || {} };
+  });
+
+  var withImages = migData.filter(function(d) { return d.images.length > 0; }).length;
+  var totalImgs  = migData.reduce(function(a,d){ return a + d.images.length; }, 0);
+  migLog('blue', 'Fetch complete — ' + withImages + '/' + migRows.length + ' rows have images');
+  var migSubEl = document.getElementById('tblSub'); if (migSubEl) migSubEl.textContent = withImages + ' VINs ready · click Run Pipeline';
+  document.getElementById('mig-stat-images').textContent = totalImgs;
+}
+
+// Router — decides which pipeline to run based on what is loaded
+function handleRunPipeline() {
+  // Reprocess flow
+  if (rpRows.length > 0) {
+    runReprocess();
+    return;
+  }
+  // Migration flow
+  if (migRows.length > 0) {
+    migRunPipeline();
+    return;
+  }
+  // Folder upload / URL CSV pipeline
+  runPipeline();
+}
+
+function migRunPipeline() {
+  if (!loginToken) { alert('Paste your Spyne login token first.'); return; }
+  if (!migRows.length) { alert('Please upload a CSV file first.'); return; }
+  // Show modal with CSV row count — images fetched AFTER confirm
+  showDeleteModal(migRows.length);
+}
+
+function showDeleteModal(vinCount) {
+  // Remove any existing modal
+  var existing = document.getElementById('deleteModal');
+  if (existing) existing.remove();
+
+  var modal = document.createElement('div');
+  modal.id = 'deleteModal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:9999;display:flex;align-items:center;justify-content:center;';
+  modal.innerHTML =
+    '<div style="background:var(--surface);border:1px solid var(--border2);border-radius:var(--radius);padding:24px 28px;width:360px;max-width:90vw;">' +
+      '<div style="font-size:15px;font-weight:600;margin-bottom:6px;">Run Migration</div>' +
+      '<div style="font-size:12px;color:var(--muted);margin-bottom:18px;line-height:1.6;">Upload <strong style="color:var(--text)">' + vinCount + ' VINs</strong> from CSV to new accounts.<br>Images fetched from Metabase automatically.</div>' +
+      '<label style="display:flex;align-items:flex-start;gap:10px;background:var(--red-dim);border:1px solid rgba(242,87,87,0.25);border-radius:var(--radius-sm);padding:12px;margin-bottom:18px;cursor:pointer;">' +
+        '<input type="checkbox" id="deleteChk" style="margin-top:2px;accent-color:var(--red);width:15px;height:15px;cursor:pointer;flex-shrink:0;">' +
+        '<div style="font-size:12.5px;color:var(--text);line-height:1.5;"><span style="color:var(--red);font-weight:500;">Delete VINs from old enterprise/team</span><br>after successful upload. This cannot be undone.</div>' +
+      '</label>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+        '<button class="btn sm" onclick="closeDeleteModal()">Cancel</button>' +
+        '<button class="btn sm primary" onclick="confirmAndRun()">▶ Run Pipeline</button>' +
+      '</div>' +
+    '</div>';
+  modal.addEventListener('click', function(e) { if (e.target === modal) closeDeleteModal(); });
+  document.body.appendChild(modal);
+}
+
+function closeDeleteModal() {
+  var modal = document.getElementById('deleteModal');
+  if (modal) modal.remove();
+}
+
+async function confirmAndRun() {
+  var shouldDelete = document.getElementById('deleteChk').checked;
+  closeDeleteModal();
+
+  window._migrationRunning = true; // prevent fetchAllTokens from running
+
+  // Show migration section and progress FIRST
+  document.getElementById('migSection').style.display = '';
+  document.getElementById('mig-progress').style.display = '';
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('runBtn').innerHTML = '<span class="spinner"></span> Running…';
+  setStatus('running', 'Migration running…');
+
+  // ── Phase 1: Fetch images from Metabase ──
+  setMigProg(0, '📡 Phase 1/3 — Fetching images from Metabase…');
+  migLog('blue', '━━ Phase 1: Fetching images from Metabase');
+  await migFetchImages();
+
+  var toRun = migData.filter(function(d) { return d.images.length > 0; });
+  if (!toRun.length) {
+    migLog('err', '✗ No images found in Metabase — check your enterprise_id, team_id, vin_name');
+    setMigProg(100, '✗ No images found');
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('runBtn').innerHTML = '▶ Run Pipeline';
+    setStatus('error', 'No images found');
+    return;
+  }
+
+  // ── Phase 2: Setup combos for new enterprises (same as folder upload) ──
+  migLog('blue', '━━ Phase 2: Setting up enterprise tokens & bg_ids');
+  setMigProg(40, '⬆ Phase 2/3 — Getting tokens & bg_ids…');
+  setStatus('running', 'Getting tokens & bg_ids…');
+
+  // Build comboMap entries for new enterprise+team combos
+  // This reuses the EXACT same combo system as folder upload
+  toRun.forEach(function(d) {
+    var ck = d.row.new_enterprise_id + '/' + d.row.new_teamid;
+    if (!comboMap[ck]) {
+      comboMap[ck] = { ent: d.row.new_enterprise_id, team: d.row.new_teamid, bgId: '', token: null };
+    }
+    // Never reset bgId if already fetched — prevents loop on second Run Pipeline click
+  });
+
+  // Show combos section so user sees bg_id fetching — same as folder upload
+  var newCombos = toRun.reduce(function(acc, d) {
+    var ck = d.row.new_enterprise_id + '/' + d.row.new_teamid;
+    if (acc.indexOf(ck) === -1) acc.push(ck);
+    return acc;
+  }, []);
+
+  // Don't call renderCombos during migration — it triggers fetchAllTokens
+  // which pre-generates tokens and invalidates them before Phase 3 uses them
+
+  // Get tokens enterprise by enterprise (same as runPipeline)
+  var entGroups = {};
+  newCombos.forEach(function(ck) {
+    var ent = comboMap[ck].ent;
+    if (!entGroups[ent]) entGroups[ent] = [];
+    entGroups[ent].push(ck);
+  });
+
+  for (var ent in entGroups) {
+    var combos   = entGroups[ent];
+    var firstTeam = comboMap[combos[0]].team;
+    migLog('blue', 'Getting token for enterprise: ' + ent);
+    var spyneUrl = 'https://console.spyne.ai/developer-hub?enterprise_id=' 
+                 + encodeURIComponent(ent) + '&team_id=' + encodeURIComponent(firstTeam) + '';
+    var entResult = await getEnterpriseToken(spyneUrl, ent);
+    if (!entResult) {
+      migLog('err', 'Could not get token for ' + ent);
+      continue;
+    }
+    // Token generation removed from Phase 2 — Phase 3 generates fresh token per VIN
+    // This prevents Spyne invalidating tokens when multiple are generated
+    // Fetch bg_id using same fetchBgId function as folder upload
+    for (var ci = 0; ci < combos.length; ci++) {
+      var ck2 = combos[ci];
+      var combo2 = comboMap[ck2];
+      migLog('info', '  Fetching bg_id for ' + combo2.ent + '/' + combo2.team);
+      try {
+        // loginToken has Bearer prefix — same as folder upload fetchBgId(ck, loginToken)
+        var bearerTok = loginToken.startsWith('Bearer ') ? loginToken : 'Bearer ' + loginToken;
+        var bgR = await fetch(API_BASE + '/get-bg-id', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enterpriseId: combo2.ent, teamId: combo2.team, loginToken: bearerTok })
+        });
+        var bgD = await bgR.json();
+        migLog('info', '  bg_id raw: ' + JSON.stringify(bgD).slice(0, 150));
+
+        // EXACT same logic as fetchBgId in folder upload
+        var defaultBg = bgD.defaultBackground;
+        var teamBgs   = bgD.teamBgs || [];
+        var bgEl2 = document.getElementById('bg-' + ck2.replace(/\//g,'_'));
+        var stBg2 = document.getElementById('stbg-' + ck2.replace(/\//g,'_'));
+
+        if (defaultBg) {
+          // 1. Use default_background directly
+          combo2.bgId = String(defaultBg);
+          if (bgEl2) { bgEl2.value = String(defaultBg); bgEl2.style.borderColor = 'var(--green)'; }
+          if (stBg2) { stBg2.textContent = '✓ Auto bg_id'; stBg2.style.color = 'var(--green)'; }
+          migLog('ok', '  ✓ bg_id (default): ' + defaultBg);
+
+        } else if (teamBgs.length === 1) {
+          // 2. Only one bg — use it
+          var bgId2 = teamBgs[0].background_id || teamBgs[0]._id || teamBgs[0].id || String(teamBgs[0]);
+          combo2.bgId = String(bgId2);
+          if (bgEl2) { bgEl2.value = String(bgId2); bgEl2.style.borderColor = 'var(--green)'; }
+          if (stBg2) { stBg2.textContent = '✓ Auto bg_id'; stBg2.style.color = 'var(--green)'; }
+          migLog('ok', '  ✓ bg_id (team): ' + bgId2);
+
+        } else if (teamBgs.length > 1) {
+          // 3. Multiple bgs — auto-pick first, no user input needed
+          var bgId3 = teamBgs[0].background_id || teamBgs[0]._id || teamBgs[0].id || String(teamBgs[0]);
+          combo2.bgId = String(bgId3);
+          if (bgEl2) { bgEl2.value = String(bgId3); bgEl2.style.borderColor = 'var(--green)'; }
+          if (stBg2) { stBg2.textContent = '✓ Auto bg_id'; stBg2.style.color = 'var(--green)'; }
+          migLog('ok', '  ✓ bg_id (auto first of ' + teamBgs.length + '): ' + bgId3);
+
+        } else {
+          // 4. No bg_id found
+          if (stBg2) { stBg2.textContent = 'Enter manually'; stBg2.style.color = 'var(--hint)'; }
+          migLog('warn', '  No bg_id found for ' + combo2.ent + '/' + combo2.team + ' — enter manually');
+        }
+        // Store featureVideoConfig for video processing
+        combo2.featureVideoConfig = bgD.featureVideoConfig || null;
+      } catch(bgErr) {
+        migLog('err', '  bg_id fetch error: ' + bgErr.message);
+      }
+    }
+  }
+
+  // Validate all combos have bg_id — warn but don't stop
+  var missingBg = newCombos.filter(function(ck) { return !comboMap[ck].bgId; });
+  if (missingBg.length) {
+    migLog('warn', '⚠ No bg_id for: ' + missingBg.join(', ') + ' — VINs for these combos will be skipped');
+    missingBg.forEach(function(ck) {
+      var el = document.getElementById('bg-' + ck.replace(/[/]/g,'_'));
+      if (el) el.style.borderColor = 'var(--red)';
+    });
+  }
+
+  // ── Phase 3: Upload each VIN ──
+  migLog('blue', '━━ Phase 3: Uploading VINs to new accounts');
+  setMigProg(60, '⬆ Phase 3/3 — Uploading VINs…');
+  setStatus('running', 'Uploading to Spyne…');
+
+  var done  = 0;
+  var total = toRun.length;
+
+  for (var vi = 0; vi < toRun.length; vi++) {
+    var d         = toRun[vi];
+    var vinName   = d.row.vin_name;
+    var newTeam   = d.row.new_teamid;
+    var ck        = d.row.new_enterprise_id + '/' + newTeam;
+    var imageUrls = d.images.map(function(img){ return img.url; });
+    // Safety check
+    if (!comboMap[ck]) {
+      migLog('err', '✗ ' + vinName + ': no combo entry for ' + ck);
+      done++; continue;
+    }
+    var bgId = comboMap[ck].bgId || '';
+
+    // Generate fresh token right before upload
+    migLog('info', 'Getting fresh token for ' + ck);
+    var entToken = null;
+    try {
+      var freshTokResp = await fetch(API_BASE + '/generate-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          loginToken:   loginToken,
+          enterpriseId: d.row.new_enterprise_id,
+          teamId:       newTeam,
+          userId:       loginUserId
+        })
+      });
+      var freshTokData = await freshTokResp.json();
+      entToken = freshTokData.token || null;
+      if (!entToken) throw new Error(freshTokData.error || 'No token returned');
+      migLog('ok', '  ✓ Token ready');
+    } catch(tokErr) {
+      migLog('err', '✗ ' + vinName + ': token failed — ' + tokErr.message);
+      var stEl = document.getElementById('mig-status-'+d.idx);
+      if (stEl) stEl.innerHTML = '<span class="badge error">✗ No Token</span>';
+      done++; setMigProg(60 + Math.round(done/total*38), '⬆ ' + done + ' / ' + total + ' VINs');
+      continue;
+    }
+
+    migLog('info', 'Uploading ' + vinName + ' (bg_id: ' + bgId + ', ' + imageUrls.length + ' images)');
+    var bgIdEl = document.getElementById('mig-bgid-'+d.idx);
+    if (bgIdEl) bgIdEl.textContent = bgId;
+    var spEl0 = document.getElementById('mig-spyne-'+d.idx); if (spEl0) spEl0.innerHTML = '<span class="badge" style="color:var(--amber)">⟳ Sending</span>';
+
+    try {
+      // Add 30s timeout to prevent hanging
+      var spyneController = new AbortController();
+      var spyneTimeout = setTimeout(function(){ spyneController.abort(); }, 30000);
+      // Auto-enable spin for migration if ≥8 exterior images
+      var exteriorCount = d.images.filter(function(img){ return img.category === 'Exterior'; }).length;
+      var exteriorUrls  = d.images.filter(function(img){ return img.category === 'Exterior'; }).map(function(img){ return img.url; });
+      var migEnableSpin = exteriorCount >= 8;
+      if (migEnableSpin) migLog('info', '  ' + exteriorCount + ' exterior images found (360 available if checked)');
+      var spyneResp = await fetch(API_BASE + '/spyne-process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: spyneController.signal,
+        body: JSON.stringify({
+          vin:          vinName,
+          teamId:       newTeam,
+          imageUrls:    migEnableSpin ? exteriorUrls : imageUrls,
+          backgroundId: bgId,
+          spyneToken:   entToken,
+          enableSpin:          (migRows[d.idx] && migRows[d.idx].enableSpin) || false,
+          enableVideo:         (migRows[d.idx] && migRows[d.idx].enableVideo) || false,
+          vehicleData:         d.vehicleData || {},
+          featureVideoConfig:  (comboMap[d.row.new_enterprise_id+'/'+d.row.new_teamid] || {}).featureVideoConfig || {}
+        })
+      });
+      clearTimeout(spyneTimeout);
+      var spyneData = await spyneResp.json();
+      if (!spyneResp.ok) throw new Error(spyneData.error || 'HTTP ' + spyneResp.status);
+
+      migLog('ok', '✓ ' + vinName + ' submitted');
+      var spEl1 = document.getElementById('mig-spyne-'+d.idx); if (spEl1) spEl1.innerHTML = '<span class="badge spyneok">✓ 202</span>';
+      var stEl1 = document.getElementById('mig-status-'+d.idx); if (stEl1) stEl1.innerHTML = '<span class="badge spyneok">✓ Queued</span>';
+      var subEl = document.getElementById('mig-stat-submitted');
+      if (subEl) subEl.textContent = parseInt(subEl.textContent||0) + 1;
+
+      // Delete from old enterprise only if upload succeeded
+      if (shouldDelete) {
+        var dealerVinId = d.dealerVinId || '';
+        if (!dealerVinId) {
+          migLog('warn', '⚠ ' + vinName + ': no dealerVinId — skipping delete');
+        } else {
+          try {
+            var delResp = await fetch(METABASE_API + '/', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action:      'delete-vin',
+                dealerVinId: dealerVinId,
+                userId:      loginUserId,
+                token:       loginToken
+              })
+            });
+            var delData = await delResp.json();
+            if (!delResp.ok || delData.error) throw new Error(delData.error || delData.message || 'HTTP ' + delResp.status);
+            migLog('ok', '🗑 Deleted ' + vinName + ' from ' + d.row.old_enterprise_id);
+            var spEl2 = document.getElementById('mig-spyne-'+d.idx); if (spEl2) spEl2.innerHTML = '<span class="badge spyneok">✓ 202</span>';
+            var stEl2 = document.getElementById('mig-status-'+d.idx); if (stEl2) stEl2.innerHTML = '<span class="badge spyneok">✓ Moved &amp; Deleted</span>';
+          } catch(de) {
+            migLog('warn', '⚠ Delete failed ' + vinName + ': ' + de.message);
+          }
+        }
+      }
+
+    } catch(e) {
+      migLog('err', '✗ ' + vinName + ': ' + e.message);
+      var spEl3 = document.getElementById('mig-spyne-'+d.idx); if (spEl3) spEl3.innerHTML = '<span class="badge error">✗ Err</span>';
+      var stEl3 = document.getElementById('mig-status-'+d.idx); if (stEl3) stEl3.innerHTML = '<span class="badge error">✗ Error</span>';
+      var errEl = document.getElementById('mig-stat-errors');
+      if (errEl) errEl.textContent = parseInt(errEl.textContent||0) + 1;
+    }
+
+    done++;
+    setMigProg(60 + Math.round(done/total*38), '⬆ ' + done + ' / ' + total + ' VINs');
+  }
+
+  window._migrationRunning = false;
+  migLog('blue', '✓ Migration complete' + (shouldDelete ? ' (with delete)' : ''));
+  // Keep migSection visible — scroll to show results
+  var migSec = document.getElementById('migSection');
+  if (migSec) { migSec.style.display = ''; migSec.scrollIntoView({ behavior: 'smooth' }); }
+  setMigProg(100, '✅ Migration complete!');
+  var migSubEl2 = document.getElementById('tblSub'); if (migSubEl2) migSubEl2.textContent = 'Migration complete ✓';
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('runBtn').innerHTML = '▶ Run Pipeline';
+  var subEl = document.getElementById('mig-stat-submitted');
+  var errEl = document.getElementById('mig-stat-errors');
+  var submitted = subEl ? subEl.textContent : '0';
+  var errors    = errEl ? errEl.textContent : '0';
+  setStatus('done', submitted + ' submitted · ' + errors + ' errors');
+}
+
+function migExportCSV() {
+  var lines = ['vin_name,old_enterprise_id,old_team_id,new_enterprise_id,new_team_id,dealer_vin_id,images,status'];
+  migData.forEach(function(d) {
+    var r = d.row;
+    var statusEl = document.getElementById('mig-status-'+d.idx);
+    var status = statusEl ? statusEl.textContent.trim() : '';
+    lines.push([r.vin_name, r.old_enterprise_id, r.old_teamid, r.new_enterprise_id, r.new_teamid, d.dealerVinId||'', d.images.length, status]
+      .map(function(v){ return '"'+String(v).replace(/"/g,'""')+'"'; }).join(','));
+  });
+  var dataUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(lines.join('\n'));
+  var a = document.createElement('a');
+  a.setAttribute('href', dataUri);
+  a.setAttribute('download', 'migration-results.csv');
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ document.body.removeChild(a); }, 200);
+}
+
+function resetMig() {
+  migRows = []; migData = [];
+  var migSection = document.getElementById('migSection');
+  if (migSection) migSection.style.display = 'none';
+  var migBody = document.getElementById('migBody');
+  if (migBody) migBody.innerHTML = '';
+  var migLog = document.getElementById('migLog');
+  if (migLog) migLog.innerHTML = '';
+  // Restore folder upload view
+  document.getElementById('migTable').style.display = 'none';
+  document.getElementById('emptyState').style.display = '';
+  document.getElementById('tblSub').textContent = 'Select a folder to populate the queue';
+  document.getElementById('mig-tbl-btns').style.display = 'none';
+  var migProg = document.getElementById('mig-progress');
+  if (migProg) migProg.style.display = 'none';
+  setStatus('idle', '');
+  ['mig-stat-total','mig-stat-images','mig-stat-submitted','mig-stat-errors'].forEach(function(id){
+    var el = document.getElementById(id); if (el) el.textContent = '0';
+  });
+  document.getElementById('csvMigInput').value = '';
+  // Re-disable Run Pipeline if no folder loaded either
+  if (!Object.keys(vinMap).length) {
+    document.getElementById('runBtn').disabled = true;
+  }
+  // Reset capsule CSV state
+  var capC = document.getElementById('cap-csv');
+  if (capC) { capC.style.background = ''; capC.style.color = ''; }
+  var capCInfo = document.getElementById('cap-csv-info');
+  if (capCInfo) capCInfo.style.display = 'none';
+}
+
+function downloadSampleReprocessCSV() {
+  var rows = [
+    ['enterprise_id', 'team_id', 'vin', 'enable_image', 'enable_360', 'enable_video'],
+    ['ec7fa01a5', '133218a6aa', 'LRBFZPR41PD038966', 'true', 'false', 'false'],
+    ['ec7fa01a5', '133218a6aa', 'KL4MMDSL2PB029318', 'true', 'true',  'false'],
+    ['ec7fa01a5', '133218a6aa', 'KNDJN2A2XJ7507456', 'true', 'false', 'true'],
+  ];
+  var csv = '﻿' + rows.map(function(r){
+    return r.map(function(v){ return '"'+String(v).replace(/"/g,'""')+'"'; }).join(',');
+  }).join('\r\n');
+  var blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'sample_reprocess.csv';
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(a.href); }, 500);
+}
+
+function downloadSampleURLCSV() {
+  var rows = [
+    ['vin', 'enterprise_id', 'team_id', 'imageUrls[0]', 'imageUrls[1]', 'imageUrls[2]'],
+    ['3C6JR6AGXJG291586', 'b733cdf5d', '70980f4dcd', 'https://content.homenetiol.com/img1.jpg', 'https://content.homenetiol.com/img2.jpg', 'https://content.homenetiol.com/img3.jpg'],
+    ['1N6ED1FK8TN664768', 'b733cdf5d', '70980f4dcd', 'https://content.homenetiol.com/img4.jpg', 'https://content.homenetiol.com/img5.jpg', ''],
+    ['1GT49REY2LF185793', 'b733cdf5d', 'a2a615649f', 'https://content.homenetiol.com/img6.jpg', 'https://content.homenetiol.com/img7.jpg', 'https://content.homenetiol.com/img8.jpg'],
+  ];
+  var csv = '\uFEFF' + rows.map(function(r) {
+    return r.map(function(v){ return '"' + String(v).replace(/"/g,'""') + '"'; }).join(',');
+  }).join('\r\n');
+  var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  var url  = URL.createObjectURL(blob);
+  var a    = document.createElement('a');
+  a.href = url; a.download = 'sample_url_upload.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); }, 500);
+}
+
+function downloadSampleCSV() {
+  // BOM prefix ensures Excel opens CSV with correct encoding
+  var BOM = '\uFEFF';
+  var rows = [
+    ['Old_Enterprise_id', 'Old_TeamId', 'Vin_name', 'New_Enterprise_id', 'New_TeamId', 'enable_360', 'enable_video'],
+    ['b733cdf5d', '179f2a7a46', 'KMHLM4DG9TU101479', 'c844def6e', '280g3b8b57', 'false', 'false'],
+    ['b733cdf5d', '179f2a7a46', 'KMHLM4DG9TU101480', 'c844def6e', '280g3b8b57', 'true',  'false'],
+    ['b733cdf5d', '179f2a7a46', 'KMHLM4DG9TU101481', 'd955eef7f', '391h4c9c68', 'false', 'true'],
+    ['a622bce4c', '068e1a635',  'KMHLM4DG9TU201100', 'c844def6e', '280g3b8b57', 'true',  'true'],
+    ['a622bce4c', '068e1a635',  'KMHLM4DG9TU201101', 'd955eef7f', '391h4c9c68', 'false', 'false'],
+  ];
+  var csv = BOM + rows.map(function(r) {
+    return r.map(function(v){ return '"' + String(v).replace(/"/g,'""') + '"'; }).join(',');
+  }).join('\r\n');
+
+  try {
+    // Method 1: Blob (preferred)
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var url  = URL.createObjectURL(blob);
+    var a    = document.createElement('a');
+    a.href   = url;
+    a.setAttribute('download', 'migration_sample.csv');
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+  } catch(e) {
+    // Method 2: data URI fallback
+    var dataUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    var a2 = document.createElement('a');
+    a2.setAttribute('href', dataUri);
+    a2.setAttribute('download', 'migration_sample.csv');
+    a2.style.display = 'none';
+    document.body.appendChild(a2);
+    a2.click();
+    setTimeout(function(){ document.body.removeChild(a2); }, 500);
+  }
+}
+
+</script>
+<!-- Modal injected dynamically via showDeleteModal() -->
+<!-- Reprocess Reason Modal -->
+<div id="rpReasonModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;">
+  <div style="background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:24px 28px;width:360px;max-width:90vw;">
+    <div style="font-size:15px;font-weight:600;margin-bottom:6px;">Reprocess VINs</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:16px;">Select a reason for reprocessing</div>
+    <input id="rpReasonSelect" type="text" placeholder="e.g. vF" value="vF" style="width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:6px;padding:8px 10px;color:var(--text);font-size:13px;margin-bottom:6px;outline:none;">
+    <div style="font-size:11px;color:var(--hint);margin-bottom:18px;">Common: vF (Vehicle Freshness), bC (Background Change), qI (Quality Issue), rR (Re-render)</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn sm" onclick="closeRpModal()">Cancel</button>
+      <button class="btn sm primary" onclick="confirmReprocess()">▶ Reprocess</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>
