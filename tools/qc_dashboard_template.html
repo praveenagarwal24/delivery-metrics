@@ -130,17 +130,17 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 </div>
 
 <div class="pane" id="ses">
+  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person hourly pattern (IST) — when each person works</h2>
+    <label style="font-size:12px;color:var(--mut)"><input type="checkbox" id="hmNorm" checked> Normalize each row (show shift shape, not volume)</label></div>
+    <div style="overflow:auto"><table class="hm" id="heat"></table></div>
+    <div class="legend"><span style="display:inline-block;width:11px;height:11px;background:#14171d;border:1px solid #2a2f3a;vertical-align:middle"></span> no activity &nbsp; <span style="display:inline-block;width:70px;height:11px;background:linear-gradient(90deg,rgba(79,140,255,.12),rgba(79,140,255,1));vertical-align:middle;border-radius:2px"></span> more images &nbsp;·&nbsp; Each hourly column contains four 15-minute cells; the labels show hours. <b>Normalized</b> scales each person to their own busiest 15-minute period so you can read <b>when</b> they work. Uncheck to compare absolute volume. <span style="display:inline-block;width:11px;height:11px;background:rgba(231,76,60,.6);border-radius:2px;vertical-align:middle"></span> idle 15-minute period inside shift · <b>Peak</b> = busiest hour; <b>Span</b> = shift window (clock hours). The 36-hour axis continues with next-day hours after the divider. A gap over 3 hours = separate shift; red idle is marked only within the <b>latest</b> shift. <b>Dur</b> and <b>Active</b> are in hours.</div>
+  </div>
   <div class="note" id="sesnote" style="background:#0d1420;border-color:#1f3a4a;color:#9fc8e0"></div>
   <div class="kpis" id="seskpis"></div>
   <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person sessions &amp; breaks</h2>
       <div><small>User type&nbsp;</small><select id="sesType"><option value="qc">QC only</option><option value="editor">Editors only</option><option value="all">All</option></select> <small>click header to sort</small></div></div>
     <div class="tablewrap"><table id="stbl"><thead></thead><tbody></tbody></table></div>
     <div class="legend"><b>Session</b> = continuous work (new one after a &gt;60-min gap), grouped within the shift-day. <b>Active%</b> = share working. <b>Idle/sess</b> break time. <b>Brk 5–60m</b>/<b>Micro 1–5m</b> = gap counts. <b>Daily output</b> = images/day over the range. <span class="w">Parallel/bulk processors can show inflated Active%.</span></div></div>
-  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person hourly pattern (IST) — when each person works</h2>
-    <label style="font-size:12px;color:var(--mut)"><input type="checkbox" id="hmNorm" checked> Normalize each row (show shift shape, not volume)</label></div>
-    <div style="overflow:auto"><table class="hm" id="heat"></table></div>
-    <div class="legend"><span style="display:inline-block;width:11px;height:11px;background:#14171d;border:1px solid #2a2f3a;vertical-align:middle"></span> no activity &nbsp; <span style="display:inline-block;width:70px;height:11px;background:linear-gradient(90deg,rgba(79,140,255,.12),rgba(79,140,255,1));vertical-align:middle;border-radius:2px"></span> more images &nbsp;·&nbsp; Each hourly column contains four 15-minute cells; the labels show hours. <b>Normalized</b> scales each person to their own busiest 15-minute period so you can read <b>when</b> they work. Uncheck to compare absolute volume. <span style="display:inline-block;width:11px;height:11px;background:rgba(231,76,60,.6);border-radius:2px;vertical-align:middle"></span> idle 15-minute period inside shift · <b>Peak</b> = busiest hour; <b>Span</b> = shift window (clock hours). The 36-hour axis continues with next-day hours after the divider. A gap over 3 hours = separate shift; red idle is marked only within the <b>latest</b> shift. <b>Dur</b> and <b>Active</b> are in hours.</div>
-  </div>
 </div>
 
 <div class="pane" id="ops">
