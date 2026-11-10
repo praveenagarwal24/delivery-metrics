@@ -527,5 +527,5 @@ document.addEventListener('click',()=>closePanel());
 document.getElementById('note').innerHTML='⚠ <b>Data notes:</b> <b>SUBMITTED only</b>, IST. <b>Days are SHIFT-days</b>: shifts detected by &gt;3h gaps and counted on their START date, so a 20:00→04:00 shift sits on one day (not split at midnight). 90-day window embedded; the filter recomputes all tabs. Sessions split on &gt;60-min gaps. Dim tables deduped (fixed ~4× join inflation). <code>images_for_reshoot</code>=0 → rework=re-edit only (skip NOT counted). Sec/img = mean with tasks capped 1h. Parallel/bulk processors may show compressed sessions. Time/tool from time_taken &amp; editing_tool_time_taken (capped 1h/task). No cost column → cost needs a rate join.';
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));t.classList.add('on');document.getElementById(t.dataset.p).classList.add('on');Object.values(CH).forEach(c=>c.resize());});
 
-preset('7');
+preset('today');
 </script></body></html>
