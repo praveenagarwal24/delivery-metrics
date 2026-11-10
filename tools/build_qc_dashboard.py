@@ -82,12 +82,12 @@ def q_ut():
 def q_q1():
     return ch("""
 WITH ordered AS (
-  SELECT user_id uid, coalesce(start_time,created_on) ts, sku_submitted subst, user_type utp,
+  SELECT user_id uid, id, coalesce(start_time,created_on) ts, sku_submitted subst, user_type utp,
     no_of_images ni, no_of_accepted_images acci, images_for_reedit reedi, no_of_skipped_images skipi,
     no_of_image_editingtool nit, time_taken tt, editing_tool_time_taken ett,
-    dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on)), coalesce(start_time,created_on)) gap
+    dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on), id), coalesce(start_time,created_on)) gap
   FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s ),
-marked AS (SELECT *, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+marked AS (SELECT *, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
 withday AS (SELECT *, %s d FROM marked)
 SELECT uid, d, countIf(subst='SUBMITTED') c_sub, countIf(subst='UNASSIGNED_AFTER_STARTING') c_ab,
   toUInt64(sum(if(subst='SUBMITTED',ni,0))) s_imgs, toUInt64(sum(if(subst='SUBMITTED',acci,0))) s_acc,
@@ -104,16 +104,16 @@ FROM withday GROUP BY uid, d FORMAT JSONCompact""" % (W, SHIFT_GAP, SHIFT_DAY))
 
 def q_q2():
     return ch("""
-WITH ordered AS (SELECT user_id uid, start_time st, end_time en, dateDiff('second', lagInFrame(end_time) OVER (PARTITION BY user_id ORDER BY start_time), start_time) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL AND end_time IS NOT NULL AND end_time>=start_time),
-marked AS (SELECT uid, st, en, gap, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid, sum(if(gap IS NULL OR gap>3600,1,0)) OVER (PARTITION BY uid ORDER BY st ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sess FROM ordered),
+WITH ordered AS (SELECT user_id uid, id, start_time st, end_time en, dateDiff('second', lagInFrame(end_time) OVER (PARTITION BY user_id ORDER BY start_time, id), start_time) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL AND end_time IS NOT NULL AND end_time>=start_time),
+marked AS (SELECT uid, st, en, gap, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid, sum(if(gap IS NULL OR gap>3600,1,0)) OVER (PARTITION BY uid ORDER BY st, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sess FROM ordered),
 withday AS (SELECT uid, st, en, gap, sess, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked),
 persess AS (SELECT uid, d, sess, dateDiff('second',min(st),max(en)) span, sum(least(dateDiff('second',st,en),3600)) prod, countIf(gap>=300 AND gap<=3600) b5, countIf(gap>=60 AND gap<300) mic, maxIf(gap,gap<=3600) longest, sumIf(gap,gap>=60 AND gap<=3600) idle, count() tasks FROM withday GROUP BY uid,d,sess)
 SELECT uid, d, toUInt64(count()) sessions, toUInt64(sum(span)) span, toUInt64(sum(prod)) prod, toUInt64(sum(idle)) idle, toUInt64(sum(b5)) b5, toUInt64(sum(mic)) mic, toUInt64(max(longest)) longest, toUInt64(sum(tasks)) tasks FROM persess GROUP BY uid,d FORMAT JSONCompact""" % (W, SHIFT_GAP))
 
 def q_q3():
     return ch("""
-WITH ordered AS (SELECT user_id uid, coalesce(start_time,created_on) ts, user_type utp, no_of_images ni, no_of_image_editingtool nit, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on)), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
-marked AS (SELECT uid, ts, utp, ni, nit, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+WITH ordered AS (SELECT user_id uid, id, coalesce(start_time,created_on) ts, user_type utp, no_of_images ni, no_of_image_editingtool nit, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on), id), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
+marked AS (SELECT uid, ts, utp, ni, nit, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
 withday AS (SELECT uid, ni, nit, utp,
    least(toHour(toTimeZone(ts,'Asia/Kolkata'))*4 + intDiv(toMinute(toTimeZone(ts,'Asia/Kolkata')),15)
      + 96*dateDiff('day', toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),'Asia/Kolkata')), toDate(toTimeZone(ts,'Asia/Kolkata'))), 143) q,
@@ -122,22 +122,22 @@ SELECT uid, d, q, toUInt64(sum(if(utp='qc',ni,0))) qc_img, toUInt64(sum(nit)) to
 
 def q_hbd():
     return ch("""
-WITH ordered AS (SELECT user_id uid, coalesce(start_time,created_on) ts, no_of_images ni, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on)), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
-marked AS (SELECT uid, ts, ni, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+WITH ordered AS (SELECT user_id uid, id, coalesce(start_time,created_on) ts, no_of_images ni, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on), id), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
+marked AS (SELECT uid, ts, ni, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
 withday AS (SELECT ni, toHour(toTimeZone(ts,'Asia/Kolkata')) h, %s d FROM marked)
 SELECT d, h, toUInt64(sum(ni)) imgs FROM withday GROUP BY d,h FORMAT JSONCompact""" % (W, SHIFT_GAP, SHIFT_DAY))
 
 def q_acctday():
     return ch("""
-WITH ordered AS (SELECT user_id uid, enterprise_id ent, coalesce(start_time,created_on) ts, no_of_images ni, no_of_accepted_images acci, images_for_reedit reedi, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on)), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
-marked AS (SELECT uid,ent,ni,acci,reedi,ts, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+WITH ordered AS (SELECT user_id uid, id, enterprise_id ent, coalesce(start_time,created_on) ts, no_of_images ni, no_of_accepted_images acci, images_for_reedit reedi, dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on), id), coalesce(start_time,created_on)) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED'),
+marked AS (SELECT uid,ent,ni,acci,reedi,ts, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
 withday AS (SELECT uid, ent, ni, acci, reedi, %s d FROM marked)
 SELECT uid, ent, d, toUInt64(count()) sub, toUInt64(sum(ni)) imgs, toUInt64(sum(acci)) acc, toUInt64(sum(reedi)) reed FROM withday GROUP BY uid, ent, d FORMAT JSONCompact""" % (W, SHIFT_GAP, SHIFT_DAY))
 
 def q_shiftprof():
     return ch("""
-WITH ordered AS (SELECT user_id uid, start_time st, end_time en, no_of_images imgs, dateDiff('second', lagInFrame(end_time) OVER (PARTITION BY user_id ORDER BY start_time), start_time) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL AND end_time IS NOT NULL AND end_time>=start_time),
-flagged AS (SELECT uid,st,en,imgs, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) shift FROM ordered),
+WITH ordered AS (SELECT user_id uid, id, start_time st, end_time en, no_of_images imgs, dateDiff('second', lagInFrame(end_time) OVER (PARTITION BY user_id ORDER BY start_time, id), start_time) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL AND end_time IS NOT NULL AND end_time>=start_time),
+flagged AS (SELECT uid,st,en,imgs, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) shift FROM ordered),
 ps AS (SELECT uid, shift, toHour(toTimeZone(min(st),'Asia/Kolkata')) sh, toHour(toTimeZone(max(en),'Asia/Kolkata')) eh, toUInt8(toDate(toTimeZone(max(en),'Asia/Kolkata'))!=toDate(toTimeZone(min(st),'Asia/Kolkata'))) crossm, dateDiff('second',min(st),max(en)) span, sum(imgs) imgs FROM flagged GROUP BY uid,shift)
 SELECT uid, toUInt64(count()) shifts, toUInt64(round(quantile(0.5)(sh))) med_start, toUInt64(round(quantile(0.5)(eh))) med_end, toUInt64(round(100*sum(crossm)/count())) pct_cross, round(quantile(0.5)(span)/3600,1) med_span_h, toUInt64(round(avg(imgs))) avg_imgs FROM ps GROUP BY uid FORMAT JSONCompact""" % (W, SHIFT_GAP))
 
@@ -228,8 +228,35 @@ def build():
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     return payload
 
+def _active_on(payload, date):
+    # how many users have 15-min data on this shift-day (i.e. show in the heatmap)
+    return sum(1 for u in payload.get("users", []) if u.get("hd", {}).get(date))
+
+def _load_existing():
+    try:
+        s = OUT.read_text()
+        i = s.index("const DATA=")
+        line = s[i + len("const DATA="):s.index("\n", i)]
+        return json.loads(line.rstrip().rstrip(";"))
+    except Exception:
+        return None
+
 def main():
     payload = build()
+    # Completeness guard: shift detection can be non-deterministic when many rows
+    # share a timestamp (NULL start_time -> batched created_on), so an occasional
+    # build drops a few people from "today". Never let such a build overwrite a
+    # good one: if, on the latest day the current file already knew, the new build
+    # has materially fewer active people, keep the existing file.
+    old = _load_existing()
+    if old and old.get("dates"):
+        d = old["dates"][-1]
+        if d in payload.get("dates", []):
+            new_c, old_c = _active_on(payload, d), _active_on(old, d)
+            if old_c - new_c >= 2:
+                print("[guard] %s: new build has %d active people vs existing %d "
+                      "(likely incomplete) -- keeping existing file, not overwriting." % (d, new_c, old_c))
+                return
     tpl = TEMPLATE.read_text()
     assert "__DATA__" in tpl, "template missing __DATA__ placeholder"
     html = tpl.replace("__DATA__", json.dumps(payload))
