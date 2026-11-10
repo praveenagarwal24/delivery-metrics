@@ -79,8 +79,14 @@ SHIFT_DAY = ("toString(toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),"
              "'Asia/Kolkata')))")
 
 def q_ut():
-    return ch("SELECT user_id, any(user_type) FROM eventila.qc_performance "
-              "WHERE _peerdb_is_deleted=0 AND %s GROUP BY user_id FORMAT JSONCompact" % W)
+    # Classify each user by their PREDOMINANT type (most rows), not any() -- any() is
+    # non-deterministic, so for the ~85% of people who do both QC and editor work it
+    # randomly returned 'editor' some builds, which hid them from the QC-default
+    # heatmap. argMax(user_type, count) is deterministic and correct.
+    return ch("SELECT user_id, argMax(user_type, c) FROM ("
+              "SELECT user_id, user_type, count() c FROM eventila.qc_performance "
+              "WHERE _peerdb_is_deleted=0 AND %s GROUP BY user_id, user_type"
+              ") GROUP BY user_id FORMAT JSONCompact" % W)
 
 def q_q1():
     return ch("""
