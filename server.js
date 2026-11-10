@@ -404,14 +404,18 @@ dm360.mount(app, config);
 /* ----- the authenticated app: the static dashboard ----- */
 
 // The QC dashboard HTML is regenerated in-place every 15 min; never let a browser
-// serve a cached copy, or users see stale data (missing people) until they manually
-// hard-refresh.
-app.use(function (req, res, next) {
-  if (req.path.indexOf('/qc_team_performance') === 0) res.set('Cache-Control', 'no-store');
-  next();
-});
-
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+// serve a cached copy, or users see stale data. setHeaders runs during static
+// serving so this Cache-Control takes precedence over express.static's default
+// ("public, max-age=0"), which a browser could otherwise serve from cache.
+app.use(express.static(path.join(__dirname, 'public'), {
+  extensions: ['html'],
+  setHeaders: function (res, filePath) {
+    if (filePath.indexOf('qc_team_performance') >= 0) {
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.set('Pragma', 'no-cache');
+    }
+  }
+}));
 
 // SPA fallback: anything else resolves to the dashboard shell.
 app.get('*', function (req, res) {
