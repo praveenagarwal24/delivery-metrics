@@ -226,6 +226,23 @@ def build():
         if d is None: continue
         hbd_map.setdefault(d, [0]*24)[int(h)] = imgs
 
+    # Completeness assertion: the q3 (15-min) query is occasionally returning an
+    # incomplete result in the container (a few users' recent rows missing), which
+    # drops people from the heatmap. Catch it: every user who has SUBMITTED images
+    # in the last 2 shift-days (q1) MUST also have 15-min data (q3). If not, q3 was
+    # partial -> abort so the caller keeps the last good file; the 15-min retry will
+    # rebuild cleanly next cycle.
+    recent = dates[-2:] if len(dates) >= 2 else dates
+    q1_recent = {u['uid'] for u in users.values()
+                 if any((u['days'].get(d, {}) or {}).get('imgs', 0) > 0 for d in recent)}
+    q3_recent = {u['uid'] for u in users.values()
+                 if any(u['hd'].get(d) for d in recent)}
+    missing = q1_recent - q3_recent
+    if missing:
+        names = [users[m]['name'] for m in list(missing)[:6]]
+        sys.exit("[qc] INCOMPLETE q3 for %s: %d user(s) have images but no 15-min data "
+                 "(%s) -- aborting build, keeping last good file." % (recent, len(missing), ", ".join(names)))
+
     payload = dict(users=list(users.values()), dates=dates, entNames=entNames,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
