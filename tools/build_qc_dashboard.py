@@ -226,22 +226,23 @@ def build():
         if d is None: continue
         hbd_map.setdefault(d, [0]*24)[int(h)] = imgs
 
-    # Completeness assertion: the q3 (15-min) query is occasionally returning an
-    # incomplete result in the container (a few users' recent rows missing), which
-    # drops people from the heatmap. Catch it: every user who has SUBMITTED images
-    # in the last 2 shift-days (q1) MUST also have 15-min data (q3). If not, q3 was
-    # partial -> abort so the caller keeps the last good file; the 15-min retry will
-    # rebuild cleanly next cycle.
-    recent = dates[-2:] if len(dates) >= 2 else dates
-    q1_recent = {u['uid'] for u in users.values()
-                 if any((u['days'].get(d, {}) or {}).get('imgs', 0) > 0 for d in recent)}
-    q3_recent = {u['uid'] for u in users.values()
-                 if any(u['hd'].get(d) for d in recent)}
-    missing = q1_recent - q3_recent
-    if missing:
-        names = [users[m]['name'] for m in list(missing)[:6]]
-        sys.exit("[qc] INCOMPLETE q3 for %s: %d user(s) have images but no 15-min data "
-                 "(%s) -- aborting build, keeping last good file." % (recent, len(missing), ", ".join(names)))
+    # Oracle completeness check: the complex window-function queries (q1/q3) very
+    # occasionally return a partial result in the container, silently dropping some
+    # recently-active people. A trusted, simple query (no window functions) lists who
+    # has really been active in the last day; EVERY one of them must appear in the
+    # built output's recent shift-days. If any are missing the build is incomplete ->
+    # abort, so the caller keeps the last good file (the 15-min retry rebuilds clean).
+    oracle = ch("SELECT DISTINCT user_id FROM eventila.qc_performance "
+                "WHERE _peerdb_is_deleted=0 AND created_on >= now()-INTERVAL 1 DAY "
+                "AND sku_submitted='SUBMITTED' AND no_of_images>0 FORMAT JSONCompact")
+    oracle_uids = {r[0] for r in oracle}
+    recent = set(dates[-4:])  # wide window so shift-day vs calendar-day never false-aborts
+    built_active = {u['uid'] for u in users.values() if any(u['hd'].get(d) for d in recent)}
+    dropped = oracle_uids - built_active
+    if dropped:
+        names = [users[m]['name'] if m in users else m for m in list(dropped)[:8]]
+        sys.exit("[qc] INCOMPLETE build: %d recently-active user(s) missing from output "
+                 "(%s) -- aborting, keeping last good file." % (len(dropped), ", ".join(names)))
 
     payload = dict(users=list(users.values()), dates=dates, entNames=entNames,
                    hourByDate=hbd_map, method="shift-start-date",
