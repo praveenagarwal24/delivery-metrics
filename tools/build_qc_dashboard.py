@@ -38,7 +38,10 @@ def ch(sql):
     base = ch_base()
     user = os.environ.get("CLICKHOUSE_USER") or ""
     pwd = os.environ.get("CLICKHOUSE_PASSWORD") or ""
-    req = urllib.request.Request(base + "/", data=sql.encode("utf-8"))
+    # ClickHouse Cloud load-balances reads across replicas; without this a build can
+    # hit a replica that hasn't caught up on the latest peerdb inserts and silently
+    # drop whoever's most-recent rows haven't replicated yet. Force consistent reads.
+    req = urllib.request.Request(base + "/?select_sequential_consistency=1", data=sql.encode("utf-8"))
     tok = base64.b64encode(("%s:%s" % (user, pwd)).encode()).decode()
     req.add_header("Authorization", "Basic " + tok)
     ctx = ssl.create_default_context()
@@ -228,9 +231,9 @@ def build():
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     return payload
 
-def _active_on(payload, date):
-    # how many users have 15-min data on this shift-day (i.e. show in the heatmap)
-    return sum(1 for u in payload.get("users", []) if u.get("hd", {}).get(date))
+def _active_set(payload, date):
+    # which users have 15-min data on this shift-day (i.e. show in the heatmap)
+    return {u.get("uid") for u in payload.get("users", []) if u.get("hd", {}).get(date)}
 
 def _load_existing():
     try:
@@ -252,10 +255,11 @@ def main():
     if old and old.get("dates"):
         d = old["dates"][-1]
         if d in payload.get("dates", []):
-            new_c, old_c = _active_on(payload, d), _active_on(old, d)
-            if old_c - new_c >= 2:
-                print("[guard] %s: new build has %d active people vs existing %d "
-                      "(likely incomplete) -- keeping existing file, not overwriting." % (d, new_c, old_c))
+            dropped = _active_set(old, d) - _active_set(payload, d)
+            if len(dropped) >= 2:
+                print("[guard] %s: new build dropped %d people who were active in the "
+                      "current file (%s...) -- likely an incomplete replica read; keeping "
+                      "existing file, not overwriting." % (d, len(dropped), ",".join(str(x) for x in list(dropped)[:5])))
                 return
     tpl = TEMPLATE.read_text()
     assert "__DATA__" in tpl, "template missing __DATA__ placeholder"
