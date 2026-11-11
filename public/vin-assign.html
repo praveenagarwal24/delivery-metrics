@@ -842,14 +842,37 @@ const ASSIGN_MULTI_URL='https://api.spyne.ai/api/cv1/qcs/assign-multi-sku-qc';  
 const ASSIGN_MULTI_EDITOR_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor';   // Editing lane
 const ASSIGN_EDITOR_STATUS_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor-status';
 const ASSIGN_CHUNK=30;              // Studio assigns in batches of 30
-const TOKEN_KEY='vin_assign_studio_token';
+const TOKEN_KEY='vin_assign_studio_token';  // legacy single-token key (migrated on load)
+// Per-mode token storage: qc and editor tokens are kept separately, so switching the
+// mode loads the right token. Tokens also persist per-user in RDS (see server sync).
+function tokKey(mode){return 'vin_assign_tok_'+(mode||_assignMode);}
 // Known Spyne Studio userId → email, used only to name the token's owner.
 const STUDIO_USERS={
   'a4f4d759':'raj.tripathi@spyne.ai',
   'cf7019aa':'ajay.dev@spyne.ai',
 };
-function getToken(){try{return localStorage.getItem(TOKEN_KEY)||'';}catch(e){return '';}}
-function setToken(t){try{t?localStorage.setItem(TOKEN_KEY,t):localStorage.removeItem(TOKEN_KEY);}catch(e){}refreshIdentBtn();}
+function getToken(mode){try{return localStorage.getItem(tokKey(mode))||'';}catch(e){return '';}}
+function setToken(t,mode){
+  const k=tokKey(mode);
+  try{t?localStorage.setItem(k,t):localStorage.removeItem(k);}catch(e){}
+  if(t)saveTokenToServer(mode||_assignMode,t);   // persist per-user in RDS
+  refreshIdentBtn();
+  if(FOCUSED&&_rows.length)renderFocused();
+}
+// Persist a token to RDS for this signed-in user (server keys by session email).
+function saveTokenToServer(mode,token){
+  try{fetch('/api/vin-assign/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:mode==='editing'?'editor':'qc',token})}).catch(()=>{});}catch(e){}
+}
+// On sign-in, load saved tokens from RDS into localStorage so the user needn't re-paste.
+async function loadTokensFromServer(){
+  try{
+    const r=await fetch('/api/vin-assign/tokens');if(!r.ok)return;
+    const j=await r.json();if(!j||!j.configured)return;
+    try{if(j.qc_token)localStorage.setItem('vin_assign_tok_qc',j.qc_token);}catch(e){}
+    try{if(j.editor_token)localStorage.setItem('vin_assign_tok_editing',j.editor_token);}catch(e){}
+    refreshIdentBtn();if(FOCUSED&&_rows.length)renderFocused();
+  }catch(e){}
+}
 // Assign mode: QC (qc_unassigned, qc role) or Editing (editing_unassigned, editor role).
 // Focused user flow (/vin-assign) vs full admin dashboard (/vin-assign-admin).
 const ADMIN_VIEW=/vin-assign-admin/.test(location.pathname);
@@ -1745,9 +1768,18 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('.dl-dropdown'))document.querySelectorAll('.dl-dropdown.open').forEach(d=>d.classList.remove('open'));
 });
 
+// Migrate a legacy single token into the per-mode slot matching its role.
+(function(){try{
+  const old=localStorage.getItem(TOKEN_KEY);
+  if(old){const role=(tokenOwner(old).role||'').toLowerCase();
+    const k=role==='editor'?'vin_assign_tok_editing':'vin_assign_tok_qc';
+    if(!localStorage.getItem(k))localStorage.setItem(k,old);
+    localStorage.removeItem(TOKEN_KEY);}
+}catch(e){}})();
 loadData();
 syncModeUI();
-onboardIfNeeded();
+// Load any saved tokens from RDS first, then prompt only if still missing.
+loadTokensFromServer().then(()=>{syncModeUI();onboardIfNeeded();});
 </script>
 </body>
 </html>

@@ -28,6 +28,7 @@ const cost = require('./cost');
 const live = require('./live');
 const dm360 = require('./dm360');
 const guidelines = require('./guidelines');
+const vinassignTokens = require('./vinassign_tokens');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -240,8 +241,11 @@ app.get('/api/auth/login', function (req, res) {
     state: state,
     prompt: 'select_account'
   };
-  // the guidelines page also takes @spyne.co.in: don't narrow Google's account picker there
-  if (!forGuidelines(req.session.returnTo)) opts.hd = config.GOOGLE_ALLOWED_DOMAIN;
+  // Guidelines and /vin-assign allow non-spyne.ai emails that are on an access list,
+  // so don't narrow Google's account picker to one domain for those.
+  var rt = req.session.returnTo || '';
+  var anyDomain = forGuidelines(rt) || rt.indexOf('/vin-assign') === 0;
+  if (!anyDomain) opts.hd = config.GOOGLE_ALLOWED_DOMAIN;
   const url = oauth.generateAuthUrl(opts);
   res.redirect(url);
 });
@@ -373,6 +377,11 @@ app.use(function (req, res, next) {
 
 app.use(function requirePageAccess(req, res, next) {
   const email = req.session.user.email;
+  // Token store API: usable by anyone allowed on either vin-assign page (self-scoped).
+  if (req.path.indexOf('/api/vin-assign') === 0) {
+    if (emailAllowedForPage(email, 'vinassign') || emailAllowedForPage(email, 'vinassignadmin')) return next();
+    return res.status(403).json({ error: 'Not allowed.' });
+  }
   const page = pageForPath(req.path);
   if (emailAllowedForPage(email, page)) return next();
   // A plain landing on "/" they can't see → bounce to a page they can (graceful default).
@@ -425,9 +434,43 @@ app.get('/api/sheet/:tab', function (req, res) {
   res.json(t);
 });
 
+/* ----- vin-assign: per-user token store (RDS, encrypted; session-scoped) ----- */
+function decodeStudioUserId(token) {
+  try {
+    var b = String(token || '').replace(/-/g, '+').replace(/_/g, '/');
+    var j = JSON.parse(Buffer.from(b, 'base64').toString('utf8'));
+    return j && j.userId ? String(j.userId) : '';
+  } catch (e) { return ''; }
+}
+app.get('/api/vin-assign/tokens', async function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (!vinassignTokens.configured(config)) return res.json({ configured: false });
+  try {
+    const t = await vinassignTokens.getTokens(config, req.session.user.email); // own email only
+    res.json({ configured: true, qc_token: t.qc_token || '', editor_token: t.editor_token || '',
+      qc_user_id: t.qc_user_id || '', editor_user_id: t.editor_user_id || '' });
+  } catch (e) { res.status(500).json({ error: (e && e.message) || 'read failed' }); }
+});
+app.post('/api/vin-assign/tokens', express.json({ limit: '32kb' }), async function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (!vinassignTokens.configured(config)) return res.status(503).json({ error: 'RDS not configured' });
+  const role = req.body && req.body.role;
+  const token = req.body && req.body.token;
+  if (role !== 'qc' && role !== 'editor') return res.status(400).json({ error: 'bad role' });
+  if (typeof token !== 'string' || token.length < 10 || token.length > 8192) return res.status(400).json({ error: 'bad token' });
+  try {
+    await vinassignTokens.saveToken(config, req.session.user.email, role, token, decodeStudioUserId(token));
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: (e && e.message) || 'save failed' }); }
+});
+
 /* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
 
 dm360.mount(app, config);
+// Ensure the token table exists (best-effort; never blocks boot).
+vinassignTokens.ensureTable(config).then(function () {
+  console.log('[vinassign-tokens] table ready');
+}).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
 
 /* ----- the authenticated app: the static dashboard ----- */
 
