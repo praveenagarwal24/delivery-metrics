@@ -247,6 +247,7 @@ td:last-child{padding-right:16px;text-align:right}
 .crmf:hover{border-color:rgba(92,124,250,.5);color:var(--t1)}
 .crmf.active{background:rgba(92,124,250,.18);border-color:rgba(92,124,250,.6);color:#7da4ff}
 .crmf .crmf-n{opacity:.7;font-size:9px}
+.crmf-sep{margin-left:4px;padding-left:10px;border-left:1px solid var(--rim2)}
 /* Freeze first column + Subtotal footer row on the breakdown tables */
 .freeze-tbl th:first-child,.freeze-tbl td:first-child{position:sticky;left:0;background:var(--card);z-index:2}
 .freeze-tbl thead th:first-child{z-index:5;background:var(--card2)}
@@ -337,6 +338,7 @@ td:last-child{padding-right:16px;text-align:right}
         <button class="crmf" id="crmf-qc_unassigned" onclick="setCrmFilter('qc_unassigned')">qc_unassigned <span class="crmf-n"></span></button>
         <button class="crmf" id="crmf-editing_unassigned" onclick="setCrmFilter('editing_unassigned')">editing_unassigned <span class="crmf-n"></span></button>
       </span>
+      <span class="crmf-group crmf-sep" id="seg-group"></span>
     </div></div>
     <div class="hour-grid" id="hcards"></div>
   </div>
@@ -1328,6 +1330,23 @@ function resetAllFilters(){
 function anyFilterActive(){return!!(_activeView||_activeType||_activeBkt||_activeCustomerSegment||_activeStage||_activeHoldReason||_activeCrm);}
 // crm_status filter buttons (near the Hourly Breakdown header).
 function setCrmFilter(v){_activeCrm=_activeCrm===v?null:(v||null);rerender();}
+// customer-segment filter buttons (built dynamically from the data).
+function setSegFilter(v){_activeCustomerSegment=_activeCustomerSegment===v?null:(v||null);rerender();}
+function renderSegButtons(){
+  const host=document.getElementById('seg-group');if(!host)return;
+  const base=viewRows();
+  const segs={};base.forEach(r=>{const s=(r.customerSegment||'').trim();if(s)segs[s]=(segs[s]||0)+1;});
+  const ordered=Object.entries(segs).sort((a,b)=>b[1]-a[1]);
+  host.innerHTML='';
+  const mk=(label,val,n,active)=>{
+    const b=document.createElement('button');b.className='crmf'+(active?' active':'');
+    b.appendChild(document.createTextNode(label+' '));
+    const c=document.createElement('span');c.className='crmf-n';c.textContent=n;b.appendChild(c);
+    b.onclick=()=>setSegFilter(val);host.appendChild(b);
+  };
+  mk('All seg',null,base.length,!_activeCustomerSegment);
+  ordered.forEach(([s,n])=>mk(s,s,n,_activeCustomerSegment===s));
+}
 function syncCrmButtons(){
   const base=viewRows();
   const cnt=s=>base.filter(r=>(r.crmStatus||'').trim().toLowerCase()===s).length;
@@ -1406,7 +1425,7 @@ function dlAllVins(src,fmt){
 }
 function rerender(){
   const rows=f(),l=lbl();
-  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();
+  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();renderSegButtons();
   const eMap={};
   rows.forEach(r=>{
     const e=r.entName||r.eid||'Unknown';
