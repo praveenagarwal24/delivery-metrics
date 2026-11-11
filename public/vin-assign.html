@@ -231,6 +231,17 @@ td:last-child{padding-right:16px;text-align:right}
 .assign-toast{font-size:12px;font-weight:500;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:360px;transition:opacity .3s;color:#fff}
 .at-ok{background:#0b7a5a;border:1px solid #00c896}
 .at-err{background:#8b1e2f;border:1px solid #f0516e}
+.assign-sub{font-size:9px;font-family:var(--f-mono);color:var(--t3);margin-top:3px;white-space:nowrap}
+.assign-none{font-size:10px;font-family:var(--f-mono);color:var(--t3)}
+.vl-head{font-size:10px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 4px}
+.vl-wrap{max-height:200px;overflow:auto;border:1px solid var(--rim);border-radius:8px;background:var(--card)}
+.vl-row{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--rim);font-size:11px;font-family:var(--f-mono)}
+.vl-row:last-child{border-bottom:none}
+.vl-vin{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vl-sku{color:var(--t3);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vl-stat{font-size:9px;padding:1px 6px;border-radius:4px}
+.vl-ok{color:#00c896;background:rgba(0,200,150,.12)}
+.vl-bad{color:#f0516e;background:rgba(240,81,110,.12)}
 </style>
 </head>
 <body>
@@ -809,21 +820,41 @@ function refreshIdentBtn(){
   const o=tokenOwner(tok);
   txt.textContent=o.label?('Assigning as '+o.label):'Studio token set';
 }
-// Pending VINs of an enterprise that can be assigned: QC Pending and not already
-// held by someone (skip qc_assigned / qc_inprogress). On-hold rows are excluded.
+// ONLY qc_unassigned VINs are assignable (assignment moves qc_unassigned ->
+// qc_assigned). Anything already assigned / in-progress / on hold / other is
+// never touched. A blank/unknown status is NOT assumed unassigned.
+function isHold(r){return (r.rb||'').trim()==='QC Hold'||(r.crmStatus||'').toLowerCase().includes('hold');}
+function isUnassigned(r){const cs=(r.crmStatus||'').toLowerCase();return cs.includes('unassign');}
 function assignableRows(entRow){
-  return (entRow._rows||[]).filter(r=>{
-    const rb=(r.rb||'').trim();const cs=(r.crmStatus||'').toLowerCase();
-    if(rb!=='QC Pending')return false;
-    if(cs.includes('inprogress')||cs.includes('in_progress'))return false;
-    if(cs.includes('assigned')&&!cs.includes('unassign'))return false;
-    return !!r.skuId;
+  // strictly qc_unassigned, has a SKU id, and not held for a QC-Hold reason
+  return (entRow._rows||[]).filter(r=>isUnassigned(r)&&!isHold(r)&&!!r.skuId);
+}
+// Full crm_status breakdown for an enterprise row, so the table shows what each
+// VIN currently is (not just the assignable count). Hold is counted first so an
+// on-hold+unassigned VIN shows as hold (and is excluded from the assignable N).
+function statusBreakdown(entRow){
+  const b={unassigned:0,assigned:0,inprogress:0,done:0,hold:0,other:0};
+  (entRow._rows||[]).forEach(r=>{
+    const cs=(r.crmStatus||'').toLowerCase();
+    if(isHold(r))b.hold++;
+    else if(cs.includes('unassign'))b.unassigned++;
+    else if(cs.includes('inprogress')||cs.includes('in_progress'))b.inprogress++;
+    else if(cs.includes('assigned'))b.assigned++;
+    else if(cs.includes('done'))b.done++;
+    else b.other++;
   });
+  return b;
+}
+function breakdownTitle(b){
+  return `qc_unassigned ${b.unassigned} · qc_assigned ${b.assigned} · in-progress ${b.inprogress}`
+    +(b.done?` · done ${b.done}`:'')+(b.hold?` · hold ${b.hold}`:'')+(b.other?` · other ${b.other}`:'');
 }
 function assignCell(entRow){
-  const n=assignableRows(entRow).length;
-  if(!n)return '<span style="color:var(--t3);font-size:10px">—</span>';
-  return `<button class="assign-btn" title="Assign ${n} pending VIN${n>1?'s':''} of this enterprise to your own Studio queue">Assign ${n}</button>`;
+  const b=statusBreakdown(entRow);const n=assignableRows(entRow).length;
+  const title=breakdownTitle(b);
+  const sub=`<div class="assign-sub" title="${title}">${b.unassigned} un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}</div>`;
+  if(!n)return `<span class="assign-none" title="${title}">0 unassigned</span>${sub}`;
+  return `<button class="assign-btn" title="Assign ${n} qc_unassigned VIN${n>1?'s':''} to your own Studio queue · ${title}">Assign ${n}</button>${sub}`;
 }
 function openTokenModal(){
   const cur=getToken();const o=cur?tokenOwner(cur):null;
@@ -849,47 +880,108 @@ function saveTokenFromModal(){
   setToken(t);closeOverlay();const o=tokenOwner(t);
   toast('Token saved'+(o.label?' — assigning as '+o.label:''),'ok');
 }
+// Read Spyne's assign-multi-sku-qc response and work out how many it really
+// assigned. The body shape isn't firmly documented, so look in the likely
+// places and keep the raw text for the results view (so the first live runs
+// reveal the exact shape). Returns {assigned, raw}.
+function parseAssignResp(body,raw,requested){
+  let n=null;
+  const cand=[body&&body.noOfSkuAssigned, body&&body.data&&body.data.noOfSkuAssigned,
+             body&&body.assignedCount, body&&body.data&&body.data.assignedCount,
+             body&&body.count, body&&body.data&&body.data.count];
+  for(const c of cand){if(typeof c==='number'){n=c;break;}}
+  if(n==null)n=requested; // HTTP ok but no count field -> assume the batch took
+  return {assigned:n,raw:raw};
+}
 async function assignEnterprise(entRow,btn){
   const items=assignableRows(entRow);
-  if(!items.length){toast('No assignable pending VINs for this enterprise','err');return;}
+  if(!items.length){toast('No qc_unassigned VINs for this enterprise','err');return;}
   const tok=getToken();
   if(!tok){openTokenModal();return;}
   const o=tokenOwner(tok);
   if(o.role&&o.role.toLowerCase()!=='qc'){toast('Your token’s role is "'+o.role+'", not qc — Spyne will reject this. Set a qc token.','err');return;}
-  const ok=await confirmAssign(entRow.name,items.length,o.label||('user '+o.id));
+  const who=o.label||('user '+o.id);
+  const ok=await confirmAssign(entRow,items,who);
   if(!ok)return;
   const eid=entRow.eid||entRow._rows?.[0]?.eid||'';
   const ids=items.map(r=>r.skuId);
+  const idToVin={};items.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
   btn.disabled=true;const orig=btn.textContent;btn.textContent='Assigning…';
-  let done=0,failed=0,firstErr='';
+  let reqTot=0,okTot=0;const perSku=[];const batches=[];
   for(let i=0;i<ids.length;i+=ASSIGN_CHUNK){
-    const chunk=ids.slice(i,i+ASSIGN_CHUNK);
+    const chunk=ids.slice(i,i+ASSIGN_CHUNK);reqTot+=chunk.length;
+    let raw='',body=null,httpOk=false,status=0,err='';
     try{
       const resp=await fetch(ASSIGN_MULTI_URL,{method:'POST',
         headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Accept':'application/json'},
         body:JSON.stringify({auth_key:'no need',crmRole:o.role||'qc',selectedEnterpriseId:eid,isSpyneAssured:false,useUserAssignmentFilters:true,columnFilters:[],onlyMySkus:false,noOfSkuAssigned:chunk.length,skuId:chunk})});
-      if(!resp.ok){let d='';try{d=(await resp.text()).slice(0,160);}catch(e){}throw new Error('HTTP '+resp.status+(d?' — '+d:''));}
-      done+=chunk.length;
-    }catch(err){failed+=chunk.length;if(!firstErr)firstErr=(err&&err.message)||String(err);}
+      status=resp.status;httpOk=resp.ok;
+      try{raw=await resp.text();}catch(e){}
+      try{body=JSON.parse(raw);}catch(e){}
+      if(!httpOk)err='HTTP '+status+(raw?' — '+raw.slice(0,200):'');
+    }catch(e){err=(e&&e.message)||String(e);}
+    const assigned=httpOk?parseAssignResp(body,raw,chunk.length).assigned:0;
+    okTot+=assigned;
+    batches.push({n:chunk.length,httpOk,status,assigned,err,raw:raw.slice(0,500)});
+    chunk.forEach(id=>perSku.push({skuId:id,vin:idToVin[id]||'',ok:httpOk,reason:httpOk?'':err}));
     btn.textContent='Assigning… '+Math.min(i+ASSIGN_CHUNK,ids.length)+'/'+ids.length;
   }
   btn.disabled=false;btn.textContent=orig;
-  if(failed&&!done){toast('Assign failed: '+firstErr,'err',6000);}
-  else if(failed){toast(done+' VINs assigned to you · '+failed+' failed ('+firstErr+')','err',6000);}
-  else{toast(done+' VIN'+(done>1?'s':'')+' assigned to '+(o.label||'you')+' — reload to refresh statuses','ok',5000);}
+  const anyFail=batches.some(b=>!b.httpOk);
+  if(!anyFail)toast(okTot+' VIN'+(okTot!==1?'s':'')+' assigned to '+who+(okTot!==reqTot?(' (Spyne reported '+okTot+' of '+reqTot+')'):'')+' — refreshing…','ok',5000);
+  else if(okTot)toast(okTot+' of '+reqTot+' assigned to '+who+' · some batches failed — see details','err',6000);
+  else toast('Assign failed — see details','err',6000);
+  showAssignResults(entRow.name,who,{reqTot,okTot,batches,perSku});
+  // Auto-refresh so the table's statuses/counts update (subject to the live
+  // data source's own refresh interval).
+  try{await loadData(true);}catch(e){}
 }
-function confirmAssign(name,n,who){
+function confirmAssign(entRow,items,who){
+  const b=statusBreakdown(entRow);const n=items.length;
+  const list=items.slice(0,200).map(r=>`<div class="vl-row"><span class="vl-vin">${r.vin||'(no VIN)'}</span><span class="vl-sku">${r.skuId}</span></div>`).join('');
   return new Promise(res=>{
     const ov=mkOverlay();
     ov.innerHTML=`<div class="assign-modal">
-      <div class="am-title">Assign VINs to yourself</div>
-      <div class="am-body"><p style="margin:0;font-size:13px;line-height:1.6">Assign <b>${n}</b> pending VIN${n>1?'s':''} of <b>${name||'this enterprise'}</b> to <b>${who}</b>?<br><span style="color:var(--t2);font-size:12px">They will move to <b>qc_assigned</b> in Spyne Studio (your queue). This changes production data.</span></p></div>
+      <div class="am-title">Assign qc_unassigned VINs to yourself</div>
+      <div class="am-body">
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>${n}</b> <b>qc_unassigned</b> VIN${n>1?'s':''} of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>?<br><span style="color:var(--t2);font-size:12px">They move <b>qc_unassigned → qc_assigned</b> in your Spyne Studio queue. Already-assigned (${b.assigned}), in-progress (${b.inprogress})${b.hold?', on-hold ('+b.hold+')':''} VINs are <b>not</b> touched. This changes production data.</span></p>
+        <div class="vl-head">${n} VIN${n>1?'s':''} to be assigned${n>200?' (showing first 200)':''}</div>
+        <div class="vl-wrap">${list}</div>
+      </div>
       <div class="am-actions"><span style="flex:1"></span>
         <button class="am-btn am-ghost" id="ca-no">Cancel</button>
         <button class="am-btn am-primary" id="ca-yes">Assign ${n}</button></div></div>`;
     ov.querySelector('#ca-no').onclick=()=>{closeOverlay();res(false);};
     ov.querySelector('#ca-yes').onclick=()=>{closeOverlay();res(true);};
   });
+}
+function showAssignResults(name,who,r){
+  const okRows=r.perSku.filter(s=>s.ok),badRows=r.perSku.filter(s=>!s.ok);
+  const rowHtml=s=>`<div class="vl-row"><span class="vl-vin">${s.vin||'(no VIN)'}</span><span class="vl-sku">${s.skuId}</span><span class="vl-stat ${s.ok?'vl-ok':'vl-bad'}">${s.ok?'assigned':'failed'}</span></div>`;
+  const bad=badRows.length?`<div class="vl-head" style="color:var(--red)">${badRows.length} failed</div><div class="vl-wrap">${badRows.map(rowHtml).join('')}</div>
+      <div style="font-size:11px;color:var(--t2);margin:6px 0 0">Reason: ${(r.batches.find(b=>!b.httpOk)||{}).err||'—'}</div>`:'';
+  const ovRaw=r.batches.map((b,i)=>`#${i+1} (${b.n}): HTTP ${b.status||'—'} ${b.httpOk?'ok, assigned '+b.assigned:'FAILED'}${b.raw?'\n'+b.raw:''}`).join('\n\n');
+  window._lastAssign={perSku:r.perSku,name:name||'result'};
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal" style="width:min(560px,94vw)">
+    <div class="am-title">Assignment result — ${name||''}</div>
+    <div class="am-body">
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · Spyne assigned <b>${r.okTot}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">The table refreshes automatically, but the live data source updates on its own interval, so new <b>qc_assigned</b> statuses may take a few minutes to show.</span></p>
+      ${bad}
+      <div class="vl-head">${okRows.length} assigned</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:11px;color:var(--t2)">Raw Spyne response (per batch)</summary><pre style="white-space:pre-wrap;font-family:var(--f-mono);font-size:10px;color:var(--t2);max-height:160px;overflow:auto;margin:6px 0 0">${ovRaw.replace(/</g,'&lt;')}</pre></details>
+    </div>
+    <div class="am-actions">
+      <button class="am-btn am-ghost" onclick="downloadAssignCsv()">Download CSV</button>
+      <span style="flex:1"></span>
+      <button class="am-btn am-primary" onclick="closeOverlay()">Close</button></div></div>`;
+}
+function downloadAssignCsv(){
+  const d=window._lastAssign||{perSku:[],name:'result'};const rows=d.perSku||[];const name=d.name||'result';
+  const head='vin,sku_id,result,reason\n';
+  const body=rows.map(s=>[s.vin||'',s.skuId||'',s.ok?'assigned':'failed',(s.reason||'').replace(/[\r\n,]+/g,' ')].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const blob=new Blob([head+body],{type:'text/csv'});const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='assign-'+(name||'result').replace(/[^a-z0-9]+/gi,'_')+'.csv';a.click();
 }
 function mkOverlay(){
   closeOverlay();
