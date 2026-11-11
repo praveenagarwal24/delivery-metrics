@@ -1,0 +1,6 @@
+{
+  "_comment": "Admins allowed to open /vin-assign-admin (the FULL dashboard view). Approved users who should only get the focused flow go in access-vinassign.json instead. failOpen is false.",
+  "users": [
+    { "email": "praveen@spyne.ai", "role": "admin" }
+  ]
+}

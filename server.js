@@ -117,7 +117,8 @@ const PAGES = {
   main:    { file: 'access.json',         failOpen: true  },
   catalog: { file: 'access-catalog.json', failOpen: false },
   qc:      { file: 'access-qc.json',      failOpen: false },
-  vinassign: { file: 'access-vinassign.json', failOpen: false } // /vin-assign — admins only
+  vinassign:      { file: 'access-vinassign.json',       failOpen: false }, // /vin-assign — approved users (focused flow)
+  vinassignadmin: { file: 'access-vinassign-admin.json', failOpen: false }  // /vin-assign-admin — admins (full dashboard)
 };
 
 function loadEmailSet(file) {
@@ -152,6 +153,7 @@ Object.keys(PAGES).forEach(function (page) {
 // catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
 function pageForPath(p) {
   if (p.indexOf('/qc_team_performance') === 0) return 'qc';
+  if (p.indexOf('/vin-assign-admin') === 0) return 'vinassignadmin';  // check before /vin-assign (prefix)
   if (p.indexOf('/vin-assign') === 0) return 'vinassign';
   return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
 }
@@ -176,6 +178,7 @@ function firstAllowedPath(email) {
   if (emailAllowedForPage(email, 'catalog')) return '/catalog-dashboard';
   if (emailAllowedForPage(email, 'qc')) return '/qc_team_performance';
   if (emailAllowedForPage(email, 'vinassign')) return '/vin-assign';
+  if (emailAllowedForPage(email, 'vinassignadmin')) return '/vin-assign-admin';
   return '/';
 }
 
@@ -338,6 +341,7 @@ guidelines.mountPrivate(app, config);
 // of pages they CAN open, or ''.
 function deniedHtml(email, page, links) {
   var pretty = page === 'vinassign' ? 'the VIN Assign tool (/vin-assign)'
+    : page === 'vinassignadmin' ? 'the VIN Assign admin dashboard'
     : page === 'qc' ? 'the QC Team Performance page'
     : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
   var subj = encodeURIComponent('Access request: ' + (page || 'dashboard'));
@@ -377,7 +381,7 @@ app.use(function requirePageAccess(req, res, next) {
   if (req.method === 'GET' && req.accepts('html')) {
     const links = Object.keys(PAGES)
       .filter(function (pg) { return emailAllowedForPage(email, pg); })
-      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
+      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : pg === 'vinassignadmin' ? '/vin-assign-admin' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
       .join(' · ');
     return res.status(403).send(deniedHtml(email, page, links));
   }
@@ -440,6 +444,14 @@ app.use(express.static(path.join(__dirname, 'public'), {
     }
   }
 }));
+
+// /vin-assign-admin serves the same page as /vin-assign (express.static already
+// serves /vin-assign -> vin-assign.html); the page switches to the full dashboard
+// from the URL path. Gated to admins by requirePageAccess (pageForPath).
+app.get(['/vin-assign-admin', '/vin-assign-admin/'], function (req, res) {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'vin-assign.html'));
+});
 
 // SPA fallback: anything else resolves to the dashboard shell.
 app.get('*', function (req, res) {

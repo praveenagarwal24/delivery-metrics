@@ -253,6 +253,19 @@ td:last-child{padding-right:16px;text-align:right}
 .modeb+.modeb{border-left:1px solid var(--rim)}
 .modeb:hover{color:var(--t1)}
 .modeb.active{background:rgba(92,124,250,.22);color:#7da4ff}
+.fcard-box{background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:22px 20px;box-shadow:var(--sh)}
+.fcard-name{font-size:22px;font-weight:700;margin:0 0 4px}
+.fcard-meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:10px 0 16px;font-size:12px;color:var(--t2)}
+.fcard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:14px 0}
+.fcard-cell{background:var(--card2,rgba(255,255,255,.03));border:1px solid var(--rim);border-radius:10px;padding:8px 10px;text-align:center}
+.fcard-cell .n{font-family:var(--f-mono);font-size:18px;font-weight:700}
+.fcard-cell .l{font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.6px;margin-top:2px}
+.fcard-assign{width:100%;margin-top:6px;font-family:var(--f-mono);font-weight:700;font-size:15px;color:#fff;background:#5c7cfa;border:none;border-radius:10px;padding:14px;cursor:pointer;transition:background .15s}
+.fcard-assign:hover{background:#4a6af0}
+.fcard-assign:disabled{opacity:.6;cursor:default}
+.fcard-progress{font-size:12px;color:var(--t2);text-align:center;margin-top:12px}
+.fcard-done{text-align:center;padding:40px 20px;color:var(--t2)}
+.fcard-done .big{font-size:40px;margin-bottom:8px}
 /* Freeze first column + Subtotal footer row on the breakdown tables */
 .freeze-tbl th:first-child,.freeze-tbl td:first-child{position:sticky;left:0;background:var(--card);z-index:2}
 .freeze-tbl thead th:first-child{z-index:5;background:var(--card2)}
@@ -300,6 +313,18 @@ td:last-child{padding-right:16px;text-align:right}
 </div>
 
 <div id="loading"><div class="load-ring"></div><div class="load-label">FETCHING QC PENDING DATA</div></div>
+
+<div id="focused-view" style="display:none;max-width:780px;margin:0 auto;padding:18px 16px">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+    <span class="sec-title" style="font-size:16px;margin-right:auto">Assign pending VINs</span>
+    <span class="mode-toggle">
+      <button class="modeb active" id="fmode-qc" onclick="setAssignMode('qc')">QC</button>
+      <button class="modeb" id="fmode-editing" onclick="setAssignMode('editing')">Editing</button>
+    </span>
+    <button class="dl-trigger" id="fident-btn" onclick="openTokenModal()" style="border-color:rgba(92,124,250,.4);color:#7da4ff" title="Set or change your Spyne token">🎫 <span id="fident-txt">Set token</span></button>
+  </div>
+  <div id="focused-card"></div>
+</div>
 
 <div id="dash" style="display:none">
   <div class="sec">
@@ -826,6 +851,9 @@ const STUDIO_USERS={
 function getToken(){try{return localStorage.getItem(TOKEN_KEY)||'';}catch(e){return '';}}
 function setToken(t){try{t?localStorage.setItem(TOKEN_KEY,t):localStorage.removeItem(TOKEN_KEY);}catch(e){}refreshIdentBtn();}
 // Assign mode: QC (qc_unassigned, qc role) or Editing (editing_unassigned, editor role).
+// Focused user flow (/vin-assign) vs full admin dashboard (/vin-assign-admin).
+const ADMIN_VIEW=/vin-assign-admin/.test(location.pathname);
+const FOCUSED=!ADMIN_VIEW;
 const MODE_KEY='vin_assign_mode';
 function getMode(){try{return localStorage.getItem(MODE_KEY)==='editing'?'editing':'qc';}catch(e){return 'qc';}}
 let _assignMode=getMode();
@@ -837,7 +865,10 @@ function setAssignMode(m){_assignMode=(m==='editing'?'editing':'qc');try{localSt
 function syncModeUI(){
   document.getElementById('mode-qc')?.classList.toggle('active',_assignMode==='qc');
   document.getElementById('mode-editing')?.classList.toggle('active',_assignMode==='editing');
+  document.getElementById('fmode-qc')?.classList.toggle('active',_assignMode==='qc');
+  document.getElementById('fmode-editing')?.classList.toggle('active',_assignMode==='editing');
   refreshIdentBtn();
+  if(FOCUSED&&_rows.length)renderFocused();   // mode change re-picks the top enterprise
 }
 // First-run flow: after sign-in, if no token is set yet, ask QC vs Editing, then
 // prompt for that lane's token. Skipped once a token exists (already onboarded).
@@ -877,12 +908,14 @@ function tokenOwner(tok){
   return{id,label:STUDIO_USERS[id]||('user '+id),role:(p.crmRole||'')};
 }
 function refreshIdentBtn(){
-  const txt=document.getElementById('assign-ident-txt');if(!txt)return;
-  const btn=document.getElementById('assign-ident-btn');const tok=getToken();
-  if(!tok){txt.textContent='Set '+modeLabel()+' token';if(btn)btn.style.color='#7da4ff';return;}
-  const o=tokenOwner(tok);const ok=(o.role||'').toLowerCase()===modeRole();
-  txt.textContent=(o.label||'token')+' · '+(o.role||'?')+(ok?'':' ⚠ need '+modeRole());
-  if(btn)btn.style.color=ok?'#00c896':'#f5a623';
+  const tok=getToken();
+  const o=tok?tokenOwner(tok):null;const ok=o&&(o.role||'').toLowerCase()===modeRole();
+  const label=!tok?('Set '+modeLabel()+' token'):((o.label||'token')+' · '+(o.role||'?')+(ok?'':' ⚠ need '+modeRole()));
+  const col=!tok?'#7da4ff':(ok?'#00c896':'#f5a623');
+  [['assign-ident-txt','assign-ident-btn'],['fident-txt','fident-btn']].forEach(([t,b])=>{
+    const te=document.getElementById(t),be=document.getElementById(b);
+    if(te)te.textContent=label; if(be)be.style.color=col;
+  });
 }
 // ONLY qc_unassigned VINs are assignable (assignment moves qc_unassigned ->
 // qc_assigned). Anything already assigned / in-progress / on hold / other is
@@ -1482,7 +1515,6 @@ function dlAllVins(src,fmt){
 }
 function rerender(){
   const rows=f(),l=lbl();
-  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();renderSegButtons();
   const eMap={};
   rows.forEach(r=>{
     const e=r.entName||r.eid||'Unknown';
@@ -1492,6 +1524,13 @@ function rerender(){
     if(!eMap[e].customerSegment&&r.customerSegment)eMap[e].customerSegment=r.customerSegment;
   });
   const eData=Object.values(eMap).sort((a,b)=>b.total-a.total);
+  if(FOCUSED){ // user flow: show only the top enterprise to assign
+    const dash=document.getElementById('dash');if(dash)dash.style.display='none';
+    const fv=document.getElementById('focused-view');if(fv)fv.style.display='block';
+    renderFocused(eData);
+    return;
+  }
+  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();renderSegButtons();
   _tblData['dl-ent']=eData;mkDl('dl-ent',`enterprises-${(l||'all').toLowerCase()}`);
   document.getElementById('ent-tag').textContent=`${eData.length} ENTERPRISES · ${rows.length} VINs`;
   renderEntTbl(eData);
@@ -1509,6 +1548,39 @@ function rerender(){
   renderPendingVinsTbl(rows,l);
   document.getElementById('st-text').textContent=`${rows.length.toLocaleString()} ${l}`;
   updateResetBtn();
+}
+
+// Focused flow: pick the top enterprise to assign (most assignable in the chosen
+// mode; tie-break = oldest-waiting), show its details + an Assign button. After an
+// assign, rerender()→renderFocused() runs again, auto-advancing to the next one.
+function oldestHrs(entRow){const a=assignableRows(entRow);let m=-1;a.forEach(r=>{if(r.hrsRecv!=null&&r.hrsRecv>m)m=r.hrsRecv;});return m;}
+function renderFocused(eData){
+  const host=document.getElementById('focused-card');if(!host)return;
+  const pend=(eData||[]).map(e=>({e,n:assignableRows(e).length,old:oldestHrs(e)})).filter(x=>x.n>0);
+  pend.sort((a,b)=> b.n-a.n || b.old-a.old );   // most assignable, then oldest-waiting
+  if(!getToken()){host.innerHTML=`<div class="fcard-done"><div class="big">🎫</div>Set your <b>${modeRole()}</b> token to start — click "Set token" above.</div>`;return;}
+  if(!pend.length){host.innerHTML=`<div class="fcard-done"><div class="big">🎉</div><b>All caught up.</b><br>No <b>${modeStatus()}</b> VINs to assign right now.<div style="margin-top:14px"><button class="assign-btn" onclick="loadData(true)">Refresh</button></div></div>`;return;}
+  const top=pend[0].e, b=statusBreakdown(top), n=pend[0].n;
+  const stage=(_entMap[top.eid]||{}).stage||top._rows[0]?.entStage||'';
+  const seg=[...new Set(top._rows.map(r=>r.customerSegment).filter(Boolean))].join(', ')||'—';
+  const poc=(_entMap[top.eid]||{}).email||top._rows[0]?.entEmail||'';
+  const bkt=BKTS.map(x=>`<div class="fcard-cell"><div class="n" style="color:${bktColor(x.c)}">${top[x.k]||0}</div><div class="l">${x.l}</div></div>`).join('');
+  host.innerHTML=`<div class="fcard-box">
+    <div class="fcard-name">${top.name||'—'}</div>
+    <div class="fcard-meta">
+      <span>${verChip(top.version||top._rows?.[0]?.version||'')}</span>
+      ${stage?`<span class="ent-stage ${stage.toLowerCase().includes('live')?'stage-live':stage.toLowerCase().includes('onboard')?'stage-onboard':''}">${stage}</span>`:''}
+      <span>Segment: <b>${seg}</b></span>
+      <span>ID: <span class="id-chip">${top.eid||'—'}</span></span>
+      ${poc?`<span>POC: <span class="poc-chip">${poc}</span></span>`:''}
+    </div>
+    <div class="fcard-grid">${bkt}<div class="fcard-cell"><div class="n">${(top.total||0).toLocaleString()}</div><div class="l">Total</div></div></div>
+    <div style="font-size:12px;color:var(--t2);margin:2px 0 10px"><b style="color:var(--t1)">${n}</b> ${modeStatus()} VIN${n>1?'s':''} ready to assign · <span title="${breakdownTitle(b)}">${b.unassigned} qc-un · ${b.edunassigned} ed-un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}</span></div>
+    <button class="fcard-assign" id="fcard-assign-btn">Assign ${n} to ${(tokenOwner(getToken()).label)||'me'}</button>
+    <div class="fcard-progress">${pend.length} enterprise${pend.length>1?'s':''} with pending ${modeStatus()} VINs · assigning highest-pendency first</div>
+  </div>`;
+  const btn=host.querySelector('#fcard-assign-btn');
+  if(btn)btn.onclick=()=>assignEnterprise(top,btn);
 }
 
 function processData(rows,ents){
