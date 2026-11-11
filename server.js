@@ -150,6 +150,17 @@ Object.keys(PAGES).forEach(function (page) {
     : 'domain-only (' + (ENFORCE_ACCESS_LIST ? PAGES[page].file + ' unreadable, failOpen=' + PAGES[page].failOpen : 'enforcement disabled') + ')'));
 });
 
+// Does any access list approve an email outside GOOGLE_ALLOWED_DOMAIN (e.g. a named
+// @spyne.co.in viewer)? If so, the login step must NOT pin Google's account picker to
+// one domain, or those users can't even select their account. The callback still gates
+// on domain-or-listed, so this only widens who may *reach* the callback.
+const ALLOWED_DOMAIN = String(config.GOOGLE_ALLOWED_DOMAIN || '').toLowerCase();
+const HAS_CROSS_DOMAIN_ALLOWED = Object.keys(PAGE_EMAILS).some(function (page) {
+  const set = PAGE_EMAILS[page];
+  return set && Array.from(set).some(function (e) { return e.split('@')[1] !== ALLOWED_DOMAIN; });
+});
+if (HAS_CROSS_DOMAIN_ALLOWED) console.log('[auth] cross-domain approved email present -> account picker not pinned to ' + ALLOWED_DOMAIN);
+
 // Which page a request path belongs to. Anything under /catalog-dashboard is the
 // catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
 function pageForPath(p) {
@@ -244,7 +255,7 @@ app.get('/api/auth/login', function (req, res) {
   // Guidelines and /vin-assign allow non-spyne.ai emails that are on an access list,
   // so don't narrow Google's account picker to one domain for those.
   var rt = req.session.returnTo || '';
-  var anyDomain = forGuidelines(rt) || rt.indexOf('/vin-assign') === 0;
+  var anyDomain = forGuidelines(rt) || rt.indexOf('/vin-assign') === 0 || HAS_CROSS_DOMAIN_ALLOWED;
   if (!anyDomain) opts.hd = config.GOOGLE_ALLOWED_DOMAIN;
   const url = oauth.generateAuthUrl(opts);
   res.redirect(url);
