@@ -901,12 +901,16 @@ async function assignEnterprise(entRow,btn){
   const o=tokenOwner(tok);
   if(o.role&&o.role.toLowerCase()!=='qc'){toast('Your token’s role is "'+o.role+'", not qc — Spyne will reject this. Set a qc token.','err');return;}
   const who=o.label||('user '+o.id);
-  const ok=await confirmAssign(entRow,items,who);
-  if(!ok)return;
+  // longest-waiting first, so a partial count grabs the most overdue VINs
+  const ordered=items.slice().sort((a,b)=>((b.hrsRecv==null?-1:b.hrsRecv)-(a.hrsRecv==null?-1:a.hrsRecv)));
+  const count=await confirmAssign(entRow,ordered,who);
+  if(!count)return;
+  const chosen=ordered.slice(0,Math.min(count,ordered.length));
   const eid=entRow.eid||entRow._rows?.[0]?.eid||'';
-  const ids=items.map(r=>r.skuId);
-  const idToVin={};items.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
+  const ids=chosen.map(r=>r.skuId);
+  const idToVin={};chosen.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
   btn.disabled=true;const orig=btn.textContent;btn.textContent='Assigning…';
+  const sinceMs=Date.now()-10000;   // for the confirmed-result lookup (multi_sku_assign)
   let reqTot=0,okTot=0,existingSeen=false,msg='';const perSku=[];const batches=[];
   for(let i=0;i<ids.length;i+=ASSIGN_CHUNK){
     const chunk=ids.slice(i,i+ASSIGN_CHUNK);reqTot+=chunk.length;
@@ -935,27 +939,38 @@ async function assignEnterprise(entRow,btn){
   else if(okTot)toast(okTot+' of '+reqTot+' queued for '+who+' · some batches rejected — see details','err',7000);
   else toast('Assign rejected by Spyne — see details','err',7000);
   showAssignResults(entRow.name,who,{reqTot,okTot,batches,perSku,existingSeen});
+  // (confirmed-count lookup requires the /api/vin-assign/result endpoint, not deployed in this build)
   // Auto-refresh so the table's statuses/counts update (subject to the live
   // data source's own refresh interval; assignment is async so allow a minute).
   try{await loadData(true);}catch(e){}
 }
 function confirmAssign(entRow,items,who){
   const b=statusBreakdown(entRow);const n=items.length;
-  const list=items.slice(0,200).map(r=>`<div class="vl-row"><span class="vl-vin">${r.vin||'(no VIN)'}</span><span class="vl-sku">${r.skuId}</span></div>`).join('');
+  // items are pre-sorted longest-waiting first; the list shows that order.
+  const rowHtml=r=>`<div class="vl-row"><span class="vl-vin">${r.vin||'(no VIN)'}</span><span class="vl-sku">${r.skuId}</span><span class="vl-stat" style="color:var(--t3)">${r.hrsRecv!=null?Math.round(r.hrsRecv)+'h':''}</span></div>`;
   return new Promise(res=>{
     const ov=mkOverlay();
     ov.innerHTML=`<div class="assign-modal">
       <div class="am-title">Assign qc_unassigned VINs to yourself</div>
       <div class="am-body">
-        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>${n}</b> <b>qc_unassigned</b> VIN${n>1?'s':''} of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>?<br><span style="color:var(--t2);font-size:12px">They move <b>qc_unassigned → qc_assigned</b> in your Spyne Studio queue. Already-assigned (${b.assigned}), in-progress (${b.inprogress})${b.hold?', on-hold ('+b.hold+')':''} VINs are <b>not</b> touched. This changes production data.</span></p>
-        <div class="vl-head">${n} VIN${n>1?'s':''} to be assigned${n>200?' (showing first 200)':''}</div>
-        <div class="vl-wrap">${list}</div>
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>qc_unassigned</b> VINs of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">They move <b>qc_unassigned → qc_assigned</b> in your Spyne Studio queue. Already-assigned (${b.assigned}), in-progress (${b.inprogress})${b.hold?', on-hold ('+b.hold+')':''} VINs are <b>not</b> touched. This changes production data.</span></p>
+        <div style="display:flex;align-items:center;gap:10px;margin:0 0 10px">
+          <label for="ca-count" style="font-size:13px">How many?</label>
+          <input id="ca-count" type="number" min="1" max="${n}" value="${n}" style="width:90px;background:var(--card);border:1px solid var(--rim);border-radius:8px;color:var(--t1);font-family:var(--f-mono);font-size:13px;padding:6px 8px">
+          <span style="font-size:12px;color:var(--t2)">of <b>${n}</b> available${n>1?' · takes the longest-waiting first':''}</span>
+        </div>
+        <div class="vl-head">Available qc_unassigned VINs (oldest first)${n>200?' — showing first 200':''}</div>
+        <div class="vl-wrap">${items.slice(0,200).map(rowHtml).join('')}</div>
       </div>
       <div class="am-actions"><span style="flex:1"></span>
         <button class="am-btn am-ghost" id="ca-no">Cancel</button>
         <button class="am-btn am-primary" id="ca-yes">Assign ${n}</button></div></div>`;
-    ov.querySelector('#ca-no').onclick=()=>{closeOverlay();res(false);};
-    ov.querySelector('#ca-yes').onclick=()=>{closeOverlay();res(true);};
+    const inp=ov.querySelector('#ca-count'),yes=ov.querySelector('#ca-yes');
+    const clamp=()=>{let v=parseInt(inp.value,10);if(!Number.isFinite(v)||v<1)v=1;if(v>n)v=n;return v;};
+    const sync=()=>{yes.textContent='Assign '+clamp();};
+    inp.oninput=sync;inp.onchange=()=>{inp.value=clamp();sync();};
+    ov.querySelector('#ca-no').onclick=()=>{closeOverlay();res(0);};
+    yes.onclick=()=>{const v=clamp();closeOverlay();res(v);};
   });
 }
 function showAssignResults(name,who,r){
@@ -964,13 +979,14 @@ function showAssignResults(name,who,r){
   const bad=badRows.length?`<div class="vl-head" style="color:var(--red)">${badRows.length} rejected</div><div class="vl-wrap">${badRows.map(rowHtml).join('')}</div>
       <div style="font-size:11px;color:var(--t2);margin:6px 0 0">Reason: ${(r.batches.find(b=>!b.accepted)||{}).err||(r.batches.find(b=>!b.accepted)||{}).message||'—'}</div>`:'';
   const ovRaw=r.batches.map((b,i)=>`#${i+1} (${b.n}): HTTP ${b.status||'—'} ${b.accepted?('accepted · job '+b.jobId+' · '+(b.jobStatus||'')):'REJECTED'}${b.raw?'\n'+b.raw:''}`).join('\n\n');
-  const existWarn=r.existingSeen?`<div style="font-size:11.5px;color:#f5a623;background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.35);border-radius:8px;padding:8px 10px;margin:0 0 10px">Spyne reports this user already holds assigned SKUs (<code>isExistingSkuPresent: true</code>). A user who already holds work may not receive the new batch until their current SKUs are cleared — verify in Studio.</div>`:'';
+  const existWarn='';  // isExistingSkuPresent is noise — assignments succeed with it true, so no warning.
   window._lastAssign={perSku:r.perSku,name:name||'result'};
   const ov=mkOverlay();
   ov.innerHTML=`<div class="assign-modal" style="width:min(560px,94vw)">
     <div class="am-title">Assignment result — ${name||''}</div>
     <div class="am-body">
-      <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · <b>${r.okTot}</b> queued for <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">This Spyne API is <b>asynchronous</b> — it accepts the VINs and assigns them in the background, and does <b>not</b> return a per-SKU confirmation. "Queued" means Spyne accepted the request, not that the VIN is confirmed in the queue yet. <b>Verify in Studio</b> (the table also auto-refreshes on its own interval).</span></p>
+      <p style="margin:0 0 8px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · <b>${r.okTot}</b> accepted for <b>${who}</b>.</p>
+      <div style="font-size:12px;line-height:1.5;background:rgba(92,124,250,.08);border:1px solid rgba(92,124,250,.25);border-radius:8px;padding:8px 10px;margin:0 0 10px;color:var(--t2)">This Spyne API is asynchronous and returns no per-SKU count — "accepted" means Spyne took the request. Spyne only assigns VINs still <b>qc_unassigned</b> at that moment, so you may get fewer than requested. Verify in Studio.</div>
       ${existWarn}
       ${bad}
       <div class="vl-head">${okRows.length} queued</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
@@ -980,6 +996,32 @@ function showAssignResults(name,who,r){
       <button class="am-btn am-ghost" onclick="downloadAssignCsv()">Download CSV</button>
       <span style="flex:1"></span>
       <button class="am-btn am-primary" onclick="closeOverlay()">Close</button></div></div>`;
+}
+// After assigning, read the TRUE result from eventila.multi_sku_assign via this
+// app's /api/vin-assign/result endpoint (the async Spyne call itself returns no
+// count). Polls briefly since the row is written a moment after the call.
+async function pollAssignResult(userId,sinceMs,eid,who){
+  const el=()=>document.getElementById('assign-live-result');
+  for(let i=0;i<8;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    let rows=[];
+    try{
+      const resp=await fetch('/api/vin-assign/result?assignedTo='+encodeURIComponent(userId)+'&sinceMs='+sinceMs);
+      if(resp.ok)rows=((await resp.json()).rows)||[];
+    }catch(e){}
+    const mine=rows.filter(x=>x.enterprise_id===eid);
+    if(mine.length){
+      const asg=mine.reduce((s,x)=>s+(+x.assigned_sku||0),0);
+      const req=mine.reduce((s,x)=>s+(+x.requsted_sku||0),0);
+      const reason=(mine.find(x=>x.failed_reason)||{}).failed_reason;
+      const e=el();if(!e)return;
+      if(asg>=req&&asg>0){e.innerHTML='✅ <b>Confirmed: '+asg+' of '+req+' assigned</b> to '+who+'.';e.style.color='#00c896';e.style.borderColor='rgba(0,200,150,.4)';e.style.background='rgba(0,200,150,.1)';}
+      else if(asg>0){e.innerHTML='⚠️ <b>'+asg+' of '+req+' assigned</b> to '+who+(reason?(' — '+(req-asg)+' not assignable ('+reason+')'):' — the rest were no longer available')+'.';e.style.color='#f5a623';e.style.borderColor='rgba(245,166,35,.4)';e.style.background='rgba(245,166,35,.1)';}
+      else{e.innerHTML='❌ <b>0 of '+req+' assigned</b>'+(reason?(' — '+reason):' — none were still available (the list was stale)')+'.';e.style.color='#f0516e';e.style.borderColor='rgba(240,81,110,.4)';e.style.background='rgba(240,81,110,.1)';}
+      return;
+    }
+  }
+  const e=el();if(e){e.innerHTML='Could not confirm from Spyne yet — it may still be processing. Re-open shortly or verify in Studio.';}
 }
 function downloadAssignCsv(){
   const d=window._lastAssign||{perSku:[],name:'result'};const rows=d.perSku||[];const name=d.name||'result';
