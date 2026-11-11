@@ -247,6 +247,11 @@ td:last-child{padding-right:16px;text-align:right}
 .crmf:hover{border-color:rgba(92,124,250,.5);color:var(--t1)}
 .crmf.active{background:rgba(92,124,250,.18);border-color:rgba(92,124,250,.6);color:#7da4ff}
 .crmf .crmf-n{opacity:.7;font-size:9px}
+/* Freeze first column + Subtotal footer row on the breakdown tables */
+.freeze-tbl th:first-child,.freeze-tbl td:first-child{position:sticky;left:0;background:var(--card);z-index:2}
+.freeze-tbl thead th:first-child{z-index:5;background:var(--card2)}
+.freeze-tbl .tbl-foot td{position:sticky;bottom:0;z-index:3}
+.freeze-tbl .tbl-foot td:first-child{left:0;z-index:5}
 </style>
 </head>
 <body>
@@ -377,7 +382,7 @@ td:last-child{padding-right:16px;text-align:right}
         <div class="dl-strip" id="dl-ent"></div>
       </div>
     </div>
-    <div class="tbl-shell"><div class="tbl-scroll"><table>
+    <div class="tbl-shell"><div class="tbl-scroll"><table class="freeze-tbl">
       <thead><tr>
         <th style="min-width:200px"># Enterprise</th>
         <th style="min-width:120px">Enterprise ID</th>
@@ -412,7 +417,7 @@ td:last-child{padding-right:16px;text-align:right}
         <div class="dl-strip" id="dl-team"></div>
       </div>
     </div>
-    <div class="tbl-shell"><div class="tbl-scroll"><table>
+    <div class="tbl-shell"><div class="tbl-scroll"><table class="freeze-tbl">
       <thead><tr>
         <th style="min-width:200px"># Team</th>
         <th style="min-width:120px">Team ID</th>
