@@ -839,6 +839,24 @@ function syncModeUI(){
   document.getElementById('mode-editing')?.classList.toggle('active',_assignMode==='editing');
   refreshIdentBtn();
 }
+// First-run flow: after sign-in, if no token is set yet, ask QC vs Editing, then
+// prompt for that lane's token. Skipped once a token exists (already onboarded).
+function onboardIfNeeded(){
+  if(getToken())return;
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal">
+    <div class="am-title">What are you assigning?</div>
+    <div class="am-body">
+      <p style="margin:0 0 12px;color:var(--t2);font-size:12px;line-height:1.5">You're signed in. Pick the lane you'll assign in — then paste the matching Spyne token. You can switch lanes any time from the QC | Editing toggle.</p>
+      <div style="display:flex;gap:10px">
+        <button class="am-btn am-primary" id="ob-qc" style="flex:1;padding:14px 10px;text-align:left">QC<br><span style="font-weight:400;font-size:11px;opacity:.85">qc_unassigned → qc_assigned · needs a <b>qc</b> token</span></button>
+        <button class="am-btn am-primary" id="ob-ed" style="flex:1;padding:14px 10px;text-align:left">Editing<br><span style="font-weight:400;font-size:11px;opacity:.85">editing_unassigned → editing_assigned · needs an <b>editor</b> token</span></button>
+      </div>
+    </div>
+    <div class="am-actions"><span style="flex:1"></span><button class="am-btn am-ghost" onclick="closeOverlay()">Later</button></div></div>`;
+  ov.querySelector('#ob-qc').onclick=()=>{closeOverlay();setAssignMode('qc');openTokenModal();};
+  ov.querySelector('#ob-ed').onclick=()=>{closeOverlay();setAssignMode('editing');openTokenModal();};
+}
 // Studio tokens are base64-encoded JSON {userId, enterpriseId, crmRole, flowKey}
 // (unsigned). Decode so we can name the owner and check the role before assigning.
 function tokenPayload(tok){
@@ -1657,6 +1675,7 @@ document.addEventListener('click',e=>{
 
 loadData();
 syncModeUI();
+onboardIfNeeded();
 </script>
 </body>
 </html>
