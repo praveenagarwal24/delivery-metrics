@@ -402,6 +402,7 @@ td:last-child{padding-right:16px;text-align:right}
           <button class="modeb active" id="mode-qc" onclick="setAssignMode('qc')">QC</button>
           <button class="modeb" id="mode-editing" onclick="setAssignMode('editing')">Editing</button>
         </span>
+        <button class="dl-trigger" id="access-req-btn" onclick="openAccessRequests()" style="display:none;border-color:rgba(245,166,35,.4);color:#f5a623" title="Review and approve access requests">👥 Access requests</button>
         <button class="dl-trigger" id="assign-ident-btn" onclick="openTokenModal()" style="border-color:rgba(92,124,250,.4);color:#7da4ff" title="Set or change the Spyne Studio token used to assign VINs to yourself">🎫 <span id="assign-ident-txt">Set Studio token</span></button>
         <div class="dl-dropdown" id="dl-ent-all-dd">
           <button class="dl-trigger" onclick="toggleDl('dl-ent-all-dd')" style="border-color:rgba(0,200,150,.3);color:var(--green)" title="Download all VIN rows">
@@ -893,6 +894,40 @@ function syncModeUI(){
   refreshIdentBtn();
   if(FOCUSED&&_rows.length)renderFocused();   // mode change re-picks the top enterprise
 }
+// ── Admin: access requests (admin dashboard only) ──────────────────────────────
+function openAccessRequests(){
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal" style="width:min(620px,94vw)"><div class="am-title">Access requests</div>
+    <div class="am-body" id="ar-body" style="max-height:60vh;overflow:auto">Loading…</div>
+    <div class="am-actions"><span style="flex:1"></span><button class="am-btn am-ghost" onclick="closeOverlay()">Close</button></div></div>`;
+  loadAccessRequests();
+}
+async function loadAccessRequests(){
+  const el=document.getElementById('ar-body');if(!el)return;
+  try{
+    const r=await fetch('/api/vin-assign/access-requests');const j=await r.json();
+    if(!j.configured){el.innerHTML='<div style="color:var(--t3)">Request store not configured (RDS unavailable).</div>';return;}
+    const rows=j.rows||[];
+    if(!rows.length){el.innerHTML='<div style="color:var(--t3);padding:8px">No requests yet.</div>';return;}
+    const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    el.innerHTML=rows.map(x=>{
+      const badge=x.status==='approved'?'<span class="vl-stat vl-ok">approved</span>':x.status==='denied'?'<span class="vl-stat vl-bad">denied</span>':'<span class="vl-stat" style="color:#f5a623;background:rgba(245,166,35,.12)">pending</span>';
+      const acts=x.status==='approved'
+        ? `<button class="am-btn am-ghost" onclick="decideAccess('${esc(x.email)}','denied')">Revoke</button>`
+        : `<button class="am-btn am-primary" onclick="decideAccess('${esc(x.email)}','approved')">Approve</button> <button class="am-btn am-ghost" onclick="decideAccess('${esc(x.email)}','denied')">Deny</button>`;
+      return `<div class="vl-row" style="gap:10px"><span class="vl-vin" title="${esc(x.email)}">${esc(x.email)}${x.name?' · '+esc(x.name):''}</span>${badge}<span style="display:flex;gap:6px">${acts}</span></div>`;
+    }).join('');
+  }catch(e){el.innerHTML='<div style="color:var(--red)">Failed to load: '+(e.message||e)+'</div>';}
+}
+async function decideAccess(email,decision){
+  try{
+    const r=await fetch('/api/vin-assign/access-requests/decide',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,decision})});
+    const j=await r.json();if(!j.ok)throw new Error(j.error||'failed');
+    toast((decision==='approved'?'Approved ':'Updated ')+email,'ok');
+    loadAccessRequests();
+  }catch(e){toast('Failed: '+(e.message||e),'err');}
+}
+
 // First-run flow: after sign-in, if no token is set yet, ask QC vs Editing, then
 // prompt for that lane's token. Skipped once a token exists (already onboarded).
 function onboardIfNeeded(){
@@ -1776,6 +1811,7 @@ document.addEventListener('click',e=>{
     if(!localStorage.getItem(k))localStorage.setItem(k,old);
     localStorage.removeItem(TOKEN_KEY);}
 }catch(e){}})();
+if(ADMIN_VIEW){const b=document.getElementById('access-req-btn');if(b)b.style.display='';}
 loadData();
 syncModeUI();
 // Load any saved tokens from RDS first, then prompt only if still missing.

@@ -70,6 +70,63 @@ async function ensureTable(config) {
     ' editor_user_id text, editor_token text,' +
     ' updated_at timestamptz DEFAULT now())'
   );
+  // Access requests: a user asks for access; an admin approves/denies. Approved
+  // emails grant /vin-assign access at runtime (no redeploy needed).
+  await p.query(
+    'CREATE TABLE IF NOT EXISTS vinassign.access_requests (' +
+    ' email text PRIMARY KEY,' +
+    " name text, status text NOT NULL DEFAULT 'pending'," +
+    ' requested_at timestamptz DEFAULT now(),' +
+    ' decided_at timestamptz, decided_by text)'
+  );
+}
+
+// A user requests access (idempotent; never downgrades an already-approved user).
+async function requestAccess(config, email, name) {
+  const p = getPool(config);
+  if (!p || !email) throw new Error('RDS not configured');
+  await p.query(
+    'INSERT INTO vinassign.access_requests (email, name, status, requested_at) ' +
+    "VALUES ($1,$2,'pending',now()) " +
+    'ON CONFLICT (email) DO UPDATE SET ' +
+    '  name = COALESCE(EXCLUDED.name, vinassign.access_requests.name),' +
+    "  status = CASE WHEN vinassign.access_requests.status='approved' THEN 'approved' ELSE 'pending' END," +
+    "  requested_at = CASE WHEN vinassign.access_requests.status='approved' THEN vinassign.access_requests.requested_at ELSE now() END",
+    [email, name || null]
+  );
+}
+
+// Admin decision: 'approved' or 'denied'.
+async function decideRequest(config, email, decision, by) {
+  const p = getPool(config);
+  if (!p || !email) throw new Error('RDS not configured');
+  if (decision !== 'approved' && decision !== 'denied') throw new Error('bad decision');
+  await p.query(
+    'INSERT INTO vinassign.access_requests (email, status, decided_at, decided_by) ' +
+    'VALUES ($1,$2,now(),$3) ' +
+    'ON CONFLICT (email) DO UPDATE SET status=$2, decided_at=now(), decided_by=$3',
+    [email, decision, by || null]
+  );
+}
+
+async function listRequests(config) {
+  const p = getPool(config);
+  if (!p) return [];
+  const r = await p.query(
+    'SELECT email, name, status, requested_at, decided_at, decided_by FROM vinassign.access_requests ' +
+    "ORDER BY (status='pending') DESC, requested_at DESC LIMIT 500"
+  );
+  return r.rows;
+}
+
+// Set of emails currently approved (for the runtime access check cache).
+async function loadApproved(config) {
+  const p = getPool(config);
+  if (!p) return new Set();
+  const r = await p.query("SELECT email FROM vinassign.access_requests WHERE status='approved'");
+  const s = new Set();
+  r.rows.forEach(function (x) { if (x.email) s.add(String(x.email).toLowerCase()); });
+  return s;
 }
 
 // Returns the decrypted tokens for one email, or {} if none / not configured.
@@ -111,4 +168,4 @@ async function saveToken(config, email, role, token, userId) {
   );
 }
 
-module.exports = { configured, ensureTable, getTokens, saveToken };
+module.exports = { configured, ensureTable, getTokens, saveToken, requestAccess, decideRequest, listRequests, loadApproved };

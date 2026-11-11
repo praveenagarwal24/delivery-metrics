@@ -140,6 +140,16 @@ function loadEmailSet(file) {
 
 const ENFORCE_ACCESS_LIST = String(config.ENFORCE_ACCESS_LIST == null ? 'true' : config.ENFORCE_ACCESS_LIST).toLowerCase() !== 'false';
 
+// Emails approved at runtime via the request->approve flow (RDS). Grants /vin-assign
+// access without a redeploy. Loaded on boot and refreshed periodically + on approve.
+let APPROVED_VINASSIGN = new Set();
+function refreshApprovedVinassign() {
+  if (!vinassignTokens.configured(config)) return Promise.resolve();
+  return vinassignTokens.loadApproved(config)
+    .then(function (s) { APPROVED_VINASSIGN = s; })
+    .catch(function (e) { console.warn('[vinassign-access] refresh failed: ' + e.message); });
+}
+
 // Load each page's list once at startup (as today). page -> Set<email> | null.
 const PAGE_EMAILS = {};
 Object.keys(PAGES).forEach(function (page) {
@@ -173,6 +183,8 @@ function pageForPath(p) {
 // May this email see this page? Honors ENFORCE_ACCESS_LIST and each page's failOpen.
 function emailAllowedForPage(email, page) {
   if (!ENFORCE_ACCESS_LIST) return true;
+  // Runtime-approved users (request->approve flow) can open /vin-assign.
+  if (page === 'vinassign' && email && APPROVED_VINASSIGN.has(String(email).toLowerCase())) return true;
   const set = PAGE_EMAILS[page];
   if (set) return set.has(email);
   return !!(PAGES[page] && PAGES[page].failOpen); // no list loaded -> page's fallback
@@ -291,6 +303,16 @@ app.get('/api/auth/callback/google', async function (req, res) {
       logGuidelinesLogin(email, p.name);
       return res.redirect(to);
     }
+    // A verified Spyne-domain user heading to /vin-assign who isn't approved yet gets a
+    // request-only session, so they can land on the page and ask for access (admin then
+    // approves). They see nothing else until approved.
+    var rtReq = req.session.returnTo || '';
+    if (!emailAllowedAnywhere(email) && GUIDELINES_DOMAINS.indexOf(domain) >= 0 && rtReq.indexOf('/vin-assign') === 0
+        && !(ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0)) {
+      req.session.user = { email: email, name: p.name || email, vinassignRequestOnly: true };
+      req.session.returnTo = undefined;
+      return res.redirect('/vin-assign');
+    }
     // Any verified account in the GOOGLE_ALLOWED_DOMAIN may sign in (subject to the
     // access lists below); accounts on other domains are allowed ONLY if explicitly
     // named on an access list (e.g. a specific @spyne.co.in viewer).
@@ -359,18 +381,34 @@ function deniedHtml(email, page, links) {
     : page === 'vinassignadmin' ? 'the VIN Assign admin dashboard'
     : page === 'qc' ? 'the QC Team Performance page'
     : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
+  var head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>Access needed</title>'
+    + '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:470px;margin:12vh auto;padding:28px;text-align:center;color:#111">'
+    + '<h2 style="margin:0 0 8px">Access needed</h2>'
+    + '<p style="color:#555;line-height:1.55;margin:0 0 20px">You\u2019re signed in as <b>' + (email || '') + '</b>, but your account isn\u2019t approved for ' + pretty + '.</p>';
+  var tail = (links ? '<p style="color:#555;font-size:13px;margin:18px 0 0">You can open: ' + links + '</p>' : '') + '</div>';
+  // /vin-assign: a real in-app request that an admin approves (no email needed).
+  if (page === 'vinassign') {
+    return head
+      + '<button id="rq" style="display:inline-block;background:#5c7cfa;color:#fff;border:none;padding:11px 22px;border-radius:9px;font-weight:600;font-size:14px;cursor:pointer">Request access</button>'
+      + '<div id="msg" style="color:#777;font-size:13px;margin:16px 0 0;line-height:1.5"></div>'
+      + '<script>var b=document.getElementById("rq"),m=document.getElementById("msg");'
+      + 'b.onclick=function(){b.disabled=true;b.textContent="Requesting\u2026";'
+      + 'fetch("/api/vin-assign/access-request",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})'
+      + '.then(function(r){return r.json().catch(function(){return{}});})'
+      + '.then(function(j){if(j&&j.ok){b.style.display="none";m.innerHTML="\u2705 <b>Request sent.</b> An admin will approve it \u2014 you\u2019ll get access once approved. <a href=\\"/vin-assign\\">Reload</a> to check.";}'
+      + 'else{b.disabled=false;b.textContent="Request access";m.textContent="Could not send: "+((j&&j.error)||"try again");}})'
+      + '.catch(function(){b.disabled=false;b.textContent="Request access";m.textContent="Network error \u2014 try again.";});};</script>'
+      + tail;
+  }
+  // Other pages: email the approver.
   var subj = encodeURIComponent('Access request: ' + (page || 'dashboard'));
   var body = encodeURIComponent('Please approve my access to ' + pretty + '.\n\nEmail: ' + (email || '') + '\nPage: ' + (page || '') + '\n');
   var mail = 'mailto:praveen@spyne.ai?subject=' + subj + '&body=' + body;
-  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Access needed</title>'
-    + '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:12vh auto;padding:28px;text-align:center;color:#111">'
-    + '<h2 style="margin:0 0 8px">Access needed</h2>'
-    + '<p style="color:#555;line-height:1.55;margin:0 0 20px">You’re signed in as <b>' + (email || '') + '</b>, but your account isn’t approved for ' + pretty + '.</p>'
+  return head
     + '<a href="' + mail + '" style="display:inline-block;background:#5c7cfa;color:#fff;text-decoration:none;padding:11px 20px;border-radius:9px;font-weight:600">Request approval</a>'
     + '<p style="color:#999;font-size:12px;margin:16px 0 0">This emails praveen@spyne.ai with your address.</p>'
-    + (links ? '<p style="color:#555;font-size:13px;margin:18px 0 0">You can open: ' + links + '</p>' : '')
-    + '</div>';
+    + tail;
 }
 
 // A guidelines-only session (signed in through /delivery-guidelines, not on any dashboard's list)
@@ -388,6 +426,13 @@ app.use(function (req, res, next) {
 
 app.use(function requirePageAccess(req, res, next) {
   const email = req.session.user.email;
+  // Any signed-in user may request access (incl. request-only sessions).
+  if (req.path === '/api/vin-assign/access-request') return next();
+  // Admin-only: managing access requests.
+  if (req.path.indexOf('/api/vin-assign/access-requests') === 0) {
+    if (emailAllowedForPage(email, 'vinassignadmin')) return next();
+    return res.status(403).json({ error: 'Admins only.' });
+  }
   // Token store API: usable by anyone allowed on either vin-assign page (self-scoped).
   if (req.path.indexOf('/api/vin-assign') === 0) {
     if (emailAllowedForPage(email, 'vinassign') || emailAllowedForPage(email, 'vinassignadmin')) return next();
@@ -475,12 +520,44 @@ app.post('/api/vin-assign/tokens', express.json({ limit: '32kb' }), async functi
   } catch (e) { res.status(500).json({ error: (e && e.message) || 'save failed' }); }
 });
 
+/* ----- vin-assign: request access -> admin approve ----- */
+app.post('/api/vin-assign/access-request', express.json({ limit: '8kb' }), async function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (!vinassignTokens.configured(config)) return res.status(503).json({ error: 'RDS not configured' });
+  try {
+    await vinassignTokens.requestAccess(config, req.session.user.email, req.session.user.name || '');
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: (e && e.message) || 'request failed' }); }
+});
+app.get('/api/vin-assign/access-requests', async function (req, res) {   // admin (gated above)
+  res.set('Cache-Control', 'no-store');
+  if (!vinassignTokens.configured(config)) return res.json({ configured: false, rows: [] });
+  try { res.json({ configured: true, rows: await vinassignTokens.listRequests(config) }); }
+  catch (e) { res.status(500).json({ error: (e && e.message) || 'list failed' }); }
+});
+app.post('/api/vin-assign/access-requests/decide', express.json({ limit: '8kb' }), async function (req, res) { // admin
+  res.set('Cache-Control', 'no-store');
+  if (!vinassignTokens.configured(config)) return res.status(503).json({ error: 'RDS not configured' });
+  const email = (req.body && req.body.email || '').toLowerCase();
+  const decision = req.body && req.body.decision;
+  if (!email || (decision !== 'approved' && decision !== 'denied')) return res.status(400).json({ error: 'bad params' });
+  try {
+    await vinassignTokens.decideRequest(config, email, decision, req.session.user.email);
+    await refreshApprovedVinassign();   // take effect immediately
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: (e && e.message) || 'decide failed' }); }
+});
+
 /* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
 
 dm360.mount(app, config);
-// Ensure the token table exists (best-effort; never blocks boot).
+// Ensure the vin-assign tables exist + load the approved-emails cache (best-effort).
 vinassignTokens.ensureTable(config).then(function () {
-  console.log('[vinassign-tokens] table ready');
+  console.log('[vinassign-tokens] tables ready');
+  return refreshApprovedVinassign();
+}).then(function () {
+  console.log('[vinassign-access] approved cache: ' + APPROVED_VINASSIGN.size);
+  setInterval(refreshApprovedVinassign, 60000);
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
 
 /* ----- the authenticated app: the static dashboard ----- */
