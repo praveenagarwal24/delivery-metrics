@@ -248,6 +248,11 @@ td:last-child{padding-right:16px;text-align:right}
 .crmf.active{background:rgba(92,124,250,.18);border-color:rgba(92,124,250,.6);color:#7da4ff}
 .crmf .crmf-n{opacity:.7;font-size:9px}
 .crmf-sep{margin-left:4px;padding-left:10px;border-left:1px solid var(--rim2)}
+.mode-toggle{display:inline-flex;border:1px solid var(--rim);border-radius:8px;overflow:hidden}
+.modeb{font-family:var(--f-mono);font-size:11px;font-weight:600;letter-spacing:.3px;color:var(--t2);background:var(--card);border:none;padding:5px 12px;cursor:pointer;transition:all .15s}
+.modeb+.modeb{border-left:1px solid var(--rim)}
+.modeb:hover{color:var(--t1)}
+.modeb.active{background:rgba(92,124,250,.22);color:#7da4ff}
 /* Freeze first column + Subtotal footer row on the breakdown tables */
 .freeze-tbl th:first-child,.freeze-tbl td:first-child{position:sticky;left:0;background:var(--card);z-index:2}
 .freeze-tbl thead th:first-child{z-index:5;background:var(--card2)}
@@ -368,6 +373,10 @@ td:last-child{padding-right:16px;text-align:right}
     <div class="sec-hd">
       <div class="sec-label"><span class="sec-title">Enterprise Breakdown</span><span class="tag tag-blue" id="ent-tag">ALL</span></div>
       <div style="display:flex;gap:6px;align-items:center">
+        <span class="mode-toggle" title="Choose whether Assign acts on the QC lane (qc_unassigned, qc token) or the Editing lane (editing_unassigned, editor token)">
+          <button class="modeb active" id="mode-qc" onclick="setAssignMode('qc')">QC</button>
+          <button class="modeb" id="mode-editing" onclick="setAssignMode('editing')">Editing</button>
+        </span>
         <button class="dl-trigger" id="assign-ident-btn" onclick="openTokenModal()" style="border-color:rgba(92,124,250,.4);color:#7da4ff" title="Set or change the Spyne Studio token used to assign VINs to yourself">🎫 <span id="assign-ident-txt">Set Studio token</span></button>
         <div class="dl-dropdown" id="dl-ent-all-dd">
           <button class="dl-trigger" onclick="toggleDl('dl-ent-all-dd')" style="border-color:rgba(0,200,150,.3);color:var(--green)" title="Download all VIN rows">
@@ -814,6 +823,20 @@ const STUDIO_USERS={
 };
 function getToken(){try{return localStorage.getItem(TOKEN_KEY)||'';}catch(e){return '';}}
 function setToken(t){try{t?localStorage.setItem(TOKEN_KEY,t):localStorage.removeItem(TOKEN_KEY);}catch(e){}refreshIdentBtn();}
+// Assign mode: QC (qc_unassigned, qc role) or Editing (editing_unassigned, editor role).
+const MODE_KEY='vin_assign_mode';
+function getMode(){try{return localStorage.getItem(MODE_KEY)==='editing'?'editing':'qc';}catch(e){return 'qc';}}
+let _assignMode=getMode();
+function modeStatus(){return _assignMode==='editing'?'editing_unassigned':'qc_unassigned';}
+function modeTarget(){return _assignMode==='editing'?'editing_assigned':'qc_assigned';}
+function modeRole(){return _assignMode==='editing'?'editor':'qc';}
+function modeLabel(){return _assignMode==='editing'?'Editing':'QC';}
+function setAssignMode(m){_assignMode=(m==='editing'?'editing':'qc');try{localStorage.setItem(MODE_KEY,_assignMode);}catch(e){}syncModeUI();rerender();}
+function syncModeUI(){
+  document.getElementById('mode-qc')?.classList.toggle('active',_assignMode==='qc');
+  document.getElementById('mode-editing')?.classList.toggle('active',_assignMode==='editing');
+  refreshIdentBtn();
+}
 // Studio tokens are base64-encoded JSON {userId, enterpriseId, crmRole, flowKey}
 // (unsigned). Decode so we can name the owner and check the role before assigning.
 function tokenPayload(tok){
@@ -835,56 +858,61 @@ function tokenOwner(tok){
 }
 function refreshIdentBtn(){
   const txt=document.getElementById('assign-ident-txt');if(!txt)return;
-  const tok=getToken();
-  if(!tok){txt.textContent='Set Studio token';return;}
-  const o=tokenOwner(tok);
-  txt.textContent=o.label?('Assigning as '+o.label):'Studio token set';
+  const btn=document.getElementById('assign-ident-btn');const tok=getToken();
+  if(!tok){txt.textContent='Set '+modeLabel()+' token';if(btn)btn.style.color='#7da4ff';return;}
+  const o=tokenOwner(tok);const ok=(o.role||'').toLowerCase()===modeRole();
+  txt.textContent=(o.label||'token')+' · '+(o.role||'?')+(ok?'':' ⚠ need '+modeRole());
+  if(btn)btn.style.color=ok?'#00c896':'#f5a623';
 }
 // ONLY qc_unassigned VINs are assignable (assignment moves qc_unassigned ->
 // qc_assigned). Anything already assigned / in-progress / on hold / other is
 // never touched. A blank/unknown status is NOT assumed unassigned.
 function isHold(r){return (r.rb||'').trim()==='QC Hold'||(r.crmStatus||'').toLowerCase().includes('hold');}
-// STRICTLY qc_unassigned — not editing_unassigned or anything else.
-function isUnassigned(r){return (r.crmStatus||'').trim().toLowerCase()==='qc_unassigned';}
+// Assignable = crm_status exactly matches the current mode's unassigned status
+// (qc_unassigned in QC mode, editing_unassigned in Editing mode), has a SKU id,
+// and is not on QC-Hold. Nothing else is ever touched.
+function isAssignableStatus(r){return (r.crmStatus||'').trim().toLowerCase()===modeStatus();}
 function assignableRows(entRow){
-  // strictly qc_unassigned, has a SKU id, and not held for a QC-Hold reason
-  return (entRow._rows||[]).filter(r=>isUnassigned(r)&&!isHold(r)&&!!r.skuId);
+  return (entRow._rows||[]).filter(r=>isAssignableStatus(r)&&!isHold(r)&&!!r.skuId);
 }
-// Full crm_status breakdown for an enterprise row, so the table shows what each
-// VIN currently is (not just the assignable count). Hold is counted first so an
-// on-hold+unassigned VIN shows as hold (and is excluded from the assignable N).
+// Full crm_status breakdown for an enterprise row (both QC and editing lanes).
 function statusBreakdown(entRow){
-  const b={unassigned:0,assigned:0,inprogress:0,done:0,hold:0,other:0};
+  const b={unassigned:0,assigned:0,inprogress:0,done:0,hold:0,edunassigned:0,edother:0,other:0};
   (entRow._rows||[]).forEach(r=>{
     const cs=(r.crmStatus||'').trim().toLowerCase();
     if(isHold(r))b.hold++;
-    else if(cs==='qc_unassigned')b.unassigned++;        // strictly qc_unassigned
+    else if(cs==='qc_unassigned')b.unassigned++;
     else if(cs==='qc_assigned')b.assigned++;
     else if(cs.includes('inprogress')||cs.includes('in_progress'))b.inprogress++;
+    else if(cs==='editing_unassigned')b.edunassigned++;
+    else if(cs.indexOf('editing')===0)b.edother++;      // editing_assigned, editing_started
     else if(cs.includes('done'))b.done++;
-    else b.other++;                                      // editing_unassigned, editing_started, etc.
+    else b.other++;
   });
   return b;
 }
 function breakdownTitle(b){
-  return `qc_unassigned ${b.unassigned} · qc_assigned ${b.assigned} · in-progress ${b.inprogress}`
+  return `qc_unassigned ${b.unassigned} · qc_assigned ${b.assigned} · qc_inprogress ${b.inprogress} · editing_unassigned ${b.edunassigned} · editing ${b.edother}`
     +(b.done?` · done ${b.done}`:'')+(b.hold?` · hold ${b.hold}`:'')+(b.other?` · other ${b.other}`:'');
 }
 function assignCell(entRow){
   const b=statusBreakdown(entRow);const n=assignableRows(entRow).length;
   const title=breakdownTitle(b);
-  const sub=`<div class="assign-sub" title="${title}">${b.unassigned} un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}</div>`;
-  if(!n)return `<span class="assign-none" title="${title}">0 unassigned</span>${sub}`;
-  return `<button class="assign-btn" title="Assign ${n} qc_unassigned VIN${n>1?'s':''} to your own Studio queue · ${title}">Assign ${n}</button>${sub}`;
+  const sub=_assignMode==='editing'
+    ? `${b.edunassigned} ed-un · ${b.edother} ed${b.hold?' · '+b.hold+' hold':''}`
+    : `${b.unassigned} un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}`;
+  const subHtml=`<div class="assign-sub" title="${title}">${sub}</div>`;
+  if(!n)return `<span class="assign-none" title="${title}">0 ${modeStatus()}</span>${subHtml}`;
+  return `<button class="assign-btn" title="Assign ${n} ${modeStatus()} VIN${n>1?'s':''} to your own Studio queue · ${title}">Assign ${n}</button>${subHtml}`;
 }
 function openTokenModal(){
   const cur=getToken();const o=cur?tokenOwner(cur):null;
   const ov=mkOverlay();
   ov.innerHTML=`<div class="assign-modal">
-    <div class="am-title">Spyne Studio token</div>
+    <div class="am-title">Spyne Studio token — ${modeLabel()} mode</div>
     <div class="am-body">
-      <p style="margin:0 0 8px;color:var(--t2);font-size:12px;line-height:1.5">Assigning uses <b>your own</b> Studio token. VINs go to whoever this token belongs to — paste yours. It is stored only in this browser and sent straight to Spyne; this dashboard's server never sees it.</p>
-      ${o?`<p style="margin:0 0 8px;font-size:12px">Current: <b>${o.label||'unknown user'}</b>${o.role?` · role <b>${o.role}</b>`:''}${o.role&&o.role.toLowerCase()!=='qc'?' <span style="color:var(--red)">(not a qc role — Spyne may reject assignments)</span>':''}</p>`:''}
+      <p style="margin:0 0 8px;color:var(--t2);font-size:12px;line-height:1.5">You're in <b>${modeLabel()}</b> mode, which needs a <b>${modeRole()}</b>-role token. Assigning uses <b>your own</b> token — VINs go to whoever it belongs to. It's stored only in this browser and sent straight to Spyne; this dashboard's server never sees it.</p>
+      ${o?`<p style="margin:0 0 8px;font-size:12px">Current: <b>${o.label||'unknown user'}</b>${o.role?` · role <b>${o.role}</b>`:''}${o.role&&o.role.toLowerCase()!==modeRole()?` <span style="color:var(--red)">(not a ${modeRole()} token — Spyne will assign as "${o.role}", not ${modeRole()})</span>`:''}</p>`:''}
       <textarea id="am-token" placeholder="Paste Studio token…" style="width:100%;height:84px;box-sizing:border-box;background:var(--card);border:1px solid var(--rim);border-radius:8px;color:var(--t1);font-family:var(--f-mono);font-size:11px;padding:8px"></textarea>
     </div>
     <div class="am-actions">
@@ -915,11 +943,11 @@ function parseAssignResp(body){
 }
 async function assignEnterprise(entRow,btn){
   const items=assignableRows(entRow);
-  if(!items.length){toast('No qc_unassigned VINs for this enterprise','err');return;}
+  if(!items.length){toast('No '+modeStatus()+' VINs for this enterprise','err');return;}
   const tok=getToken();
-  if(!tok){openTokenModal();return;}
+  if(!tok){toast('Set a '+modeRole()+'-role token for '+modeLabel()+' mode first','err');openTokenModal();return;}
   const o=tokenOwner(tok);
-  if(o.role&&o.role.toLowerCase()!=='qc'){toast('Your token’s role is "'+o.role+'", not qc — Spyne will reject this. Set a qc token.','err');return;}
+  if((o.role||'').toLowerCase()!==modeRole()){toast('You are in '+modeLabel()+' mode, which needs a '+modeRole()+'-role token. Your token is "'+(o.role||'unknown')+'" — Spyne would assign as "'+(o.role||'?')+'", not '+modeRole()+'. Set the correct token.','err',8000);openTokenModal();return;}
   const who=o.label||('user '+o.id);
   // longest-waiting first, so a partial count grabs the most overdue VINs
   const ordered=items.slice().sort((a,b)=>((b.hrsRecv==null?-1:b.hrsRecv)-(a.hrsRecv==null?-1:a.hrsRecv)));
@@ -971,15 +999,15 @@ function confirmAssign(entRow,items,who){
   return new Promise(res=>{
     const ov=mkOverlay();
     ov.innerHTML=`<div class="assign-modal">
-      <div class="am-title">Assign qc_unassigned VINs to yourself</div>
+      <div class="am-title">${modeLabel()} · assign ${modeStatus()} VINs to yourself</div>
       <div class="am-body">
-        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>qc_unassigned</b> VINs of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">They move <b>qc_unassigned → qc_assigned</b> in your Spyne Studio queue. Already-assigned (${b.assigned}), in-progress (${b.inprogress})${b.hold?', on-hold ('+b.hold+')':''} VINs are <b>not</b> touched. This changes production data.</span></p>
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>${modeStatus()}</b> VINs of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">They move <b>${modeStatus()} → ${modeTarget()}</b> in your Spyne ${modeLabel()} queue. Other statuses are <b>not</b> touched. This changes production data.</span></p>
         <div style="display:flex;align-items:center;gap:10px;margin:0 0 10px">
           <label for="ca-count" style="font-size:13px">How many?</label>
           <input id="ca-count" type="number" min="1" max="${n}" value="${n}" style="width:90px;background:var(--card);border:1px solid var(--rim);border-radius:8px;color:var(--t1);font-family:var(--f-mono);font-size:13px;padding:6px 8px">
           <span style="font-size:12px;color:var(--t2)">of <b>${n}</b> available${n>1?' · takes the longest-waiting first':''}</span>
         </div>
-        <div class="vl-head">Available qc_unassigned VINs (oldest first)${n>200?' — showing first 200':''}</div>
+        <div class="vl-head">Available ${modeStatus()} VINs (oldest first)${n>200?' — showing first 200':''}</div>
         <div class="vl-wrap">${items.slice(0,200).map(rowHtml).join('')}</div>
       </div>
       <div class="am-actions"><span style="flex:1"></span>
@@ -1006,7 +1034,7 @@ function showAssignResults(name,who,r){
     <div class="am-title">Assignment result — ${name||''}</div>
     <div class="am-body">
       <p style="margin:0 0 8px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · <b>${r.okTot}</b> accepted for <b>${who}</b>.</p>
-      <div style="font-size:12px;line-height:1.5;background:rgba(92,124,250,.08);border:1px solid rgba(92,124,250,.25);border-radius:8px;padding:8px 10px;margin:0 0 10px;color:var(--t2)">This Spyne API is asynchronous and returns no per-SKU count — "accepted" means Spyne took the request. Spyne only assigns VINs still <b>qc_unassigned</b> at that moment, so you may get fewer than requested. Verify in Studio.</div>
+      <div style="font-size:12px;line-height:1.5;background:rgba(92,124,250,.08);border:1px solid rgba(92,124,250,.25);border-radius:8px;padding:8px 10px;margin:0 0 10px;color:var(--t2)">This Spyne API is asynchronous and returns no per-SKU count — "accepted" means Spyne took the request. Spyne only assigns VINs still <b>${modeStatus()}</b> at that moment, so you may get fewer than requested. Verify in Studio.</div>
       ${existWarn}
       ${bad}
       <div class="vl-head">${okRows.length} queued</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
@@ -1617,7 +1645,7 @@ document.addEventListener('click',e=>{
 });
 
 loadData();
-refreshIdentBtn();
+syncModeUI();
 </script>
 </body>
 </html>
