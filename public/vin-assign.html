@@ -880,18 +880,17 @@ function saveTokenFromModal(){
   setToken(t);closeOverlay();const o=tokenOwner(t);
   toast('Token saved'+(o.label?' — assigning as '+o.label:''),'ok');
 }
-// Read Spyne's assign-multi-sku-qc response and work out how many it really
-// assigned. The body shape isn't firmly documented, so look in the likely
-// places and keep the raw text for the results view (so the first live runs
-// reveal the exact shape). Returns {assigned, raw}.
-function parseAssignResp(body,raw,requested){
-  let n=null;
-  const cand=[body&&body.noOfSkuAssigned, body&&body.data&&body.data.noOfSkuAssigned,
-             body&&body.assignedCount, body&&body.data&&body.data.assignedCount,
-             body&&body.count, body&&body.data&&body.data.count];
-  for(const c of cand){if(typeof c==='number'){n=c;break;}}
-  if(n==null)n=requested; // HTTP ok but no count field -> assume the batch took
-  return {assigned:n,raw:raw};
+// assign-multi-sku-qc is ASYNChronous. A real 200 looks like:
+//   {"isError":false,"data":{"multiSkuAssignId":123,"status":"PENDING","role":"qc"},
+//    "isExistingSkuPresent":true,"message":"assigning is progress","code":""}
+// It returns no per-SKU count and the same 200+PENDING even for a bad SKU, so we
+// report the batch as *queued* (accepted), not "assigned", and never claim a
+// count Spyne didn't give. Returns {accepted, status, jobId, existing, message}.
+function parseAssignResp(body){
+  const accepted = !!body && body.isError===false;
+  const d = (body&&body.data)||{};
+  return {accepted, status:d.status||'', jobId:d.multiSkuAssignId||'',
+          existing: !!(body&&body.isExistingSkuPresent), message:(body&&body.message)||''};
 }
 async function assignEnterprise(entRow,btn){
   const items=assignableRows(entRow);
@@ -907,7 +906,7 @@ async function assignEnterprise(entRow,btn){
   const ids=items.map(r=>r.skuId);
   const idToVin={};items.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
   btn.disabled=true;const orig=btn.textContent;btn.textContent='Assigning…';
-  let reqTot=0,okTot=0;const perSku=[];const batches=[];
+  let reqTot=0,okTot=0,existingSeen=false,msg='';const perSku=[];const batches=[];
   for(let i=0;i<ids.length;i+=ASSIGN_CHUNK){
     const chunk=ids.slice(i,i+ASSIGN_CHUNK);reqTot+=chunk.length;
     let raw='',body=null,httpOk=false,status=0,err='';
@@ -920,20 +919,23 @@ async function assignEnterprise(entRow,btn){
       try{body=JSON.parse(raw);}catch(e){}
       if(!httpOk)err='HTTP '+status+(raw?' — '+raw.slice(0,200):'');
     }catch(e){err=(e&&e.message)||String(e);}
-    const assigned=httpOk?parseAssignResp(body,raw,chunk.length).assigned:0;
-    okTot+=assigned;
-    batches.push({n:chunk.length,httpOk,status,assigned,err,raw:raw.slice(0,500)});
-    chunk.forEach(id=>perSku.push({skuId:id,vin:idToVin[id]||'',ok:httpOk,reason:httpOk?'':err}));
-    btn.textContent='Assigning… '+Math.min(i+ASSIGN_CHUNK,ids.length)+'/'+ids.length;
+    const p=httpOk?parseAssignResp(body):{accepted:false,status:'',jobId:'',existing:false,message:''};
+    const accepted=httpOk&&p.accepted;
+    if(accepted)okTot+=chunk.length; // queued (not a confirmed assignment count)
+    if(p.existing)existingSeen=true;
+    if(p.message&&!msg)msg=p.message;
+    batches.push({n:chunk.length,httpOk,status,accepted,jobId:p.jobId,jobStatus:p.status,existing:p.existing,message:p.message,err,raw:raw.slice(0,500)});
+    chunk.forEach(id=>perSku.push({skuId:id,vin:idToVin[id]||'',ok:accepted,reason:accepted?'':(err||p.message||'not accepted')}));
+    btn.textContent='Queuing… '+Math.min(i+ASSIGN_CHUNK,ids.length)+'/'+ids.length;
   }
   btn.disabled=false;btn.textContent=orig;
-  const anyFail=batches.some(b=>!b.httpOk);
-  if(!anyFail)toast(okTot+' VIN'+(okTot!==1?'s':'')+' assigned to '+who+(okTot!==reqTot?(' (Spyne reported '+okTot+' of '+reqTot+')'):'')+' — refreshing…','ok',5000);
-  else if(okTot)toast(okTot+' of '+reqTot+' assigned to '+who+' · some batches failed — see details','err',6000);
-  else toast('Assign failed — see details','err',6000);
-  showAssignResults(entRow.name,who,{reqTot,okTot,batches,perSku});
+  const anyFail=batches.some(b=>!b.accepted);
+  if(!anyFail)toast(okTot+' VIN'+(okTot!==1?'s':'')+' queued for '+who+' (Spyne is assigning in the background) — verify in Studio','ok',6500);
+  else if(okTot)toast(okTot+' of '+reqTot+' queued for '+who+' · some batches rejected — see details','err',7000);
+  else toast('Assign rejected by Spyne — see details','err',7000);
+  showAssignResults(entRow.name,who,{reqTot,okTot,batches,perSku,existingSeen});
   // Auto-refresh so the table's statuses/counts update (subject to the live
-  // data source's own refresh interval).
+  // data source's own refresh interval; assignment is async so allow a minute).
   try{await loadData(true);}catch(e){}
 }
 function confirmAssign(entRow,items,who){
@@ -957,18 +959,20 @@ function confirmAssign(entRow,items,who){
 }
 function showAssignResults(name,who,r){
   const okRows=r.perSku.filter(s=>s.ok),badRows=r.perSku.filter(s=>!s.ok);
-  const rowHtml=s=>`<div class="vl-row"><span class="vl-vin">${s.vin||'(no VIN)'}</span><span class="vl-sku">${s.skuId}</span><span class="vl-stat ${s.ok?'vl-ok':'vl-bad'}">${s.ok?'assigned':'failed'}</span></div>`;
-  const bad=badRows.length?`<div class="vl-head" style="color:var(--red)">${badRows.length} failed</div><div class="vl-wrap">${badRows.map(rowHtml).join('')}</div>
-      <div style="font-size:11px;color:var(--t2);margin:6px 0 0">Reason: ${(r.batches.find(b=>!b.httpOk)||{}).err||'—'}</div>`:'';
-  const ovRaw=r.batches.map((b,i)=>`#${i+1} (${b.n}): HTTP ${b.status||'—'} ${b.httpOk?'ok, assigned '+b.assigned:'FAILED'}${b.raw?'\n'+b.raw:''}`).join('\n\n');
+  const rowHtml=s=>`<div class="vl-row"><span class="vl-vin">${s.vin||'(no VIN)'}</span><span class="vl-sku">${s.skuId}</span><span class="vl-stat ${s.ok?'vl-ok':'vl-bad'}">${s.ok?'queued':'rejected'}</span></div>`;
+  const bad=badRows.length?`<div class="vl-head" style="color:var(--red)">${badRows.length} rejected</div><div class="vl-wrap">${badRows.map(rowHtml).join('')}</div>
+      <div style="font-size:11px;color:var(--t2);margin:6px 0 0">Reason: ${(r.batches.find(b=>!b.accepted)||{}).err||(r.batches.find(b=>!b.accepted)||{}).message||'—'}</div>`:'';
+  const ovRaw=r.batches.map((b,i)=>`#${i+1} (${b.n}): HTTP ${b.status||'—'} ${b.accepted?('accepted · job '+b.jobId+' · '+(b.jobStatus||'')):'REJECTED'}${b.raw?'\n'+b.raw:''}`).join('\n\n');
+  const existWarn=r.existingSeen?`<div style="font-size:11.5px;color:#f5a623;background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.35);border-radius:8px;padding:8px 10px;margin:0 0 10px">Spyne reports this user already holds assigned SKUs (<code>isExistingSkuPresent: true</code>). A user who already holds work may not receive the new batch until their current SKUs are cleared — verify in Studio.</div>`:'';
   window._lastAssign={perSku:r.perSku,name:name||'result'};
   const ov=mkOverlay();
   ov.innerHTML=`<div class="assign-modal" style="width:min(560px,94vw)">
     <div class="am-title">Assignment result — ${name||''}</div>
     <div class="am-body">
-      <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · Spyne assigned <b>${r.okTot}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">The table refreshes automatically, but the live data source updates on its own interval, so new <b>qc_assigned</b> statuses may take a few minutes to show.</span></p>
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · <b>${r.okTot}</b> queued for <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">This Spyne API is <b>asynchronous</b> — it accepts the VINs and assigns them in the background, and does <b>not</b> return a per-SKU confirmation. "Queued" means Spyne accepted the request, not that the VIN is confirmed in the queue yet. <b>Verify in Studio</b> (the table also auto-refreshes on its own interval).</span></p>
+      ${existWarn}
       ${bad}
-      <div class="vl-head">${okRows.length} assigned</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
+      <div class="vl-head">${okRows.length} queued</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
       <details style="margin-top:10px"><summary style="cursor:pointer;font-size:11px;color:var(--t2)">Raw Spyne response (per batch)</summary><pre style="white-space:pre-wrap;font-family:var(--f-mono);font-size:10px;color:var(--t2);max-height:160px;overflow:auto;margin:6px 0 0">${ovRaw.replace(/</g,'&lt;')}</pre></details>
     </div>
     <div class="am-actions">
@@ -979,7 +983,7 @@ function showAssignResults(name,who,r){
 function downloadAssignCsv(){
   const d=window._lastAssign||{perSku:[],name:'result'};const rows=d.perSku||[];const name=d.name||'result';
   const head='vin,sku_id,result,reason\n';
-  const body=rows.map(s=>[s.vin||'',s.skuId||'',s.ok?'assigned':'failed',(s.reason||'').replace(/[\r\n,]+/g,' ')].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const body=rows.map(s=>[s.vin||'',s.skuId||'',s.ok?'queued':'rejected',(s.reason||'').replace(/[\r\n,]+/g,' ')].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
   const blob=new Blob([head+body],{type:'text/csv'});const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download='assign-'+(name||'result').replace(/[^a-z0-9]+/gi,'_')+'.csv';a.click();
 }
