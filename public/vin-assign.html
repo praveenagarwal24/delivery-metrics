@@ -824,7 +824,8 @@ function refreshIdentBtn(){
 // qc_assigned). Anything already assigned / in-progress / on hold / other is
 // never touched. A blank/unknown status is NOT assumed unassigned.
 function isHold(r){return (r.rb||'').trim()==='QC Hold'||(r.crmStatus||'').toLowerCase().includes('hold');}
-function isUnassigned(r){const cs=(r.crmStatus||'').toLowerCase();return cs.includes('unassign');}
+// STRICTLY qc_unassigned — not editing_unassigned or anything else.
+function isUnassigned(r){return (r.crmStatus||'').trim().toLowerCase()==='qc_unassigned';}
 function assignableRows(entRow){
   // strictly qc_unassigned, has a SKU id, and not held for a QC-Hold reason
   return (entRow._rows||[]).filter(r=>isUnassigned(r)&&!isHold(r)&&!!r.skuId);
@@ -835,13 +836,13 @@ function assignableRows(entRow){
 function statusBreakdown(entRow){
   const b={unassigned:0,assigned:0,inprogress:0,done:0,hold:0,other:0};
   (entRow._rows||[]).forEach(r=>{
-    const cs=(r.crmStatus||'').toLowerCase();
+    const cs=(r.crmStatus||'').trim().toLowerCase();
     if(isHold(r))b.hold++;
-    else if(cs.includes('unassign'))b.unassigned++;
+    else if(cs==='qc_unassigned')b.unassigned++;        // strictly qc_unassigned
+    else if(cs==='qc_assigned')b.assigned++;
     else if(cs.includes('inprogress')||cs.includes('in_progress'))b.inprogress++;
-    else if(cs.includes('assigned'))b.assigned++;
     else if(cs.includes('done'))b.done++;
-    else b.other++;
+    else b.other++;                                      // editing_unassigned, editing_started, etc.
   });
   return b;
 }
