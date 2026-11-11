@@ -1,0 +1,6 @@
+{
+  "_comment": "Admins allowed to open /vin-assign (the QC/Editing bulk-assign tool). Add one object per admin and redeploy. failOpen is false, so if this file is missing the page denies everyone.",
+  "users": [
+    { "email": "praveen@spyne.ai", "role": "admin" }
+  ]
+}

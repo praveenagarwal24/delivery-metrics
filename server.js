@@ -116,7 +116,8 @@ const ALLOWED_EMAILS = String(config.ALLOWED_EMAILS || '')
 const PAGES = {
   main:    { file: 'access.json',         failOpen: true  },
   catalog: { file: 'access-catalog.json', failOpen: false },
-  qc:      { file: 'access-qc.json',      failOpen: false }
+  qc:      { file: 'access-qc.json',      failOpen: false },
+  vinassign: { file: 'access-vinassign.json', failOpen: false } // /vin-assign — admins only
 };
 
 function loadEmailSet(file) {
@@ -151,6 +152,7 @@ Object.keys(PAGES).forEach(function (page) {
 // catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
 function pageForPath(p) {
   if (p.indexOf('/qc_team_performance') === 0) return 'qc';
+  if (p.indexOf('/vin-assign') === 0) return 'vinassign';
   return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
 }
 
@@ -173,6 +175,7 @@ function firstAllowedPath(email) {
   if (emailAllowedForPage(email, 'main')) return '/';
   if (emailAllowedForPage(email, 'catalog')) return '/catalog-dashboard';
   if (emailAllowedForPage(email, 'qc')) return '/qc_team_performance';
+  if (emailAllowedForPage(email, 'vinassign')) return '/vin-assign';
   return '/';
 }
 
@@ -353,7 +356,7 @@ app.use(function requirePageAccess(req, res, next) {
   if (req.method === 'GET' && req.accepts('html')) {
     const links = Object.keys(PAGES)
       .filter(function (pg) { return emailAllowedForPage(email, pg); })
-      .map(function (pg) { return '<a href="' + (pg === 'main' ? '/' : '/' + pg + '-dashboard') + '">' + pg + '</a>'; })
+      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
       .join(' · ') || '(none — ask praveen@spyne.ai)';
     return res.status(403).send('You are not on the access list for this page. You can open: ' + links);
   }
