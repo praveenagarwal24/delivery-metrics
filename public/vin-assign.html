@@ -813,7 +813,9 @@ function renderEntTbl(data){
 // queue via assign-multi-sku-qc. The browser calls Spyne directly with the
 // user's own Studio token (kept only in their localStorage) — this dashboard's
 // server never sees the token and is not involved in the request.
-const ASSIGN_MULTI_URL='https://api.spyne.ai/api/cv1/qcs/assign-multi-sku-qc';
+const ASSIGN_MULTI_URL='https://api.spyne.ai/api/cv1/qcs/assign-multi-sku-qc';          // QC lane
+const ASSIGN_MULTI_EDITOR_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor';   // Editing lane
+const ASSIGN_EDITOR_STATUS_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor-status';
 const ASSIGN_CHUNK=30;              // Studio assigns in batches of 30
 const TOKEN_KEY='vin_assign_studio_token';
 // Known Spyne Studio userId → email, used only to name the token's owner.
@@ -959,14 +961,21 @@ async function assignEnterprise(entRow,btn){
   const idToVin={};chosen.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
   btn.disabled=true;const orig=btn.textContent;btn.textContent='Assigning…';
   const sinceMs=Date.now()-10000;   // for the confirmed-result lookup (multi_sku_assign)
+  const isEd=_assignMode==='editing';
+  const url=isEd?ASSIGN_MULTI_EDITOR_URL:ASSIGN_MULTI_URL;
+  const uid=tokenPayload(tok).userId||o.id;
   let reqTot=0,okTot=0,existingSeen=false,msg='';const perSku=[];const batches=[];
   for(let i=0;i<ids.length;i+=ASSIGN_CHUNK){
     const chunk=ids.slice(i,i+ASSIGN_CHUNK);reqTot+=chunk.length;
     let raw='',body=null,httpOk=false,status=0,err='';
+    // Editing and QC use different endpoints and payload shapes (captured from Studio).
+    const payload=isEd
+      ? {auth_key:'no need',crmRole:'editor',isSpyneAssured:false,userId:uid,selectedEnterpriseId:eid,columnFilters:'[]',noOfSkuAssigned:chunk.length,skuId:chunk}
+      : {auth_key:'no need',crmRole:'qc',selectedEnterpriseId:eid,isSpyneAssured:false,useUserAssignmentFilters:true,columnFilters:[],onlyMySkus:false,noOfSkuAssigned:chunk.length,skuId:chunk};
     try{
-      const resp=await fetch(ASSIGN_MULTI_URL,{method:'POST',
+      const resp=await fetch(url,{method:'POST',
         headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({auth_key:'no need',crmRole:o.role||'qc',selectedEnterpriseId:eid,isSpyneAssured:false,useUserAssignmentFilters:true,columnFilters:[],onlyMySkus:false,noOfSkuAssigned:chunk.length,skuId:chunk})});
+        body:JSON.stringify(payload)});
       status=resp.status;httpOk=resp.ok;
       try{raw=await resp.text();}catch(e){}
       try{body=JSON.parse(raw);}catch(e){}
@@ -981,6 +990,8 @@ async function assignEnterprise(entRow,btn){
     chunk.forEach(id=>perSku.push({skuId:id,vin:idToVin[id]||'',ok:accepted,reason:accepted?'':(err||p.message||'not accepted')}));
     btn.textContent='Queuing… '+Math.min(i+ASSIGN_CHUNK,ids.length)+'/'+ids.length;
   }
+  // Editing: Studio fires a status call right after assigning — mirror it (best-effort).
+  if(isEd&&okTot){try{await fetch(ASSIGN_EDITOR_STATUS_URL,{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({auth_key:'no need',crmRole:'editor',selectedEnterpriseId:eid})});}catch(e){}}
   btn.disabled=false;btn.textContent=orig;
   const anyFail=batches.some(b=>!b.accepted);
   if(!anyFail)toast(okTot+' VIN'+(okTot!==1?'s':'')+' queued for '+who+' (Spyne is assigning in the background) — verify in Studio','ok',6500);
