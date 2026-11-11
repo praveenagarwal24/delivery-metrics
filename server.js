@@ -333,13 +333,34 @@ app.use(function requireAuth(req, res, next) {
 /* ----- Delivery Guidelines (guidelines/): any signed-in user, before the per-page lists ----- */
 
 guidelines.mountPrivate(app, config);
+// A branded "access needed" page with a one-click "Request approval" (mailto to the
+// approver, prefilled with the signed-in email and the page they wanted). links = HTML
+// of pages they CAN open, or ''.
+function deniedHtml(email, page, links) {
+  var pretty = page === 'vinassign' ? 'the VIN Assign tool (/vin-assign)'
+    : page === 'qc' ? 'the QC Team Performance page'
+    : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
+  var subj = encodeURIComponent('Access request: ' + (page || 'dashboard'));
+  var body = encodeURIComponent('Please approve my access to ' + pretty + '.\n\nEmail: ' + (email || '') + '\nPage: ' + (page || '') + '\n');
+  var mail = 'mailto:praveen@spyne.ai?subject=' + subj + '&body=' + body;
+  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>Access needed</title>'
+    + '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:12vh auto;padding:28px;text-align:center;color:#111">'
+    + '<h2 style="margin:0 0 8px">Access needed</h2>'
+    + '<p style="color:#555;line-height:1.55;margin:0 0 20px">You’re signed in as <b>' + (email || '') + '</b>, but your account isn’t approved for ' + pretty + '.</p>'
+    + '<a href="' + mail + '" style="display:inline-block;background:#5c7cfa;color:#fff;text-decoration:none;padding:11px 20px;border-radius:9px;font-weight:600">Request approval</a>'
+    + '<p style="color:#999;font-size:12px;margin:16px 0 0">This emails praveen@spyne.ai with your address.</p>'
+    + (links ? '<p style="color:#555;font-size:13px;margin:18px 0 0">You can open: ' + links + '</p>' : '')
+    + '</div>';
+}
+
 // A guidelines-only session (signed in through /delivery-guidelines, not on any dashboard's list)
 // gets the dashboard's own "not on the access list" answer for every other page, as if it had
 // signed in there (no redirect: the per-page gate below would loop on "/" for such a user).
 app.use(function (req, res, next) {
   if (!req.session.user.guidelinesOnly) return next();
   if (req.method === 'GET' && req.accepts('html')) {
-    return res.status(403).send('You are not on the access list for any dashboard. Ask praveen@spyne.ai for access.');
+    return res.status(403).send(deniedHtml(req.session.user.email, pageForPath(req.path), ''));
   }
   return res.status(403).json({ error: 'Not on the access list for this page.' });
 });
@@ -357,8 +378,8 @@ app.use(function requirePageAccess(req, res, next) {
     const links = Object.keys(PAGES)
       .filter(function (pg) { return emailAllowedForPage(email, pg); })
       .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
-      .join(' · ') || '(none — ask praveen@spyne.ai)';
-    return res.status(403).send('You are not on the access list for this page. You can open: ' + links);
+      .join(' · ');
+    return res.status(403).send(deniedHtml(email, page, links));
   }
   return res.status(403).json({ error: 'Not on the access list for this page.' });
 });
