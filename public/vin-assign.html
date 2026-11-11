@@ -242,6 +242,11 @@ td:last-child{padding-right:16px;text-align:right}
 .vl-stat{font-size:9px;padding:1px 6px;border-radius:4px}
 .vl-ok{color:#00c896;background:rgba(0,200,150,.12)}
 .vl-bad{color:#f0516e;background:rgba(240,81,110,.12)}
+.crmf-group{display:inline-flex;gap:6px;margin-left:10px;flex-wrap:wrap}
+.crmf{font-family:var(--f-mono);font-size:10px;font-weight:500;letter-spacing:.3px;color:var(--t2);background:var(--card);border:1px solid var(--rim);border-radius:6px;padding:3px 9px;cursor:pointer;transition:all .15s}
+.crmf:hover{border-color:rgba(92,124,250,.5);color:var(--t1)}
+.crmf.active{background:rgba(92,124,250,.18);border-color:rgba(92,124,250,.6);color:#7da4ff}
+.crmf .crmf-n{opacity:.7;font-size:9px}
 </style>
 </head>
 <body>
@@ -321,7 +326,13 @@ td:last-child{padding-right:16px;text-align:right}
   </div>
 
   <div class="sec">
-    <div class="sec-hd"><div class="sec-label"><span class="sec-title">Hourly Breakdown</span><span class="tag tag-blue" id="hr-tag">PROCESSED AT</span></div></div>
+    <div class="sec-hd"><div class="sec-label"><span class="sec-title">Hourly Breakdown</span><span class="tag tag-blue" id="hr-tag">PROCESSED AT</span>
+      <span class="crmf-group">
+        <button class="crmf active" id="crmf-all" onclick="setCrmFilter(null)">All <span class="crmf-n"></span></button>
+        <button class="crmf" id="crmf-qc_unassigned" onclick="setCrmFilter('qc_unassigned')">qc_unassigned <span class="crmf-n"></span></button>
+        <button class="crmf" id="crmf-editing_unassigned" onclick="setCrmFilter('editing_unassigned')">editing_unassigned <span class="crmf-n"></span></button>
+      </span>
+    </div></div>
     <div class="hour-grid" id="hcards"></div>
   </div>
 
@@ -493,7 +504,7 @@ const COLORS=['#5c7cfa','#f0516e','#f5a623','#00e5a0','#b48fff','#2dd4cf','#f472
 
 let _rows=[], _ents=[], _entMap={}, _activeType=null, _activeBkt=null,
     _activeCustomerSegment=null, _activeStage=null, _activeHoldReason=null,
-    _activeView=null, _drawerRows=[], _tblData={}, _sortState={};
+    _activeView=null, _activeCrm=null, _drawerRows=[], _tblData={}, _sortState={};
 
 // ── Segmentation: Onboarding + Heavy Vehicles & Exceptions ──────────────────
 // Heavy vehicle / exception accounts (committed 24–48h TAT). Edit this list to
@@ -530,6 +541,7 @@ function addB(o,h){ if(h==null)return; for(const b of BKTS){if(h>=b.min&&(b.max=
 
 function f(){
   let rows=viewRows();
+  if(_activeCrm) rows=rows.filter(r=>(r.crmStatus||'').trim().toLowerCase()===_activeCrm);
   if(_activeType) rows=rows.filter(r=>(r.type||'').trim()===_activeType);
   if(_activeBkt){const b=BKTS.find(b=>b.k===_activeBkt);if(b)rows=rows.filter(r=>{const h=r.hrsRecv;if(h==null)return false;return h>=b.min&&(b.max===9e9?true:h<b.max);});}
   if(_activeCustomerSegment) rows=rows.filter(r=>(r.customerSegment||'').trim()===_activeCustomerSegment);
@@ -539,6 +551,7 @@ function f(){
 }
 function lbl(){
   const parts=[viewLabel()];
+  if(_activeCrm) parts.push(_activeCrm);
   if(_activeType) parts.push(_activeType);
   if(_activeBkt){const b=BKTS.find(b=>b.k===_activeBkt);if(b)parts.push(b.l);}
   if(_activeCustomerSegment) parts.push(_activeCustomerSegment);
@@ -1304,10 +1317,22 @@ function setView(v){
 }
 function resetAllFilters(){
   _activeView=null;_activeType=null;_activeBkt=null;
-  _activeCustomerSegment=null;_activeStage=null;_activeHoldReason=null;
+  _activeCustomerSegment=null;_activeStage=null;_activeHoldReason=null;_activeCrm=null;
   syncTypeActive();rerender();
 }
-function anyFilterActive(){return!!(_activeView||_activeType||_activeBkt||_activeCustomerSegment||_activeStage||_activeHoldReason);}
+function anyFilterActive(){return!!(_activeView||_activeType||_activeBkt||_activeCustomerSegment||_activeStage||_activeHoldReason||_activeCrm);}
+// crm_status filter buttons (near the Hourly Breakdown header).
+function setCrmFilter(v){_activeCrm=_activeCrm===v?null:(v||null);rerender();}
+function syncCrmButtons(){
+  const base=viewRows();
+  const cnt=s=>base.filter(r=>(r.crmStatus||'').trim().toLowerCase()===s).length;
+  const defs=[['all',null,base.length],['qc_unassigned','qc_unassigned',cnt('qc_unassigned')],['editing_unassigned','editing_unassigned',cnt('editing_unassigned')]];
+  defs.forEach(([id,val,n])=>{
+    const b=document.getElementById('crmf-'+id);if(!b)return;
+    b.classList.toggle('active',(_activeCrm||null)===(val||null));
+    const c=b.querySelector('.crmf-n');if(c)c.textContent=n;
+  });
+}
 function updateResetBtn(){const b=document.getElementById('reset-btn');if(b)b.style.display=anyFilterActive()?'inline-flex':'none';}
 
 function dl(blob,n){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
@@ -1376,7 +1401,7 @@ function dlAllVins(src,fmt){
 }
 function rerender(){
   const rows=f(),l=lbl();
-  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();
+  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();
   const eMap={};
   rows.forEach(r=>{
     const e=r.entName||r.eid||'Unknown';
