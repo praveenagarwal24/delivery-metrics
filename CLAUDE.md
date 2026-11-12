@@ -98,7 +98,9 @@ Spyne Delivery Metrics dashboard.
   (includes tool use and editing), summed — normal QC (qc_reprocess_time NULL) as "QC time", reprocess rows as a separate
   "Reprocess time" (no per-spin average). No target-minute factors. Sessions for 360 / All products use each spin's QC
   start→done (All = catalog SKUs + 360 spins on one timeline). A person shows in every category they work in
-  (360 work counts as QC). New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote: copy the staging template over
+  (360 work counts as QC). Person popup: one set of cards for both products (SKUs + 360 spins, Sec/img · spin,
+  Time spent incl. 360; Accept/Rework/Tool/Abandon stay catalog-only by the user's choice); clicking a chart legend
+  item hides that series in both popup charts and recalculates the cards. New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote: copy the staging template over
   `tools/qc_dashboard_template.html` and drop the staging lines.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
