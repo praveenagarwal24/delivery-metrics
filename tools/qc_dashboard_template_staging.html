@@ -189,7 +189,6 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     <div id="um_sub" class="sub" style="margin-bottom:12px"></div>
     <div class="kpis" id="um_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
     <div class="card" style="background:var(--card2)"><h2>15-minute pattern (IST) — catalog (images) · QC review · tool-edit · editor + 360 (hover for spins / tool uses / images)</h2><canvas id="um_hour" height="80"></canvas></div>
-    <div class="card" style="background:var(--card2)" id="um_360card"><h2>360 — selected period</h2><div class="kpis k4" id="um_kpis360"></div></div>
     <div class="row">
       <div class="card" style="background:var(--card2)"><h2>Time spent / day (h, actual) — QC review · tool-edit · editor + 360 (hover for QC / reprocess)</h2><canvas id="um_daily" height="130"></canvas></div>
       <div class="card" style="background:var(--card2)"><h2>Insights</h2><div id="um_insights" style="font-size:13px;line-height:1.95;color:var(--txt)"></div></div>
@@ -427,14 +426,30 @@ function openUser(uid){
   const mean=dv.length?dv.reduce((s,v)=>s+v,0)/dv.length:0;const sd=dv.length?Math.sqrt(dv.reduce((s,v)=>s+(v-mean)*(v-mean),0)/dv.length):0;const dcv=mean?Math.round(100*sd/mean):0;
   document.getElementById('um_name').textContent=u.name;
   document.getElementById('um_sub').innerHTML='<span class="tag'+(u.ut==='editor'?' ed':'')+'">'+u.ut+'</span> &nbsp; Manager: '+u.mgr+' &nbsp;·&nbsp; '+(SEL.length?SEL[0]+' → '+SEL[SEL.length-1]+' ('+SEL.length+' shift-days)':'');
-  // Catalog-only cards show a grey '—' when there was no catalog work in the period (e.g. a 360-only day).
-  // Time spent adds 360 actual QC + reprocess hours; Active% comes from all products (catalog + 360 on one timeline).
-  const a3=agg360(u), hasCat=imgs>0||sub>0||a.ab>0, cat=(v,c)=>hasCat?[v,c]:['—',''];
-  const sa={span:0,idle:0};SEL.forEach(d=>{const r=u.sa&&u.sa[d];if(r){sa.span+=r[1];sa.idle+=r[3];}});
-  const actAll=a3.spins>0&&sa.span?Math.max(0,Math.min(100,100*(sa.span-sa.idle)/sa.span)):active, hasAct=a.span>0||(a3.spins>0&&sa.span>0);
-  const K=[['Images',...cat(n(imgs),'')],['SKUs',...cat(n(sub),'')],[a3.timeH>0?'Time spent (incl. 360)':'Time spent',(timeH+a3.timeH).toFixed(1)+'h',''],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93))],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b')],
-    ['Sec/img',...cat(simg==null?'—':simg,'')],['Tool time',...cat(toolH.toFixed(1)+'h','')],['Tool imgs%',...cat(toolPct.toFixed(1),'')],[a3.spins>0?'Active% (all products)':'Active%',hasAct?actAll.toFixed(0):'—',hasAct?cls(actAll,80,60):''],['Abandon%',...cat(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b')]];
-  document.getElementById('um_kpis').innerHTML=K.map(k=>'<div class="kpi"><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
+  // One set of cards for catalog + 360. Catalog-only cards (Images, Accept%, Rework%, Tool time, Tool imgs%, Abandon%)
+  // show '—' when catalog is hidden or had no work; SKUs adds 360 spins; Sec/img · spin; Time spent adds 360 actual
+  // QC + reprocess time; Active% uses the timeline of the shown products. Clicking a legend item in either chart
+  // hides that series in both charts and recalculates the cards.
+  const a3=agg360(u), hasCat=imgs>0||sub>0||a.ab>0, has360=a3.spins>0||a3.rpN>0;
+  const ses=k=>{const o={span:0,idle:0};SEL.forEach(d=>{const r=u[k]&&u[k][d];if(r){o.span+=r[1];o.idle+=r[3];}});return o;};
+  const sa=ses('sa'),s3=ses('s3'),actOf=o=>o.span?Math.max(0,Math.min(100,100*(o.span-o.idle)/o.span)):null;
+  const sec360=a3.spins?+(a3.qcS/a3.spins).toFixed(1):null;
+  const revH=Math.max(0,a.qc_t-a.tool_t)/3600000, edH=a.ed_t/3600000;
+  const drawK=vis=>{
+    const showCat=hasCat&&(vis['QC review']||vis['Tool-edit']||vis['Editor']), show360=has360&&vis['360']!==false;
+    const cat=(v,c)=>showCat?[v,c]:['—',''];
+    const tH=(vis['QC review']?revH:0)+(vis['Tool-edit']?toolH:0)+(vis['Editor']?edH:0)+(show360?a3.timeH:0);
+    const act=showCat&&show360?actOf(sa):show360?actOf(s3):showCat?(a.span?active:null):null;
+    const skuV=(showCat?sub:0)+(show360?a3.spins:0);
+    const secV=[showCat&&simg!=null?simg+' /img':null,show360&&sec360!=null?sec360+' /spin':null].filter(Boolean).join(' · ')||'—';
+    const tip={sku:'Catalog SKUs '+n(sub)+' · 360 spins QC’d '+n(a3.spins)+' (360: '+n(a3.edited)+' images edited, '+n(a3.tool)+' tool count)',
+      time:'Catalog '+(revH+toolH+edH).toFixed(1)+'h · 360 QC '+a3.qcH.toFixed(1)+'h · 360 reprocess '+a3.rpH.toFixed(1)+'h (actual)',
+      sec:'Catalog: seconds per image · 360: QC seconds per spin (qc_start → qc_done, no reprocess), overall average'};
+    const K=[['Images',...cat(n(imgs),''),''],[show360?(showCat?'SKUs + 360 spins':'360 spins'):'SKUs',(showCat||show360)?n(skuV):'—','',tip.sku],
+      [show360&&showCat?'Time spent (incl. 360)':'Time spent',tH.toFixed(1)+'h','',tip.time],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93)),''],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'),''],
+      [has360?'Sec/img · spin':'Sec/img',secV,'',tip.sec],['Tool time',...cat(toolH.toFixed(1)+'h',''),''],['Tool imgs%',...cat(toolPct.toFixed(1),''),''],
+      [showCat&&show360?'Active% (all products)':'Active%',act==null?'—':act.toFixed(0),act==null?'':cls(act,80,60),''],['Abandon%',...cat(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b'),'']];
+    document.getElementById('um_kpis').innerHTML=K.map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');};
   const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
   SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
   const qLabels=Array.from({length:144},(_,i)=>i%4===0?String(Math.floor(i/4)%24):'');
@@ -453,11 +468,10 @@ function openUser(uid){
     {label:'QC review',data:rev,backgroundColor:'#4f8cff'},{label:'Tool-edit',data:tool,backgroundColor:'#f1c40f'},{label:'Editor',data:edr,backgroundColor:'#2ecc71'},
     ...ds360time(SEL.map(d=>day360(u,d)[0]),SEL.map(d=>day360(u,d)[1]))]},
     options:stOpts('h'),plugins:[stackTotal]});
-  // 360: KPIs
-  document.getElementById('um_360card').style.display=(a3.spins>0||a3.rpN>0)?'':'none';
-  if(a3.spins>0||a3.rpN>0){
-    document.getElementById('um_kpis360').innerHTML=[['360 spins QC\u2019d',n(a3.spins)],['360 images edited',n(a3.edited)],['360 tool count',n(a3.tool)],['360 QC time',a3.qcH.toFixed(1)+'h'],['360 reprocess time',a3.rpH.toFixed(1)+'h']].map(k=>'<div class="kpi"><div class="v">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
-  }
+  const vis={'QC review':true,'Tool-edit':true,'Editor':true,'360':true};
+  ['um_hour','um_daily'].forEach(id=>{CH[id].options.plugins.legend.onClick=(e,item)=>{const lab=item.text;vis[lab]=!vis[lab];
+    ['um_hour','um_daily'].forEach(cid=>{const c=CH[cid];c.data.datasets.forEach((ds,di)=>{if(ds.label===lab)c.getDatasetMeta(di).hidden=!vis[lab];});c.update();});drawK(vis);};});
+  drawK(vis);
   const sidx=new Set(SEL.map(d=>DATA.dates.indexOf(d)));
   const am={};
   (u.ad||[]).forEach(r=>{if(sidx.has(r[1])){const e=r[0];const o=am[e]||(am[e]=[0,0,0,0]);o[0]+=r[2];o[1]+=r[3];o[2]+=r[4];o[3]+=r[5];}});
