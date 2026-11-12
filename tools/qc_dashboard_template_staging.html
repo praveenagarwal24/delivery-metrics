@@ -175,7 +175,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     <div class="card"><h2>Spins QC'd by person (top 20)</h2><canvas id="byuser360" height="150"></canvas></div></div>
   <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person (360)</h2><small>click a header to sort · click a row for details</small></div>
     <div class="tablewrap"><table id="tbl360"><thead></thead><tbody></tbody></table></div>
-    <div class="legend"><b>Tool count</b> = edited + sequencing + placement (wall height excluded), as in the query. <b>QC h/day</b> = actual QC hours ÷ days with 360 work. <b>Reprocess h</b> = actual time on spins sent to reprocess.</div></div>
+    <div class="legend"><b>Tool count</b> = edited + sequencing + placement (wall height excluded), as in the query. <b>QC h/day</b> = actual QC hours ÷ days with 360 work. <b>Reprocess time</b> = actual time on spins sent to reprocess (s, MM:SS or HH:MM:SS).</div></div>
   <div class="card"><h2>Accounts (360, selected period)</h2>
     <div class="tablewrap" style="max-height:360px"><table id="acc360"><thead></thead><tbody></tbody></table></div></div>
 </div>
@@ -227,6 +227,9 @@ let SEL=[], curType='qc', sesType='qc', sesProd='all';
 function agg360(u){const a={spins:0,edited:0,seq:0,place:0,wall:0,qcS:0,rpS:0,rpN:0,days:0};
   SEL.forEach(d=>{const r=u.d3&&u.d3[d];if(r){a.spins+=r[0];a.edited+=r[1];a.seq+=r[2];a.place+=r[3];a.wall+=r[4];a.qcS+=r[5]||0;a.rpS+=r[6]||0;a.rpN+=r[7]||0;if(r[0]>0||r[7]>0)a.days++;}});
   a.tool=a.edited+a.seq+a.place; a.qcH=a.qcS/3600; a.rpH=a.rpS/3600; a.timeH=a.qcH+a.rpH; return a;}
+// Reprocess time display: under a minute '45s', under an hour 'MM:SS', else 'HH:MM:SS'.
+function fmtDur(sec){sec=Math.round(sec||0);const p=v=>String(v).padStart(2,'0'),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+  return sec<60?sec+'s':sec<3600?p(m)+':'+p(x):p(h)+':'+p(m)+':'+p(x);}
 function day360(u,d){const r=u.d3&&u.d3[d];if(!r)return [0,0];return [(r[5]||0)/3600,(r[6]||0)/3600];}
 function ds360(q,t,e){if(![q,t,e].some(a=>a.some(v=>v>0)))return [];
   return [{label:'360',data:q.map((v,i)=>v+t[i]+e[i]),backgroundColor:'#9db9f5',parts:[['360 QC review',q],['360 Tool-edit',t],['360 Editor',e]]}];}
@@ -443,13 +446,13 @@ function openUser(uid){
     const skuV=(showCat?sub:0)+(show360?a3.spins:0);
     const secV=[showCat&&simg!=null?simg+' /img':null,show360&&sec360!=null?sec360+' /spin':null].filter(Boolean).join(' · ')||'—';
     const tip={sku:'Catalog SKUs '+n(sub)+' · 360 spins QC’d '+n(a3.spins)+' (360: '+n(a3.edited)+' images edited, '+n(a3.tool)+' tool count)',
-      time:'Catalog '+(revH+toolH+edH).toFixed(1)+'h · 360 QC '+a3.qcH.toFixed(1)+'h · 360 reprocess '+a3.rpH.toFixed(1)+'h (actual)',
+      time:'Catalog '+(revH+toolH+edH).toFixed(1)+'h · 360 QC '+a3.qcH.toFixed(1)+'h · 360 reprocess '+fmtDur(a3.rpS)+' (actual)',
       sec:'Catalog: seconds per image · 360: QC seconds per spin (qc_start → qc_done, no reprocess), overall average'};
     const K=[['Images',...cat(n(imgs),''),''],[show360?(showCat?'SKUs + 360 spins':'360 spins'):'SKUs',(showCat||show360)?n(skuV):'—','',tip.sku],
       [show360&&showCat?'Time spent (incl. 360)':'Time spent',tH.toFixed(1)+'h','',tip.time],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93)),''],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'),''],
       [has360?'Sec/img · spin':'Sec/img',secV,'',tip.sec],['Tool time',...cat(toolH.toFixed(1)+'h',''),''],['Tool imgs%',...cat(toolPct.toFixed(1),''),''],
       [showCat&&show360?'Active% (all products)':'Active%',act==null?'—':act.toFixed(0),act==null?'':cls(act,80,60),''],['Abandon%',...cat(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b'),''],
-      ['Reprocess time',show360?a3.rpH.toFixed(1)+'h':'—','','360 spins sent to reprocess: '+n(a3.rpN)+' · actual time qc_start → qc_done, summed']];
+      ['Reprocess time',show360?fmtDur(a3.rpS):'—','','360 spins sent to reprocess: '+n(a3.rpN)+' · actual time qc_start → qc_done, summed']];
     document.getElementById('um_kpis').innerHTML=K.filter(k=>k[0]!=='Reprocess time'||has360).map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');};
   const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
   SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
@@ -480,7 +483,7 @@ function openUser(uid){
   const acctTot=accList.reduce((s,x)=>s+x.imgs,0);const topAcc=accList[0];const topShare=acctTot&&topAcc?Math.round(100*topAcc.imgs/acctTot):0;
   const ins=[];
   if(rank>0)ins.push('Rank <b>#'+rank+'</b> of '+peers.length+' '+u.ut+' by images (selected range).');
-  if(a3.spins>0){const l3=list360().sort((x,y)=>y.spins-x.spins);ins.push('360: <b>'+n(a3.spins)+'</b> spins QC\u2019d, rank <b>#'+(l3.findIndex(x=>x.uid===u.uid)+1)+'</b> of '+l3.length+' · QC time <b>'+a3.qcH.toFixed(1)+'h</b>'+(a3.rpH>0?' + reprocess <b>'+a3.rpH.toFixed(1)+'h</b>':'')+' over '+a3.days+' days.');}
+  if(a3.spins>0){const l3=list360().sort((x,y)=>y.spins-x.spins);ins.push('360: <b>'+n(a3.spins)+'</b> spins QC\u2019d, rank <b>#'+(l3.findIndex(x=>x.uid===u.uid)+1)+'</b> of '+l3.length+' · QC time <b>'+a3.qcH.toFixed(1)+'h</b>'+(a3.rpH>0?' + reprocess <b>'+fmtDur(a3.rpS)+'</b>':'')+' over '+a3.days+' days.');}
   if(u.shift){var sf=u.shift;ins.push('Typical shift <b>'+sf.start+':00 → '+sf.end+':00'+(sf.cross>=50?' (+1 day)':'')+'</b> (~'+sf.span+'h), crosses midnight <b>'+sf.cross+'%</b> · '+sf.shifts+' shifts/90d.');}
   ins.push('Time spent <b>'+timeH.toFixed(1)+'h</b> — tool-edit <b>'+toolH.toFixed(1)+'h</b> ('+(timeH?Math.round(100*toolH/timeH):0)+'% of time).');
   ins.push('Tool usage: <b>'+n(a.tool_img)+'</b> images edited in tool ('+toolPct.toFixed(1)+'% of images).');
@@ -564,7 +567,7 @@ const c360=[['name','Person',r=>r.name,r=>r.name.toLowerCase()],['mgr','Manager'
  ['spins','Spins QC’d',r=>n(r.spins),r=>r.spins],['spd','Spins/day',r=>n(r.spins/(r.days||1)),r=>r.spins/(r.days||1)],
  ['edited','Edited imgs',r=>n(r.edited),r=>r.edited],['seq','Sequencing',r=>n(r.seq),r=>r.seq],['place','Placement',r=>n(r.place),r=>r.place],
  ['wall','Wall height',r=>n(r.wall),r=>r.wall],['tool','Tool count',r=>n(r.tool),r=>r.tool],
- ['qch','QC h',r=>r.qcH.toFixed(1),r=>r.qcH],['qchd','QC h/day',r=>(r.qcH/(r.days||1)).toFixed(1),r=>r.qcH/(r.days||1)],['rph','Reprocess h',r=>r.rpH.toFixed(1),r=>r.rpH],
+ ['qch','QC h',r=>r.qcH.toFixed(1),r=>r.qcH],['qchd','QC h/day',r=>(r.qcH/(r.days||1)).toFixed(1),r=>r.qcH/(r.days||1)],['rph','Reprocess time',r=>fmtDur(r.rpS),r=>r.rpS],
  ['days','Days',r=>r.days,r=>r.days]];
 let sk3='spins',asc3=false;
 const th3=document.querySelector('#tbl360 thead'),tb3=document.querySelector('#tbl360 tbody');
@@ -574,7 +577,7 @@ tb3.addEventListener('click',e=>{const tr=e.target.closest('tr[data-uid]');if(tr
 function r360(){const l=list360();
   const S=l.reduce((a,x)=>{['spins','edited','seq','place','wall','tool','qcH','rpH','days'].forEach(k=>a[k]+=x[k]);return a;},{spins:0,edited:0,seq:0,place:0,wall:0,tool:0,qcH:0,rpH:0,days:0});
   document.getElementById('kpis360').innerHTML=[['People',l.length,'with 360 QC'],['Spins QC’d',n(S.spins),'QC review'],['Images edited',n(S.edited),'editor'],['Tool count',n(S.tool),'edited + seq + placement'],
-    ['Sequencing',n(S.seq),'direct only'],['Placement',n(S.place),''],['Wall height',n(S.wall),''],['QC time',S.qcH.toFixed(1)+'h','actual · '+(S.days?(S.qcH/S.days).toFixed(1):'0')+' h per person-day'],['Reprocess time',S.rpH.toFixed(1)+'h','actual, spins sent to reprocess']]
+    ['Sequencing',n(S.seq),'direct only'],['Placement',n(S.place),''],['Wall height',n(S.wall),''],['QC time',S.qcH.toFixed(1)+'h','actual · '+(S.days?(S.qcH/S.days).toFixed(1):'0')+' h per person-day'],['Reprocess time',fmtDur(S.rpH*3600),'actual, spins sent to reprocess']]
     .map(k=>'<div class="kpi"><div class="v">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d">'+k[2]+'</div></div>').join('');
   const c=c360.find(x=>x[0]===sk3),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc3?1:-1);});
   tb3.innerHTML=l.map(r=>'<tr data-uid="'+r.uid+'" style="cursor:pointer">'+c360.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="13" style="color:var(--mut)">No 360 QC in the selected period</td></tr>';
@@ -585,9 +588,9 @@ function r360(){const l=list360();
   mk('byuser360',{type:'bar',data:{labels:top.map(u=>u.name),datasets:[{label:'Spins',data:top.map(u=>u.spins),backgroundColor:'#4f8cff'}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:gx,y:{grid:{display:false},ticks:{color:'#8b93a3',font:{size:9}}}}}});
   const sidx=new Set(SEL.map(d=>DATA.dates.indexOf(d))),am={};
   DATA.users.forEach(u=>(u.a3||[]).forEach(r=>{if(!sidx.has(r[1]))return;const o=am[r[0]]||(am[r[0]]={p:new Set(),spins:0,edited:0,seq:0,place:0,wall:0,qc:0,rp:0});o.p.add(u.uid);o.spins+=r[2];o.edited+=r[3];o.seq+=r[4];o.place+=r[5];o.wall+=r[6];o.qc+=r[7]||0;o.rp+=r[8]||0;}));
-  const al=Object.keys(am).map(e=>{const o=am[e];return {name:DATA.entNames[e],people:o.p.size,spins:o.spins,edited:o.edited,tool:o.edited+o.seq+o.place,qc:o.qc/3600,rp:o.rp/3600};}).sort((a,b)=>b.spins-a.spins);
-  document.querySelector('#acc360 thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>People</th><th>Spins QC’d</th><th>Edited imgs</th><th>Tool count</th><th>QC h</th><th>Reprocess h</th></tr>';
-  document.querySelector('#acc360 tbody').innerHTML=al.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+x.people+'</td><td>'+n(x.spins)+'</td><td>'+n(x.edited)+'</td><td>'+n(x.tool)+'</td><td>'+x.qc.toFixed(1)+'</td><td>'+x.rp.toFixed(1)+'</td></tr>').join('')||'<tr><td colspan="8" style="color:var(--mut)">No 360 QC in the selected period</td></tr>';}
+  const al=Object.keys(am).map(e=>{const o=am[e];return {name:DATA.entNames[e],people:o.p.size,spins:o.spins,edited:o.edited,tool:o.edited+o.seq+o.place,qc:o.qc/3600,rp:o.rp};}).sort((a,b)=>b.spins-a.spins);
+  document.querySelector('#acc360 thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>People</th><th>Spins QC’d</th><th>Edited imgs</th><th>Tool count</th><th>QC h</th><th>Reprocess time</th></tr>';
+  document.querySelector('#acc360 tbody').innerHTML=al.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+x.people+'</td><td>'+n(x.spins)+'</td><td>'+n(x.edited)+'</td><td>'+n(x.tool)+'</td><td>'+x.qc.toFixed(1)+'</td><td>'+fmtDur(x.rp)+'</td></tr>').join('')||'<tr><td colspan="8" style="color:var(--mut)">No 360 QC in the selected period</td></tr>';}
 
 // ---------- refresh everything ----------
 function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
