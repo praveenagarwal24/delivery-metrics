@@ -94,8 +94,9 @@ Spyne Delivery Metrics dashboard.
   page is written first from the unchanged payload; the 360 part runs after and a failure there only skips
   staging. 360 counts follow the user's 360 QC productivity Metabase query (QC-done, non-reprocess rows of
   `360_spin.qc_activity_log` on the IST date of `created_on`; edits from `spin_editing_image_logs`; sequencing /
-  placement / wall height from `360_qc_tools_activity_log`); time = the query's target minutes (QC 480/770 min
-  per spin, edit 20 s, sequencing 3 s, placement 8 s). Sessions for 360 / All products use each spin's QC
+  placement / wall height from `360_qc_tools_activity_log`); time is **actual**: qc_start_time → qc_done_time per QC log row
+  (includes tool use and editing), summed — normal QC (qc_reprocess_time NULL) as "QC time", reprocess rows as a separate
+  "Reprocess time" (no per-spin average). No target-minute factors. Sessions for 360 / All products use each spin's QC
   start→done (All = catalog SKUs + 360 spins on one timeline). A person shows in every category they work in
   (360 work counts as QC). New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote: copy the staging template over
   `tools/qc_dashboard_template.html` and drop the staging lines.
