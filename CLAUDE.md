@@ -88,6 +88,17 @@ Spyne Delivery Metrics dashboard.
   (rebase-safe push, 3 build retries). ClickHouse creds are **repo secrets**
   (`CLICKHOUSE_URL/USER/PASSWORD`). Trigger manually with
   `gh workflow run "Refresh QC dashboard"`.
+- **Staging page `/qc_team_performance_staging`** (2026-11-12): the same build also writes
+  `public/qc_team_performance_staging.html` from `tools/qc_dashboard_template_staging.html`, with the
+  **360 product** added (360 tab, Product filter on Sessions & Breaks, 360 in the person popup). The live
+  page is written first from the unchanged payload; the 360 part runs after and a failure there only skips
+  staging. 360 counts follow the user's 360 QC productivity Metabase query (QC-done, non-reprocess rows of
+  `360_spin.qc_activity_log` on the IST date of `created_on`; edits from `spin_editing_image_logs`; sequencing /
+  placement / wall height from `360_qc_tools_activity_log`); time = the query's target minutes (QC 480/770 min
+  per spin, edit 20 s, sequencing 3 s, placement 8 s). Sessions for 360 / All products use each spin's QC
+  start→done (All = catalog SKUs + 360 spins on one timeline). A person shows in every category they work in
+  (360 work counts as QC). New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote: copy the staging template over
+  `tools/qc_dashboard_template.html` and drop the staging lines.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
 

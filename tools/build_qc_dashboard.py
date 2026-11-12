@@ -17,6 +17,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 TEMPLATE = HERE / "qc_dashboard_template.html"
 OUT = ROOT / "public" / "qc_team_performance.html"
+# Staging page (/qc_team_performance_staging): same payload plus the 360 product.
+STAGING_TEMPLATE = HERE / "qc_dashboard_template_staging.html"
+STAGING_OUT = ROOT / "public" / "qc_team_performance_staging.html"
 
 WINDOW_DAYS = 91          # rolling window pulled from ClickHouse
 SHIFT_GAP = 10800         # >3h gap => new shift (for shift-day bucketing)
@@ -165,6 +168,140 @@ def q_entnames(ents):
     if not ents: return []
     return ch("SELECT enterprise_id, argMax(coalesce(nullIf(name,''),enterprise_id), _peerdb_version) FROM eventila.enterprise_details WHERE _peerdb_is_deleted=0 AND enterprise_id IN (%s) GROUP BY enterprise_id FORMAT JSONCompact" % in_list(ents))
 
+# ---------- 360 product (staging page only) ----------
+# Spins QC'd, edited images and tool use, as in the 360 QC productivity Metabase query:
+# QC-completed, non-reprocess rows of 360_spin.qc_activity_log, counted on the IST date of
+# created_on, with edits and tool use joined by spin. Time is the query's target minutes
+# (worked out in the page), since the 360 logs carry no real time for edits and tools.
+W360 = "created_on >= now() - INTERVAL %d DAY" % WINDOW_DAYS
+QC360 = ("SELECT DISTINCT id, spin_id, qc_user_id uid, enterprise_id ent, created_on, qc_start_time, qc_done_time "
+         "FROM 360_spin.qc_activity_log WHERE qc_done_time IS NOT NULL AND qc_reprocess_time IS NULL AND " + W360)
+EDIT_OK = ("lower(e.status) = 'done' AND e.is_hidden = 0 AND e.output_image_hres_url IS NOT NULL "
+           "AND e.output_image_hres_url != ''")
+SEQ_OK = ("lower(t.tool_used) = 'sequencing_tool' AND JSONExtractBool(toString(t.metadata), 'is_direct_interaction') = 1 "
+          "AND t.image_id IS NOT NULL AND t.image_id != ''")
+PLACE_OK = "lower(t.tool_used) = 'placement_correction' AND t.image_id IS NOT NULL AND t.image_id != ''"
+CAT_TASKS = ("SELECT user_id uid, toString(id) k, start_time st, end_time en FROM eventila.qc_performance "
+             "WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL "
+             "AND end_time IS NOT NULL AND end_time>=start_time" % W)
+TASKS_360 = ("SELECT uid, toString(id) k, qc_start_time st, qc_done_time en FROM (%s) "
+             "WHERE qc_start_time IS NOT NULL AND qc_done_time>=qc_start_time" % QC360)
+TASKS_ALL = "%s UNION ALL %s" % (CAT_TASKS, TASKS_360)
+
+def q_360_day():
+    return ch("""
+WITH
+base AS (SELECT DISTINCT spin_id, toDate(created_on + toIntervalMinute(330)) d, uid, ent FROM (%s)),
+qcd AS (SELECT uid, d, ent, count() spins FROM base GROUP BY uid, d, ent),
+ed AS (SELECT b.uid uid, b.d d, b.ent ent, uniqExact(e.image_id) edited
+  FROM base b INNER JOIN 360_spin.spin_editing_image_logs e ON b.spin_id = e.spin_id
+  WHERE %s GROUP BY uid, d, ent),
+tl AS (SELECT uid, d, ent, sum(sq) seq, sum(pc) place, sum(wh) wall FROM (
+  SELECT b.uid uid, b.d d, b.ent ent, t.spin_id,
+    countDistinctIf(t.image_id, %s) sq, countDistinctIf(t.image_id, %s) pc,
+    countDistinctIf(t.spin_id, lower(t.tool_used) = 'wall_height') wh
+  FROM 360_spin.360_qc_tools_activity_log t INNER JOIN base b ON t.spin_id = b.spin_id
+  GROUP BY uid, d, ent, t.spin_id) GROUP BY uid, d, ent)
+SELECT q.uid, toString(q.d), q.ent, toUInt64(q.spins), toUInt64(ed.edited), toUInt64(tl.seq), toUInt64(tl.place), toUInt64(tl.wall)
+FROM qcd q
+LEFT JOIN ed ON q.uid = ed.uid AND q.d = ed.d AND q.ent = ed.ent
+LEFT JOIN tl ON q.uid = tl.uid AND q.d = tl.d AND q.ent = tl.ent
+FORMAT JSONCompact""" % (QC360, EDIT_OK, SEQ_OK, PLACE_OK))
+
+def q_sessions(tasks):
+    # Same session/break logic as q_q2, over any task list (uid, st, en).
+    return ch("""
+WITH ordered AS (SELECT uid, k, st, en, dateDiff('second', lagInFrame(en) OVER (PARTITION BY uid ORDER BY st, k), st) gap FROM (%s)),
+marked AS (SELECT uid, st, en, gap, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid, sum(if(gap IS NULL OR gap>3600,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sess FROM ordered),
+withday AS (SELECT uid, st, en, gap, sess, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked),
+persess AS (SELECT uid, d, sess, dateDiff('second',min(st),max(en)) span, sum(least(dateDiff('second',st,en),3600)) prod, countIf(gap>=300 AND gap<=3600) b5, countIf(gap>=60 AND gap<300) mic, maxIf(gap,gap<=3600) longest, sumIf(gap,gap>=60 AND gap<=3600) idle, count() tasks FROM withday GROUP BY uid,d,sess)
+SELECT uid, d, toUInt64(count()) sessions, toUInt64(sum(span)) span, toUInt64(sum(prod)) prod, toUInt64(sum(idle)) idle, toUInt64(sum(b5)) b5, toUInt64(sum(mic)) mic, toUInt64(max(longest)) longest, toUInt64(sum(tasks)) tasks FROM persess GROUP BY uid,d
+FORMAT JSONCompact""" % (tasks, SHIFT_GAP))
+
+def q_tasks_hd(tasks):
+    # Tasks started per 15-minute bin, on the shift-day of that task list (as q_q3).
+    return ch("""
+WITH ordered AS (SELECT uid, k, st, dateDiff('second', lagInFrame(st) OVER (PARTITION BY uid ORDER BY st, k), st) gap FROM (%s)),
+marked AS (SELECT uid, st, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+withday AS (SELECT uid, toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata')) sd, st FROM marked)
+SELECT uid, toString(sd), toUInt16(least(greatest(toHour(toTimeZone(st,'Asia/Kolkata'))*4 + intDiv(toMinute(toTimeZone(st,'Asia/Kolkata')),15)
+     + 96*dateDiff('day', sd, toDate(toTimeZone(st,'Asia/Kolkata'))), 0), 143)) q, toUInt64(count()) n
+FROM withday GROUP BY uid, sd, q
+FORMAT JSONCompact""" % (tasks, SHIFT_GAP))
+
+def q_360_hd():
+    # 360 work per 15-minute bin: spins QC'd (at qc_done_time), images edited and sequencing +
+    # placement uses (each at its own log time), on the spin's 360 shift-day.
+    return ch("""
+WITH
+spins AS (SELECT uid, spin_id, min(qc_done_time) ts FROM (%s) GROUP BY uid, spin_id),
+ordered AS (SELECT uid, spin_id, ts, dateDiff('second', lagInFrame(ts) OVER (PARTITION BY uid ORDER BY ts, spin_id), ts) gap FROM spins),
+marked AS (SELECT uid, spin_id, ts, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, spin_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+sday AS (SELECT uid, spin_id, ts, toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),'Asia/Kolkata')) sd FROM marked),
+ev AS (
+  SELECT uid, sd, ts, 0 k FROM sday
+  UNION ALL
+  SELECT s.uid, s.sd, min(e.created_on), 1 FROM sday s INNER JOIN 360_spin.spin_editing_image_logs e ON s.spin_id = e.spin_id
+    WHERE %s GROUP BY s.uid, s.sd, s.spin_id, e.image_id
+  UNION ALL
+  SELECT s.uid, s.sd, min(t.created_on), 2 FROM sday s INNER JOIN 360_spin.360_qc_tools_activity_log t ON s.spin_id = t.spin_id
+    WHERE (%s) OR (%s) GROUP BY s.uid, s.sd, s.spin_id, t.image_id, lower(t.tool_used))
+SELECT uid, toString(sd), toUInt16(least(greatest(toHour(toTimeZone(ts,'Asia/Kolkata'))*4 + intDiv(toMinute(toTimeZone(ts,'Asia/Kolkata')),15)
+     + 96*dateDiff('day', sd, toDate(toTimeZone(ts,'Asia/Kolkata'))), 0), 143)) q,
+  toUInt64(countIf(k=0)) spins, toUInt64(countIf(k=1)) edited, toUInt64(countIf(k=2)) tools
+FROM ev GROUP BY uid, sd, q
+FORMAT JSONCompact""" % (QC360, SHIFT_GAP, EDIT_OK, SEQ_OK, PLACE_OK))
+
+SES_KEYS = ['sessions', 'span', 'prod', 'idle', 'b5', 'mic', 'longest', 'tasks']
+
+def add_360(payload, ctx):
+    """Adds the 360 product and the per-product sessions to the payload, in place.
+    Per user: d3 {date: [spins, edited, seq, place, wall]}, a3 [[ent, date, spins, edited, seq, place, wall]],
+    h3 {shift-day: [[q, spins, edited, tools]]}, s3/sa {shift-day: [SES_KEYS]} for 360 / all products,
+    ha {shift-day: [[q, tasks]]} for all products."""
+    U, ents, names, hier = ctx['U'], ctx['ents'], ctx['names'], ctx['hier']
+    day = q_360_day()
+    ses3 = q_sessions(TASKS_360); sesa = q_sessions(TASKS_ALL)
+    hd3 = q_360_hd(); hda = q_tasks_hd(TASKS_ALL)
+    # people seen only in 360: their names and managers (U reads these dicts)
+    new_uids = sorted({r[0] for r in day} - set(ctx['users']))
+    hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
+    need = sorted((set(new_uids) | {v[0] for v in hier.values() if v[0] and v[0] != 'NONE'}) - set(names))
+    names.update({r[0]: r[1] for r in q_names(need)})
+    new_ents = sorted({r[2] for r in day} - set(ents))
+    entname = {r[0]: r[1] for r in q_entnames(new_ents)}
+    ent_names = payload['entNames']
+    eidx = {e: i for i, e in enumerate(ents)}
+    for e in new_ents:
+        eidx[e] = len(ent_names); ent_names.append(entname.get(e, e))
+    dates = set(payload['dates'])
+    for r in day: dates.add(r[1])
+    for rows in (ses3, sesa, hd3, hda):
+        for r in rows:
+            if r[1] is not None: dates.add(r[1])
+    payload['dates'] = sorted(dates)
+    didx = {d: i for i, d in enumerate(payload['dates'])}
+    # catalog account rows point at date indexes; re-point them at the merged list
+    old = payload.pop('_old_dates')
+    for u in payload['users']:
+        for row in u['ad']: row[1] = didx[old[row[1]]]
+    for uid, d, ent, spins, edited, seq, place, wall in day:
+        u = U(uid)
+        rec = u.setdefault('d3', {}).setdefault(d, [0, 0, 0, 0, 0])
+        for i, v in enumerate((spins, edited, seq, place, wall)): rec[i] += v
+        u.setdefault('a3', []).append([eidx[ent], didx[d], spins, edited, seq, place, wall])
+    for key, rows in (('s3', ses3), ('sa', sesa)):
+        for r in rows:
+            if r[1] is None: continue
+            U(r[0]).setdefault(key, {})[r[1]] = list(r[2:])
+    for uid, d, q, spins, edited, tools in hd3:
+        if d is None: continue
+        U(uid).setdefault('h3', {}).setdefault(d, []).append([q, spins, edited, tools])
+    for uid, d, q, n in hda:
+        if d is None: continue
+        U(uid).setdefault('ha', {}).setdefault(d, []).append([q, n])
+    payload['users'] = list(ctx['users'].values())
+
 def build():
     ut = {r[0]: r[1] for r in q_ut()}
     q1 = q_q1(); q2 = q_q2(); q3 = q_q3(); hbd = q_hbd()
@@ -253,7 +390,7 @@ def build():
     payload = dict(users=list(users.values()), dates=dates, entNames=entNames,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
-    return payload
+    return payload, dict(U=U, users=users, ents=ents, names=names, hier=hier)
 
 def _active_set(payload, date):
     # which users have 15-min data on this shift-day (i.e. show in the heatmap)
@@ -268,8 +405,16 @@ def _load_existing():
     except Exception:
         return None
 
+def write(template, out, payload):
+    tpl = template.read_text()
+    assert "__DATA__" in tpl, "template missing __DATA__ placeholder"
+    html = tpl.replace("__DATA__", json.dumps(payload))
+    out.write_text(html)
+    print("wrote %s  (%d users, %d dates, %.1f MB)" %
+          (out, len(payload["users"]), len(payload["dates"]), len(html)/1048576))
+
 def main():
-    payload = build()
+    payload, ctx = build()
     # Completeness guard: shift detection can be non-deterministic when many rows
     # share a timestamp (NULL start_time -> batched created_on), so an occasional
     # build drops a few people from "today". Never let such a build overwrite a
@@ -285,12 +430,17 @@ def main():
                       "current file (%s...) -- likely an incomplete replica read; keeping "
                       "existing file, not overwriting." % (d, len(dropped), ",".join(str(x) for x in list(dropped)[:5])))
                 return
-    tpl = TEMPLATE.read_text()
-    assert "__DATA__" in tpl, "template missing __DATA__ placeholder"
-    html = tpl.replace("__DATA__", json.dumps(payload))
-    OUT.write_text(html)
-    print("wrote %s  (%d users, %d dates, %.1f MB)" %
-          (OUT, len(payload["users"]), len(payload["dates"]), len(html)/1048576))
+    write(TEMPLATE, OUT, payload)
+    # The live page is written first, unchanged; a 360 failure only skips the staging page.
+    if not STAGING_TEMPLATE.exists():
+        return
+    try:
+        payload['_old_dates'] = list(payload['dates'])
+        add_360(payload, ctx)
+    except SystemExit as e:
+        print("staging skipped: 360 build failed: %s" % e)
+        return
+    write(STAGING_TEMPLATE, STAGING_OUT, payload)
 
 if __name__ == "__main__":
     main()
