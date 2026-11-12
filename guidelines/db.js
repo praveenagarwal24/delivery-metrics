@@ -2,7 +2,8 @@
 /*
  * guidelines/db.js — Delivery Guidelines data on RDS (moved off Supabase, 2026-11-07).
  *
- * Same RDS database and PG_* keys as the cost tab (cost.js), its own schema `guidelines`:
+ * Same RDS database and PG_* keys as the cost tab (cost.js), its own schema `guidelines`
+ * (GUIDELINES_PG_USER / GUIDELINES_PG_PASSWORD, if set, give it its own DB user):
  *   guidelines          one row per Slack message of #team-production-delivery-guidelines
  *   guideline_versions  the text before each edit
  *   clients             enterprise list (Metabase card 13259's query, read from ClickHouse)
@@ -14,15 +15,18 @@ const { Pool } = require('pg');
 
 let pool = null;
 
+// GUIDELINES_PG_* (optional) override the shared PG_* keys: the shared user (PG_USER) is
+// read-only, and this page writes (Slack webhook, nightly sync, copy).
 function conn(config) {
-  const host = config.PG_HOST || config.PGHOST || config.DB_HOST;
+  const host = config.GUIDELINES_PG_HOST || config.PG_HOST || config.PGHOST || config.DB_HOST;
   if (!host) return null;
+  const own = !!config.GUIDELINES_PG_USER;
   return {
     host: host,
-    port: Number(config.PG_PORT || config.PGPORT || config.DB_PORT || 5432),
-    database: config.PG_DATABASE || config.PGDATABASE || config.DB_NAME || 'delivery',
-    user: config.PG_USER || config.PGUSER || config.DB_USER,
-    password: config.PG_PASSWORD || config.PGPASSWORD || config.DB_PASSWORD,
+    port: Number(config.GUIDELINES_PG_PORT || config.PG_PORT || config.PGPORT || config.DB_PORT || 5432),
+    database: config.GUIDELINES_PG_DATABASE || config.PG_DATABASE || config.PGDATABASE || config.DB_NAME || 'delivery',
+    user: own ? config.GUIDELINES_PG_USER : (config.PG_USER || config.PGUSER || config.DB_USER),
+    password: own ? config.GUIDELINES_PG_PASSWORD : (config.PG_PASSWORD || config.PGPASSWORD || config.DB_PASSWORD),
     ssl: String(config.PG_SSL) === 'false' ? false : { rejectUnauthorized: false },   // RDS, inside the VPC (PG_SSL=false: local test DB)
     max: 4,
     idleTimeoutMillis: 30000,
