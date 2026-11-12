@@ -227,7 +227,7 @@ let SEL=[], curType='qc', sesType='qc', sesProd='all';
 function agg360(u){const a={spins:0,edited:0,seq:0,place:0,wall:0,qcS:0,rpS:0,rpN:0,days:0};
   SEL.forEach(d=>{const r=u.d3&&u.d3[d];if(r){a.spins+=r[0];a.edited+=r[1];a.seq+=r[2];a.place+=r[3];a.wall+=r[4];a.qcS+=r[5]||0;a.rpS+=r[6]||0;a.rpN+=r[7]||0;if(r[0]>0||r[7]>0)a.days++;}});
   a.tool=a.edited+a.seq+a.place; a.qcH=a.qcS/3600; a.rpH=a.rpS/3600; a.timeH=a.qcH+a.rpH; return a;}
-// Reprocess time display: under a minute '45s', under an hour 'MM:SS', else 'HH:MM:SS'.
+// Reprocess time and Time spent display: under a minute '45s', under an hour 'MM:SS', else 'HH:MM:SS'.
 function fmtDur(sec){sec=Math.round(sec||0);const p=v=>String(v).padStart(2,'0'),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
   return sec<60?sec+'s':sec<3600?p(m)+':'+p(x):p(h)+':'+p(m)+':'+p(x);}
 function day360(u,d){const r=u.d3&&u.d3[d];if(!r)return [0,0];return [(r[5]||0)/3600,(r[6]||0)/3600];}
@@ -446,10 +446,10 @@ function openUser(uid){
     const skuV=(showCat?sub:0)+(show360?a3.spins:0);
     const secV=[showCat&&simg!=null?simg+' /img':null,show360&&sec360!=null?sec360+' /spin':null].filter(Boolean).join(' · ')||'—';
     const tip={sku:'Catalog SKUs '+n(sub)+' · 360 spins QC’d '+n(a3.spins)+' (360: '+n(a3.edited)+' images edited, '+n(a3.tool)+' tool count)',
-      time:'Catalog '+(revH+toolH+edH).toFixed(1)+'h · 360 QC '+a3.qcH.toFixed(1)+'h · 360 reprocess '+fmtDur(a3.rpS)+' (actual)',
+      time:'Catalog '+fmtDur((revH+toolH+edH)*3600)+' · 360 QC '+fmtDur(a3.qcS)+' · 360 reprocess '+fmtDur(a3.rpS)+' (actual)',
       sec:'Catalog: seconds per image · 360: QC seconds per spin (qc_start → qc_done, no reprocess), overall average'};
     const K=[['Images',...cat(n(imgs),''),''],[show360?(showCat?'SKUs + 360 spins':'360 spins'):'SKUs',(showCat||show360)?n(skuV):'—','',tip.sku],
-      [show360&&showCat?'Time spent (incl. 360)':'Time spent',tH.toFixed(1)+'h','',tip.time],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93)),''],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'),''],
+      [show360&&showCat?'Time spent (incl. 360)':'Time spent',fmtDur(tH*3600),'',tip.time],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93)),''],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'),''],
       [has360?'Sec/img · spin':'Sec/img',secV,'',tip.sec],['Tool time',...cat(toolH.toFixed(1)+'h',''),''],['Tool imgs%',...cat(toolPct.toFixed(1),''),''],
       [showCat&&show360?'Active% (all products)':'Active%',act==null?'—':act.toFixed(0),act==null?'':cls(act,80,60),''],['Abandon%',...cat(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b'),''],
       ['Reprocess time',show360?fmtDur(a3.rpS):'—','','360 spins sent to reprocess: '+n(a3.rpN)+' · actual time qc_start → qc_done, summed']];
