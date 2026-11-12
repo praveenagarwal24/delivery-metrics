@@ -17,7 +17,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 TEMPLATE = HERE / "qc_dashboard_template.html"
 OUT = ROOT / "public" / "qc_team_performance.html"
-# Staging page (/qc_team_performance_staging): same payload plus the 360 product.
+# Staging page (/qc_team_performance_staging): same payload, staging template (try changes there first).
 STAGING_TEMPLATE = HERE / "qc_dashboard_template_staging.html"
 STAGING_OUT = ROOT / "public" / "qc_team_performance_staging.html"
 
@@ -452,17 +452,17 @@ def main():
                       "current file (%s...) -- likely an incomplete replica read; keeping "
                       "existing file, not overwriting." % (d, len(dropped), ",".join(str(x) for x in list(dropped)[:5])))
                 return
-    write(TEMPLATE, OUT, payload)
-    # The live page is written first, unchanged; a 360 failure only skips the staging page.
-    if not STAGING_TEMPLATE.exists():
-        return
+    # Both pages carry the 360 product. If the 360 part fails, the pages are written with
+    # catalog only (the template handles users without 360 data) rather than not at all.
     try:
         payload['_old_dates'] = list(payload['dates'])
         add_360(payload, ctx)
     except SystemExit as e:
-        print("staging skipped: 360 build failed: %s" % e)
-        return
-    write(STAGING_TEMPLATE, STAGING_OUT, payload)
+        payload.pop('_old_dates', None)
+        print("360 build failed, writing catalog only: %s" % e)
+    write(TEMPLATE, OUT, payload)
+    if STAGING_TEMPLATE.exists():
+        write(STAGING_TEMPLATE, STAGING_OUT, payload)
 
 if __name__ == "__main__":
     main()

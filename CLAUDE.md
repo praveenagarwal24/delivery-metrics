@@ -88,11 +88,11 @@ Spyne Delivery Metrics dashboard.
   (rebase-safe push, 3 build retries). ClickHouse creds are **repo secrets**
   (`CLICKHOUSE_URL/USER/PASSWORD`). Trigger manually with
   `gh workflow run "Refresh QC dashboard"`.
-- **Staging page `/qc_team_performance_staging`** (2026-11-12): the same build also writes
-  `public/qc_team_performance_staging.html` from `tools/qc_dashboard_template_staging.html`, with the
-  **360 product** added (360 tab, Product filter on Sessions & Breaks, 360 in the person popup). The live
-  page is written first from the unchanged payload; the 360 part runs after and a failure there only skips
-  staging. 360 counts follow the user's 360 QC productivity Metabase query (QC-done, non-reprocess rows of
+- **360 product** (staging 2026-11-12, live 2026-11-13). The same build also writes the staging page
+  `/qc_team_performance_staging`:
+  `public/qc_team_performance_staging.html` from `tools/qc_dashboard_template_staging.html`, the same
+  payload as live; try changes there first. Both pages carry the 360 product (360 tab, Product filter on Sessions &
+  Breaks, 360 in the person popup). If the 360 queries fail, both pages are written catalog-only. 360 counts follow the user's 360 QC productivity Metabase query (QC-done, non-reprocess rows of
   `360_spin.qc_activity_log` on the IST date of `created_on`; edits from `spin_editing_image_logs`; sequencing /
   placement / wall height from `360_qc_tools_activity_log`); time is **actual**: qc_start_time → qc_done_time per QC log row
   (includes tool use and editing), summed — normal QC (qc_reprocess_time NULL) as "QC time", reprocess rows as a separate
@@ -100,8 +100,8 @@ Spyne Delivery Metrics dashboard.
   start→done (All = catalog SKUs + 360 spins on one timeline). A person shows in every category they work in
   (360 work counts as QC). Person popup: one set of cards for both products (SKUs + 360 spins, Sec/img · spin,
   Time spent incl. 360; Accept/Rework/Tool/Abandon stay catalog-only by the user's choice); clicking a chart legend
-  item hides that series in both popup charts and recalculates the cards. New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote: copy the staging template over
-  `tools/qc_dashboard_template.html` and drop the staging lines.
+  item hides that series in both popup charts and recalculates the cards. New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote a staging change: copy the staging template over
+  `tools/qc_dashboard_template.html` without the STAGING banner and "(staging)" title.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
 
