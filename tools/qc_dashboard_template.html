@@ -196,7 +196,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       <div class="tablewrap" style="max-height:320px"><table id="um_acc"><thead></thead><tbody></tbody></table></div></div>
     <div class="card" style="background:var(--card2)"><h2>Last 15 shift-days (per day)</h2>
       <div class="tablewrap" style="max-height:360px"><table id="um_days"><thead></thead><tbody></tbody></table></div></div>
-    <div class="card" style="background:var(--card2)"><h2>15-minute heatmap — last 15 shift-days (rows = days, normalized per day)</h2>
+    <div class="card" style="background:var(--card2)"><h2>15-minute heatmap — last 15 shift-days (rows = days, normalized per day) · catalog images + 360 actions</h2>
       <div style="max-height:640px;overflow:auto" id="um_trend"></div></div>
   </div>
 </div>
@@ -382,17 +382,19 @@ function rHeat(){
 function renderDayHeat(u){
   const NH=144;
   const dates=DATA.dates.slice(-15).slice().reverse();
-  const rows=dates.map(function(dt){var a=u.hd[dt];var p=Array(144).fill(0);if(a)for(var i=0;i<a.length;i++)p[i]=a[i][0]+a[i][2];
+  // Each cell = catalog images + 360 actions (spins QC'd, tool uses, images edited); the hover shows the split.
+  const rows=dates.map(function(dt){var a=u.hd[dt];var pc=Array(144).fill(0),p3=Array(144).fill(0);if(a)for(var i=0;i<a.length;i++)pc[i]=a[i][0]+a[i][2];
+    var b=u.h3&&u.h3[dt];if(b)b.forEach(function(r){p3[r[0]]+=r[1]+r[2]+r[3];});var p=pc.map(function(v,i){return v+p3[i];});
     var tot=p.reduce(function(s,v){return s+v;},0);
     var act=p.map(function(v,i){return v>0?i:-1;}).filter(function(i){return i>=0;});
     var we=act.length?act[act.length-1]:0,ws=we;for(var ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>12)break;ws=act[ii-1];}
     var peak=tot?p.indexOf(Math.max.apply(null,p)):-1;
     var busyHours=Array.from(new Set(act.filter(function(i){return i>=ws&&i<=we;}).map(function(i){return Math.floor(i/4);})));
     var dur=act.length?(we-ws+1)/4:0;
-    return {dt:dt,p:p,tot:tot,ws:ws,we:we,peak:peak,dur:dur,actn:busyHours.length,span:act.length?(Math.floor(ws/4)%24)+'–'+(Math.floor(we/4)%24):'—'};});
+    return {dt:dt,p:p,pc:pc,p3:p3,tot:tot,ws:ws,we:we,peak:peak,dur:dur,actn:busyHours.length,span:act.length?(Math.floor(ws/4)%24)+'–'+(Math.floor(we/4)%24):'—'};});
   var html='<table class="hm"><tr><th class="lbl">Shift-day</th>';
   for(var h=0;h<36;h++){var lab=h<24?h:(h-24);var cl=h>=24?' class="nd"':'';var bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
-  html+='<th>Images</th><th>Peak</th><th>Span</th><th>Dur</th><th>Active</th></tr>';
+  html+='<th title="catalog images + 360 actions">Activity</th><th>Peak</th><th>Span</th><th>Dur</th><th>Active</th></tr>';
   rows.forEach(function(x){
     if(x.tot===0){html+='<tr><td class="lbl">'+x.dt+'</td><td colspan="'+(NH+5)+'" style="color:#3a3f4a;text-align:left">no activity</td></tr>';return;}
     html+='<tr><td class="lbl">'+x.dt+'</td>';
@@ -403,7 +405,7 @@ function renderDayHeat(u){
       var bdc=h===96?'border-left:2px solid #3a4150;':'';
       var hour=Math.floor(h/4),q=h%4,sh2=hour%24;
       var when=(hour>=24?sh2+'h +1d':sh2+'h')+' : '+['00','15','30','45'][q]+'m';
-      html+='<td class="qcell" style="'+bdc+'background:'+bg+'" title="'+x.dt+' — '+when+': '+n(v)+' imgs'+(v===0&&inWin?' (idle)':'')+'"></td>';}
+      html+='<td class="qcell" style="'+bdc+'background:'+bg+'" title="'+x.dt+' — '+when+': '+n(x.pc[h])+' catalog imgs · '+n(x.p3[h])+' 360 actions'+(v===0&&inWin?' (idle)':'')+'"></td>';}
     html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
   html+='</table>';
   document.getElementById('um_trend').innerHTML=html;
@@ -495,13 +497,19 @@ function openUser(uid){
   document.querySelector('#um_acc thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>Images</th><th>SKUs</th><th>Accept%</th><th>Rework%</th></tr>';
   document.querySelector('#um_acc tbody').innerHTML=accList.length?accList.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+n(x.imgs)+'</td><td>'+n(x.sub)+'</td><td>'+(x.imgs?pct(x.acc,x.imgs).toFixed(1):'—')+'</td><td>'+(x.imgs?pct(x.reed,x.imgs).toFixed(2):'—')+'</td></tr>').join(''):'<tr><td colspan="6" style="color:var(--mut)">No account activity in selected period</td></tr>';
   var d15=DATA.dates.slice(-15).slice().reverse();
-  document.querySelector('#um_days thead').innerHTML='<tr><th style="text-align:left">Shift-day</th><th>Images</th><th>SKUs</th><th>Time h</th><th>Accept%</th><th>Rework%</th><th>Sessions</th><th>Active%</th><th>Idle h</th><th>Abandon%</th></tr>';
-  document.querySelector('#um_days tbody').innerHTML=d15.map(function(dt){var r=u.days[dt];
-    if(!r||(!r.sub&&!r.ab)) return '<tr><td style="text-align:left;color:var(--mut)">'+dt+'</td><td colspan="9" style="text-align:left;color:#3a3f4a">no activity</td></tr>';
-    var th=(r.qc_t+r.ed_t)/3600000, ap=pct(r.acc,r.imgs), rw=pct(r.reed,r.imgs), act=r.span?100*(r.span-r.idle)/r.span:0, idh=r.idle/3600, abr=pct(r.ab,r.sub+r.ab);
-    return '<tr><td style="text-align:left">'+dt+'</td><td>'+n(r.imgs)+'</td><td>'+n(r.sub)+'</td><td>'+th.toFixed(1)+'</td>'+
-      '<td class="'+cls(ap,97,93)+'">'+(r.imgs?ap.toFixed(1):'—')+'</td><td class="'+(rw<=3?'g':rw<=6?'w':'b')+'">'+(r.imgs?rw.toFixed(2):'—')+'</td>'+
-      '<td>'+r.sessions+'</td><td class="'+cls(act,80,60)+'">'+(r.span?act.toFixed(0):'—')+'</td><td>'+idh.toFixed(2)+'</td><td class="'+(abr<=10?'g':abr<=25?'w':'b')+'">'+abr.toFixed(1)+'</td></tr>';
+  // Last 15 shift-days: catalog and 360 together. Time = catalog actual + 360 QC + reprocess; Sessions / Active% /
+  // Idle come from all products (catalog + 360 on one timeline) on days with 360 work.
+  document.querySelector('#um_days thead').innerHTML='<tr><th style="text-align:left">Shift-day</th><th>Images</th><th>SKUs</th><th>360 spins</th><th>Time</th><th>Accept%</th><th>Rework%</th><th>Sessions</th><th>Active%</th><th>Idle h</th><th>Abandon%</th><th>Reprocess</th></tr>';
+  document.querySelector('#um_days tbody').innerHTML=d15.map(function(dt){var r=u.days[dt]||{},t=(u.d3&&u.d3[dt])||[0,0,0,0,0,0,0,0];
+    var hasC=r.sub||r.ab, has3=t[0]||t[7];
+    if(!hasC&&!has3) return '<tr><td style="text-align:left;color:var(--mut)">'+dt+'</td><td colspan="11" style="text-align:left;color:#3a3f4a">no activity</td></tr>';
+    var ss=has3&&u.sa&&u.sa[dt]?{sessions:u.sa[dt][0],span:u.sa[dt][1],idle:u.sa[dt][3]}:{sessions:r.sessions||0,span:r.span||0,idle:r.idle||0};
+    var tsec=((r.qc_t||0)+(r.ed_t||0))/1000+(t[5]||0)+(t[6]||0), ap=pct(r.acc,r.imgs), rw=pct(r.reed,r.imgs), act=ss.span?100*(ss.span-ss.idle)/ss.span:0, idh=ss.idle/3600, abr=pct(r.ab,(r.sub||0)+(r.ab||0));
+    var c=function(v,k){return hasC?'<td'+(k?' class="'+k+'"':'')+'>'+v+'</td>':'<td style="color:var(--mut)">—</td>';};
+    return '<tr><td style="text-align:left">'+dt+'</td>'+c(n(r.imgs||0))+c(n(r.sub||0))+'<td>'+(has3?n(t[0]):'—')+'</td><td>'+fmtDur(tsec)+'</td>'+
+      c(r.imgs?ap.toFixed(1):'—',cls(ap,97,93))+c(r.imgs?rw.toFixed(2):'—',rw<=3?'g':rw<=6?'w':'b')+
+      (ss.sessions?'<td>'+ss.sessions+'</td><td class="'+cls(act,80,60)+'">'+(ss.span?act.toFixed(0):'—')+'</td><td>'+idh.toFixed(2)+'</td>':'<td style="color:var(--mut)" title="session counted on the shift-day it started">—</td><td style="color:var(--mut)">—</td><td style="color:var(--mut)">—</td>')+c(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b')+
+      '<td>'+(t[7]?fmtDur(t[6]):'—')+'</td></tr>';
   }).join('');
   renderDayHeat(u);
 }
