@@ -73,7 +73,7 @@ function mountPrivate(app, config) {
       res.json({ now: now, rows: rows });
     } catch (e) {
       console.error('[guidelines] list failed: ' + e.message);
-      res.status(500).json({ error: 'Could not read guidelines' });
+      res.status(500).json(isAdmin(config, req) ? { error: 'Could not read guidelines', detail: e.message, code: e.code } : { error: 'Could not read guidelines' });
     }
   });
 
@@ -108,6 +108,17 @@ function mountPrivate(app, config) {
       return res.json(sync.status());
     }
     if (what === 'status') return res.json({ sync: sync.status(), copy: copy.status(), liveViewers: streams.size });
+    // what the app's DB user sees: who it is, whether the schema/tables exist and are readable
+    if (what === 'db') {
+      return store.q(config, `SELECT current_user AS "user", current_database() AS db,
+          (SELECT count(*) FROM pg_namespace WHERE nspname = 'guidelines')::int AS schema_exists,
+          has_schema_privilege(current_user, 'guidelines', 'USAGE') AS schema_usage,
+          (SELECT json_agg(json_build_object('table', tablename, 'owner', tableowner,
+             'select', has_table_privilege(current_user, schemaname || '.' || tablename, 'SELECT')))
+             FROM pg_tables WHERE schemaname = 'guidelines') AS tables`)
+        .then(function (r) { res.json(r.rows[0]); })
+        .catch(function (e) { res.status(500).json({ detail: e.message, code: e.code }); });
+    }
     res.status(404).json({ error: 'unknown' });
   });
 }
