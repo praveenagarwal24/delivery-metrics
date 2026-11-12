@@ -172,7 +172,8 @@ def q_entnames(ents):
 # Spins QC'd, edited images and tool use, as in the 360 QC productivity Metabase query:
 # QC-completed, non-reprocess rows of 360_spin.qc_activity_log, counted on the IST date of
 # created_on, with edits and tool use joined by spin. Time is the query's target minutes
-# (worked out in the page), since the 360 logs carry no real time for edits and tools.
+# is actual: qc_start_time -> qc_done_time of each QC log row (it includes tool use and editing),
+# summed separately for normal QC (qc_reprocess_time NULL) and reprocess rows.
 W360 = "created_on >= now() - INTERVAL %d DAY" % WINDOW_DAYS
 QC360 = ("SELECT DISTINCT id, spin_id, qc_user_id uid, enterprise_id ent, created_on, qc_start_time, qc_done_time "
          "FROM 360_spin.qc_activity_log WHERE qc_done_time IS NOT NULL AND qc_reprocess_time IS NULL AND " + W360)
@@ -184,8 +185,9 @@ PLACE_OK = "lower(t.tool_used) = 'placement_correction' AND t.image_id IS NOT NU
 CAT_TASKS = ("SELECT user_id uid, toString(id) k, start_time st, end_time en FROM eventila.qc_performance "
              "WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL "
              "AND end_time IS NOT NULL AND end_time>=start_time" % W)
-TASKS_360 = ("SELECT uid, toString(id) k, qc_start_time st, qc_done_time en FROM (%s) "
-             "WHERE qc_start_time IS NOT NULL AND qc_done_time>=qc_start_time" % QC360)
+TASKS_360 = ("SELECT DISTINCT qc_user_id uid, toString(id) k, qc_start_time st, qc_done_time en "
+             "FROM 360_spin.qc_activity_log WHERE qc_done_time IS NOT NULL AND qc_start_time IS NOT NULL "
+             "AND qc_done_time>=qc_start_time AND " + W360)
 TASKS_ALL = "%s UNION ALL %s" % (CAT_TASKS, TASKS_360)
 
 def q_360_day():
@@ -207,6 +209,19 @@ FROM qcd q
 LEFT JOIN ed ON q.uid = ed.uid AND q.d = ed.d AND q.ent = ed.ent
 LEFT JOIN tl ON q.uid = tl.uid AND q.d = tl.d AND q.ent = tl.ent
 FORMAT JSONCompact""" % (QC360, EDIT_OK, SEQ_OK, PLACE_OK))
+
+def q_360_time():
+    # Actual seconds per user / IST day / enterprise: normal QC and reprocess, start -> done.
+    return ch("""
+SELECT uid, toString(toDate(created_on + toIntervalMinute(330))) d, ent,
+  toUInt64(sumIf(dateDiff('second', qc_start_time, qc_done_time), qc_reprocess_time IS NULL)) qc_s,
+  toUInt64(sumIf(dateDiff('second', qc_start_time, qc_done_time), qc_reprocess_time IS NOT NULL)) rp_s,
+  toUInt64(countIf(qc_reprocess_time IS NOT NULL)) rp_n
+FROM (SELECT DISTINCT id, qc_user_id uid, enterprise_id ent, created_on, qc_start_time, qc_done_time, qc_reprocess_time
+      FROM 360_spin.qc_activity_log
+      WHERE qc_done_time IS NOT NULL AND qc_start_time IS NOT NULL AND qc_done_time >= qc_start_time AND %s)
+GROUP BY uid, d, ent
+FORMAT JSONCompact""" % W360)
 
 def q_sessions(tasks):
     # Same session/break logic as q_q2, over any task list (uid, st, en).
@@ -256,11 +271,18 @@ SES_KEYS = ['sessions', 'span', 'prod', 'idle', 'b5', 'mic', 'longest', 'tasks']
 
 def add_360(payload, ctx):
     """Adds the 360 product and the per-product sessions to the payload, in place.
-    Per user: d3 {date: [spins, edited, seq, place, wall]}, a3 [[ent, date, spins, edited, seq, place, wall]],
+    Per user: d3 {date: [spins, edited, seq, place, wall, qc_s, rp_s, rp_n]} and
+    a3 [[ent, date, spins, edited, seq, place, wall, qc_s, rp_s, rp_n]] (qc_s / rp_s = actual seconds),
     h3 {shift-day: [[q, spins, edited, tools]]}, s3/sa {shift-day: [SES_KEYS]} for 360 / all products,
     ha {shift-day: [[q, tasks]]} for all products."""
     U, ents, names, hier = ctx['U'], ctx['ents'], ctx['names'], ctx['hier']
-    day = q_360_day()
+    # counts and actual time, joined on (user, IST day, enterprise)
+    merged = {}
+    for uid, d, ent, *v in q_360_day():
+        merged[(uid, d, ent)] = [x or 0 for x in v] + [0, 0, 0]   # LEFT JOIN misses can come back NULL
+    for uid, d, ent, *v in q_360_time():
+        merged.setdefault((uid, d, ent), [0] * 8)[5:8] = [x or 0 for x in v]
+    day = [list(k) + v for k, v in merged.items()]
     ses3 = q_sessions(TASKS_360); sesa = q_sessions(TASKS_ALL)
     hd3 = q_360_hd(); hda = q_tasks_hd(TASKS_ALL)
     # people seen only in 360: their names and managers (U reads these dicts)
@@ -285,11 +307,11 @@ def add_360(payload, ctx):
     old = payload.pop('_old_dates')
     for u in payload['users']:
         for row in u['ad']: row[1] = didx[old[row[1]]]
-    for uid, d, ent, spins, edited, seq, place, wall in day:
+    for uid, d, ent, *v in day:
         u = U(uid)
-        rec = u.setdefault('d3', {}).setdefault(d, [0, 0, 0, 0, 0])
-        for i, v in enumerate((spins, edited, seq, place, wall)): rec[i] += v
-        u.setdefault('a3', []).append([eidx[ent], didx[d], spins, edited, seq, place, wall])
+        rec = u.setdefault('d3', {}).setdefault(d, [0] * 8)
+        for i, x in enumerate(v): rec[i] += x
+        u.setdefault('a3', []).append([eidx[ent], didx[d]] + v)
     for key, rows in (('s3', ses3), ('sa', sesa)):
         for r in rows:
             if r[1] is None: continue
