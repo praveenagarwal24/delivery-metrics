@@ -110,11 +110,11 @@ function mountPrivate(app, config) {
     if (what === 'status') return res.json({ sync: sync.status(), copy: copy.status(), liveViewers: streams.size });
     // what the app's DB user sees: who it is, whether the schema/tables exist and are readable
     if (what === 'db') {
+      // catalog only (pg_namespace / pg_tables): readable without any right on the schema
       return store.q(config, `SELECT current_user AS "user", current_database() AS db,
-          (SELECT count(*) FROM pg_namespace WHERE nspname = 'guidelines')::int AS schema_exists,
-          has_schema_privilege(current_user, 'guidelines', 'USAGE') AS schema_usage,
-          (SELECT json_agg(json_build_object('table', tablename, 'owner', tableowner,
-             'select', has_table_privilege(current_user, schemaname || '.' || tablename, 'SELECT')))
+          (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'guidelines') AS schema_owner,
+          (SELECT has_schema_privilege(current_user, oid, 'USAGE') FROM pg_namespace WHERE nspname = 'guidelines') AS schema_usage,
+          (SELECT json_agg(json_build_object('table', tablename, 'owner', tableowner))
              FROM pg_tables WHERE schemaname = 'guidelines') AS tables`)
         .then(function (r) { res.json(r.rows[0]); })
         .catch(function (e) { res.status(500).json({ detail: e.message, code: e.code }); });
