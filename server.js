@@ -373,6 +373,64 @@ app.use(function requireAuth(req, res, next) {
 /* ----- Delivery Guidelines (guidelines/): any signed-in user, before the per-page lists ----- */
 
 guidelines.mountPrivate(app, config);
+
+/* ----- /index: a directory of every page, filtered to what this user may open ----- */
+// Links live in public/index-links.json (edit + redeploy to add more). A link with a
+// `page` key is shown only to users on that page's access list; without one it is
+// shown to everyone signed in. Registered before the per-page gate so any signed-in
+// user (incl. guidelines-only sessions) can open it.
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function renderIndex(user) {
+  let cfg = { sections: [] };
+  try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'index-links.json'), 'utf8')); }
+  catch (e) { console.error('[index] could not read index-links.json: ' + e.message); }
+  const email = user.email;
+  const canSee = function (l) {
+    if (!l.page) return true;
+    if (user.guidelinesOnly) return false;
+    return emailAllowedForPage(email, l.page);
+  };
+  const sections = (cfg.sections || []).map(function (sec) {
+    const links = (sec.links || []).filter(canSee);
+    if (!links.length) return '';
+    return '<section><h2>' + escHtml(sec.title) + '</h2><div class="grid">' + links.map(function (l) {
+      const ext = /^https?:\/\//i.test(l.href);
+      let shown = l.href;
+      try { if (ext) { const u = new URL(l.href); shown = u.host + (u.pathname === '/' ? '' : u.pathname); } } catch (e) {}
+      return '<a class="card" href="' + escHtml(l.href) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>'
+        + '<span class="t">' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</span>'
+        + '<span class="d">' + escHtml(l.desc) + '</span>'
+        + '<span class="u">' + escHtml(shown) + '</span></a>';
+    }).join('') + '</div></section>';
+  }).join('');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Index</title><style>'
+    + ':root{--bg:#f6f7f9;--card:#fff;--ink:#14171c;--mute:#5d6470;--line:#e3e6eb;--acc:#5c7cfa}'
+    + '@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--ink:#e8eaee;--mute:#9aa1ad;--line:#262a33;--acc:#8199ff}}'
+    + '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}'
+    + '.wrap{max-width:1040px;margin:0 auto;padding:36px 16px 56px}'
+    + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}'
+    + 'h1{margin:0;font-size:24px;letter-spacing:-.01em}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
+    + 'h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:30px 0 12px;font-weight:600}'
+    + '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}'
+    + '.card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}'
+    + '.card:hover,.card:focus-visible{border-color:var(--acc);transform:translateY(-1px);outline:none}'
+    + '.t{font-weight:600;font-size:15.5px}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
+    + '.u{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-all}'
+    + '.empty{color:var(--mute);margin-top:24px}'
+    + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
+    + '<span class="who">' + escHtml(email) + ' · <a href="/api/auth/logout">Sign out</a></span></header>'
+    + (sections || '<p class="empty">No pages are available for your account yet.</p>')
+    + '</div></body></html>';
+}
+app.get(['/index', '/index/'], function (req, res) {
+  res.set('Cache-Control', 'no-cache');
+  res.type('html').send(renderIndex(req.session.user));
+});
 // A branded "access needed" page with a one-click "Request approval" (mailto to the
 // approver, prefilled with the signed-in email and the page they wanted). links = HTML
 // of pages they CAN open, or ''.

@@ -1,0 +1,37 @@
+{
+  "_help": "Links shown at /index. Add an entry to a section's links. 'page' = access-list key in server.js PAGES (main, catalog, qc, vinassign, vinassignadmin); the link is shown only to users on that list. Omit 'page' to show it to every signed-in user. Redeploy after editing.",
+  "sections": [
+    {
+      "title": "Delivery Metrics",
+      "links": [
+        { "title": "Delivery Metrics — Images", "href": "/", "page": "main",
+          "desc": "Main delivery dashboard: images, 360 and video volumes, SLA/TAT, pipeline mix, issues and QC cost by period." },
+        { "title": "QC Team Performance", "href": "/qc_team_performance", "page": "qc",
+          "desc": "Per-person QC throughput and timing at 15-minute granularity; rebuilt from ClickHouse every hour." },
+        { "title": "QC Resource Planning", "href": "/resource-planning", "page": "main",
+          "desc": "Hourly QC volume vs planned capacity, heads per shift, queue-wait percentiles and SLA%." },
+        { "title": "Catalog Dashboard", "href": "/catalog-dashboard", "page": "catalog",
+          "desc": "Catalog accounts from the catalog Google Sheet: stages, VIN-level data and NDA accounts." },
+        { "title": "VIN Assign", "href": "/vin-assign", "page": "vinassign",
+          "desc": "Self-assign pending QC/editing VINs to yourself with your Studio token." },
+        { "title": "VIN Assign — Admin", "href": "/vin-assign-admin", "page": "vinassignadmin",
+          "desc": "Full VIN Assign dashboard: enterprise pendency breakdown and access-request approvals." },
+        { "title": "Delivery Guidelines", "href": "/delivery-guidelines",
+          "desc": "Delivery guidelines and rules, open to all Spyne accounts." }
+      ]
+    },
+    {
+      "title": "Other Spyne apps",
+      "links": [
+        { "title": "QC Cost Dashboard", "href": "https://qc-cost-dashboard.spyne.ai",
+          "desc": "QC cost / Delivery P&L: cost per person, team, product and trend (RDS rollups)." },
+        { "title": "Output File Review", "href": "https://output-file-review.spyne.ai",
+          "desc": "Review tool for QC-ing scraped website output CSVs." },
+        { "title": "Review Dashboard", "href": "https://output-file-review.spyne.ai/review_dashboard",
+          "desc": "Review status and progress across scraped rooftops." },
+        { "title": "VIN Tracker", "href": "https://vin-tracker-delivery.spyne.ai",
+          "desc": "Images VIN pendency by enterprise and stage." }
+      ]
+    }
+  ]
+}
