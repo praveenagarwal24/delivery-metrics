@@ -32,6 +32,11 @@
           "title": "Delivery Guidelines",
           "href": "/delivery-guidelines",
           "desc": "Delivery guidelines and rules, open to all Spyne accounts."
+        },
+        {
+          "title": "VIN Migration",
+          "href": "/vin-migration",
+          "desc": "Upload/migrate VINs and check or update SKU/image CRM status, with your Spyne console login."
         }
       ]
     },
@@ -77,6 +82,16 @@
           "title": "VIN Tracker",
           "href": "https://vin-tracker-delivery.spyne.ai",
           "desc": "Images VIN pendency by enterprise and stage."
+        },
+        {
+          "title": "QC Hold Tracker",
+          "href": "https://qc-hold-tracker.spyne.ai/",
+          "desc": "VINs on QC hold, grouped by lane/owner; synced from hold events (also posted to Slack every 3h)."
+        },
+        {
+          "title": "Customer Success OS",
+          "href": "https://success.spyne.ai/",
+          "desc": "Spyne's Customer Success workspace."
         }
       ]
     }
