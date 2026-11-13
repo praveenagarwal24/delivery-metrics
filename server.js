@@ -416,11 +416,11 @@ function renderIndex(user, origin) {
     + ':root{--bg:#fff;--ink:#14171c;--mute:#5d6470;--line:#e3e6eb;--head:#f3f4f7;--acc:#3b5bdb}'
     + '@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#9aa1ad;--line:#262a33;--head:#171a20;--acc:#8199ff}}'
     + '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}'
-    + '.wrap{max-width:1180px;margin:0 auto;padding:32px 16px 56px}'
+    + 'html,body{height:100%}.wrap{max-width:1180px;margin:0 auto;padding:28px 16px 0;height:100vh;height:100dvh;display:flex;flex-direction:column}.scroll{flex:1;min-height:0;overflow:auto;padding-bottom:40px}'
     + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}'
     + 'h1{margin:0;font-size:24px}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
     + 'table{width:100%;border-collapse:collapse}'
-    + 'thead th{white-space:nowrap;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;padding:8px 12px;border-bottom:2px solid var(--line)}'
+    + 'thead th{position:sticky;top:0;z-index:1;background:var(--bg);box-shadow:inset 0 -2px 0 var(--line);white-space:nowrap;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;padding:8px 12px;border-bottom:2px solid var(--line)}'
     + 'td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}'
     + 'tr.sec th{text-align:left;background:var(--head);font-size:13px;font-weight:700;padding:9px 12px;border-bottom:1px solid var(--line)}'
     + 'tbody tr:not(.sec):hover td{background:var(--head)}'
@@ -435,7 +435,7 @@ function renderIndex(user, origin) {
     + '.empty{color:var(--mute);margin-top:24px}'
     + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
     + '<span class="who">' + escHtml(email) + ' · <a href="/api/auth/logout">Sign out</a></span></header>'
-    + (rows ? '<table><thead><tr><th style="text-align:right">Sl. No.</th><th>Page</th><th>Description</th><th>Link</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    + (rows ? '<div class="scroll"><table><thead><tr><th style="text-align:right">Sl. No.</th><th>Page</th><th>Description</th><th>Link</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       : '<p class="empty">No pages are available for your account yet.</p>')
     + '</div></body></html>';
 }
