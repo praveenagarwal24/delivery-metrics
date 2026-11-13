@@ -384,7 +384,7 @@ function escHtml(v) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
   });
 }
-function renderIndex(user) {
+function renderIndex(user, origin) {
   let cfg = { sections: [] };
   try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'index-links.json'), 'utf8')); }
   catch (e) { console.error('[index] could not read index-links.json: ' + e.message); }
@@ -399,12 +399,12 @@ function renderIndex(user) {
     if (!links.length) return '';
     return '<section><h2>' + escHtml(sec.title) + '</h2><div class="grid">' + links.map(function (l) {
       const ext = /^https?:\/\//i.test(l.href);
-      let shown = l.href;
-      try { if (ext) { const u = new URL(l.href); shown = u.host + (u.pathname === '/' ? '' : u.pathname); } } catch (e) {}
-      return '<a class="card" href="' + escHtml(l.href) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>'
-        + '<span class="t">' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</span>'
+      const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
+      const tgt = ext ? ' target="_blank" rel="noopener"' : '';
+      return '<div class="card">'
+        + '<a class="t" href="' + escHtml(full) + '"' + tgt + '>' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</a>'
         + '<span class="d">' + escHtml(l.desc) + '</span>'
-        + '<span class="u">' + escHtml(shown) + '</span></a>';
+        + '<a class="u" href="' + escHtml(full) + '"' + tgt + '>' + escHtml(full) + '</a></div>';
     }).join('') + '</div></section>';
   }).join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
@@ -417,10 +417,10 @@ function renderIndex(user) {
     + 'h1{margin:0;font-size:24px;letter-spacing:-.01em}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
     + 'h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:30px 0 12px;font-weight:600}'
     + '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}'
-    + '.card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}'
-    + '.card:hover,.card:focus-visible{border-color:var(--acc);transform:translateY(-1px);outline:none}'
-    + '.t{font-weight:600;font-size:15.5px}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
-    + '.u{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-all}'
+    + '.card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;transition:border-color .15s}'
+    + '.card:hover{border-color:var(--acc)}'
+    + '.t{font-weight:600;font-size:15.5px;color:var(--ink);text-decoration:none}.t:hover{color:var(--acc)}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
+    + '.u{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-all;text-decoration:underline}'
     + '.empty{color:var(--mute);margin-top:24px}'
     + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
     + '<span class="who">' + escHtml(email) + ' · <a href="/api/auth/logout">Sign out</a></span></header>'
@@ -429,7 +429,7 @@ function renderIndex(user) {
 }
 app.get(['/index', '/index/'], function (req, res) {
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(renderIndex(req.session.user));
+  res.type('html').send(renderIndex(req.session.user, req.protocol + '://' + req.get('host')));
 });
 // A branded "access needed" page with a one-click "Request approval" (mailto to the
 // approver, prefilled with the signed-in email and the page they wanted). links = HTML
