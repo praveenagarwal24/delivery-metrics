@@ -394,39 +394,49 @@ function renderIndex(user, origin) {
     if (user.guidelinesOnly) return false;
     return emailAllowedForPage(email, l.page);
   };
-  let sl = 0; // serial number, continuous across sections, over the links this user sees
-  const sections = (cfg.sections || []).map(function (sec) {
+  // Book-style index: one table, a heading row per section, numbered rows continuous
+  // across sections over the links this user can see.
+  let sl = 0;
+  const rows = (cfg.sections || []).map(function (sec) {
     const links = (sec.links || []).filter(canSee);
     if (!links.length) return '';
-    return '<section><h2>' + escHtml(sec.title) + '</h2><div class="grid">' + links.map(function (l) {
+    return '<tr class="sec"><th colspan="4">' + escHtml(sec.title) + '</th></tr>' + links.map(function (l) {
       const ext = /^https?:\/\//i.test(l.href);
       const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
       const tgt = ext ? ' target="_blank" rel="noopener"' : '';
       sl += 1;
-      return '<div class="card">'
-        + '<a class="t" href="' + escHtml(full) + '"' + tgt + '><span class="sl">' + sl + '.</span> ' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</a>'
-        + '<span class="d">' + escHtml(l.desc) + '</span>'
-        + '<a class="u" href="' + escHtml(full) + '"' + tgt + '>' + escHtml(full) + '</a></div>';
-    }).join('') + '</div></section>';
+      return '<tr><td class="sl">' + sl + '</td>'
+        + '<td class="nm"><a href="' + escHtml(full) + '"' + tgt + '>' + escHtml(l.title) + '</a></td>'
+        + '<td class="d">' + escHtml(l.desc) + '</td>'
+        + '<td class="u"><a href="' + escHtml(full) + '"' + tgt + '>' + escHtml(full) + '</a></td></tr>';
+    }).join('');
   }).join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Index</title><style>'
-    + ':root{--bg:#f6f7f9;--card:#fff;--ink:#14171c;--mute:#5d6470;--line:#e3e6eb;--acc:#5c7cfa}'
-    + '@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--ink:#e8eaee;--mute:#9aa1ad;--line:#262a33;--acc:#8199ff}}'
-    + '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}'
-    + '.wrap{max-width:1040px;margin:0 auto;padding:36px 16px 56px}'
-    + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}'
-    + 'h1{margin:0;font-size:24px;letter-spacing:-.01em}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
-    + 'h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:30px 0 12px;font-weight:600}'
-    + '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}'
-    + '.card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;transition:border-color .15s}'
-    + '.card:hover{border-color:var(--acc)}'
-    + '.t{font-weight:600;font-size:15.5px;color:var(--ink);text-decoration:none}.sl{display:inline-block;min-width:1.6em;color:var(--acc);font-variant-numeric:tabular-nums}.t:hover{color:var(--acc)}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
-    + '.u{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-all;text-decoration:underline}'
+    + ':root{--bg:#fff;--ink:#14171c;--mute:#5d6470;--line:#e3e6eb;--head:#f3f4f7;--acc:#3b5bdb}'
+    + '@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#9aa1ad;--line:#262a33;--head:#171a20;--acc:#8199ff}}'
+    + '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}'
+    + '.wrap{max-width:1180px;margin:0 auto;padding:32px 16px 56px}'
+    + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}'
+    + 'h1{margin:0;font-size:24px}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
+    + 'table{width:100%;border-collapse:collapse}'
+    + 'thead th{white-space:nowrap;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;padding:8px 12px;border-bottom:2px solid var(--line)}'
+    + 'td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}'
+    + 'tr.sec th{text-align:left;background:var(--head);font-size:13px;font-weight:700;padding:9px 12px;border-bottom:1px solid var(--line)}'
+    + 'tbody tr:not(.sec):hover td{background:var(--head)}'
+    + 'td.sl{width:72px;text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}'
+    + 'td.nm{width:210px;font-weight:600;white-space:nowrap}td.nm a{color:var(--ink);text-decoration:none}td.nm a:hover{color:var(--acc);text-decoration:underline}'
+    + 'td.d{color:var(--mute)}'
+    + 'td.u{white-space:nowrap;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}td.u a{color:var(--acc)}'
+    + '@media (max-width:760px){thead{display:none}table,tbody,tr,td{display:block;width:auto!important}'
+    + 'tr:not(.sec){display:grid;grid-template-columns:36px minmax(0,1fr);padding:8px 0;border-bottom:1px solid var(--line)}'
+    + 'tr:not(.sec) td{border:0;padding:2px 8px;white-space:normal;min-width:0}tr:not(.sec) td.u{word-break:break-all}.who{font-size:12px}td.sl{grid-row:span 3;text-align:right}td.nm,td.d,td.u{grid-column:2}'
+    + 'tr.sec th{display:block}}'
     + '.empty{color:var(--mute);margin-top:24px}'
     + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
     + '<span class="who">' + escHtml(email) + ' · <a href="/api/auth/logout">Sign out</a></span></header>'
-    + (sections || '<p class="empty">No pages are available for your account yet.</p>')
+    + (rows ? '<table><thead><tr><th style="text-align:right">Sl. No.</th><th>Page</th><th>Description</th><th>Link</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      : '<p class="empty">No pages are available for your account yet.</p>')
     + '</div></body></html>';
 }
 app.get(['/index', '/index/'], function (req, res) {
