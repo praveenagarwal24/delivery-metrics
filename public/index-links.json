@@ -32,6 +32,11 @@
           "title": "Delivery Guidelines",
           "href": "/delivery-guidelines",
           "desc": "Delivery guidelines and rules, open to all Spyne accounts."
+        },
+        {
+          "title": "VIN Migration",
+          "href": "/vin-migration",
+          "desc": "Upload/migrate VINs and check or update SKU/image CRM status, with your Spyne console login."
         }
       ]
     },
