@@ -87,6 +87,11 @@
           "title": "QC Hold Tracker",
           "href": "https://qc-hold-tracker.spyne.ai/",
           "desc": "VINs on QC hold, grouped by lane/owner; synced from hold events (also posted to Slack every 3h)."
+        },
+        {
+          "title": "Customer Success OS",
+          "href": "https://success.spyne.ai/",
+          "desc": "Spyne's Customer Success workspace."
         }
       ]
     }
