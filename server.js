@@ -394,16 +394,16 @@ function renderIndex(user, origin) {
     if (user.guidelinesOnly) return false;
     return emailAllowedForPage(email, l.page);
   };
-  // Book-style index: one table, a heading row per section, numbered rows continuous
-  // across sections over the links this user can see.
+  // Book-style index: one flat table (no section headings; sections in the JSON only
+  // set the order), numbered over the links this user can see.
   let sl = 0;
   const rows = (cfg.sections || []).map(function (sec) {
     const links = (sec.links || []).filter(canSee);
     if (!links.length) return '';
-    return '<tr class="sec"><th colspan="4">' + escHtml(sec.title) + '</th></tr>' + links.map(function (l) {
+    return links.map(function (l) {
       const ext = /^https?:\/\//i.test(l.href);
       const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
-      const tgt = ext ? ' target="_blank" rel="noopener"' : '';
+      const tgt = ' target="_blank" rel="noopener"'; // every link opens in a new tab
       sl += 1;
       return '<tr><td class="sl">' + sl + '</td>'
         + '<td class="nm"><a href="' + escHtml(full) + '"' + tgt + '>' + escHtml(l.title) + '</a></td>'
