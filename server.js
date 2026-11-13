@@ -394,6 +394,7 @@ function renderIndex(user, origin) {
     if (user.guidelinesOnly) return false;
     return emailAllowedForPage(email, l.page);
   };
+  let sl = 0; // serial number, continuous across sections, over the links this user sees
   const sections = (cfg.sections || []).map(function (sec) {
     const links = (sec.links || []).filter(canSee);
     if (!links.length) return '';
@@ -401,8 +402,9 @@ function renderIndex(user, origin) {
       const ext = /^https?:\/\//i.test(l.href);
       const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
       const tgt = ext ? ' target="_blank" rel="noopener"' : '';
+      sl += 1;
       return '<div class="card">'
-        + '<a class="t" href="' + escHtml(full) + '"' + tgt + '>' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</a>'
+        + '<a class="t" href="' + escHtml(full) + '"' + tgt + '><span class="sl">' + sl + '.</span> ' + escHtml(l.title) + (ext ? ' <span class="ext">↗</span>' : '') + '</a>'
         + '<span class="d">' + escHtml(l.desc) + '</span>'
         + '<a class="u" href="' + escHtml(full) + '"' + tgt + '>' + escHtml(full) + '</a></div>';
     }).join('') + '</div></section>';
@@ -419,7 +421,7 @@ function renderIndex(user, origin) {
     + '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}'
     + '.card{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;transition:border-color .15s}'
     + '.card:hover{border-color:var(--acc)}'
-    + '.t{font-weight:600;font-size:15.5px;color:var(--ink);text-decoration:none}.t:hover{color:var(--acc)}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
+    + '.t{font-weight:600;font-size:15.5px;color:var(--ink);text-decoration:none}.sl{display:inline-block;min-width:1.6em;color:var(--acc);font-variant-numeric:tabular-nums}.t:hover{color:var(--acc)}.ext{color:var(--mute);font-weight:400}.d{color:var(--mute);font-size:13.5px;flex:1}'
     + '.u{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-all;text-decoration:underline}'
     + '.empty{color:var(--mute);margin-top:24px}'
     + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
