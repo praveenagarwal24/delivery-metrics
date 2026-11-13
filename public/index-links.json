@@ -97,6 +97,11 @@
           "title": "Image Insight Dashboard",
           "href": "https://image-insight-dashboard.spyne.ai/",
           "desc": "Image-level insights dashboard (Spyne Google sign-in)."
+        },
+        {
+          "title": "Ops Dashboard · Video",
+          "href": "https://data-report.spyne.ai/",
+          "desc": "Video operations dashboard (data-report)."
         }
       ]
     }
