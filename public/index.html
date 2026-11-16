@@ -1541,11 +1541,11 @@ function entTopHTML(){
                                   : n(a.breached)+' of '+n(a.measured)+' over '+slaH+'h · own '+a.own.toFixed(2)+'%';
       const tip = kind==="ful" ? a.ent+': '+n(a.total)+' SKUs · '+n(a.delivered)+' delivered · '+n(a.total-a.delivered)+' not delivered'
                                : a.ent+': '+n(a.measured)+' delivered · '+n(a.measured-a.breached)+' within '+slaH+'h · '+n(a.breached)+' over '+slaH+'h';
-      return '<tr class="t5-drill" data-drill="'+kind+'" data-ent="'+esc(a.id)+'" data-entname="'+esc(a.ent)+'" title="'+esc(tip)+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'<small>'+detail+'</small></td>'+bar(a.lost, list[0].lost)+'</tr>';
+      return '<tr class="t5-drill" data-vindrill="'+kind+'" data-ent="'+esc(a.id)+'" data-entname="'+esc(a.ent)+'" title="'+esc(tip)+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'<small>'+detail+'</small></td>'+bar(a.lost, list[0].lost)+'</tr>';
     }).join("");
   };
   const issRows = !d.iss.length ? empty("Every SKU was delivered.") : d.iss.map(function(a,i){
-    return '<tr class="t5-drill" data-drill="iss" data-iss="'+esc(a.col)+'" data-issname="'+esc(a.label)+'" title="'+esc(a.grp+': '+a.label+' · '+n(a.n)+' SKUs')+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.label)+
+    return '<tr class="t5-drill" data-vindrill="iss" data-iss="'+esc(a.col)+'" data-issname="'+esc(a.label)+'" title="'+esc(a.grp+': '+a.label+' · '+n(a.n)+' SKUs')+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.label)+
       '<small>'+esc(a.grp)+' · '+n(a.n)+' SKUs · '+a.share.toFixed(1)+'% of not delivered</small></td>'+bar(a.lost, d.iss[0].lost)+'</tr>';
   }).join("");
   /* "Without them" = the rate with the top 5 enterprises left out */
@@ -1585,19 +1585,20 @@ function drillFilters(){
   return { per, gran, seg, regions: rk||"", sources: srcs.join("~") };
 }
 async function openDrill(ds){
+  const kind=ds.vindrill;
   const f=drillFilters();
-  const q=new URLSearchParams({ kind:ds.drill, gran:f.gran, per:f.per||"", segment:f.seg });
-  if(ds.drill==="iss") q.set("issue", ds.iss||""); else q.set("ent", ds.ent||"");
+  const q=new URLSearchParams({ kind:kind, gran:f.gran, per:f.per||"", segment:f.seg });
+  if(kind==="iss") q.set("issue", ds.iss||""); else q.set("ent", ds.ent||"");
   if(f.regions) q.set("regions", f.regions);
   if(f.sources) q.set("sources", f.sources);
-  const title = ds.drill==="iss" ? (ds.issname||"Issue") : (ds.entname||"Enterprise");
-  showDrillModal(title, ds.drill, null, true, null);
+  const title = kind==="iss" ? (ds.issname||"Issue") : (ds.entname||"Enterprise");
+  showDrillModal(title, kind, null, true, null);
   try{
     const r=await fetch("/api/images/vins?"+q.toString());
     const j=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
-    showDrillModal(title, ds.drill, j.rows||[], false, null);
-  }catch(e){ showDrillModal(title, ds.drill, null, false, e.message||"Failed to load"); }
+    showDrillModal(title, kind, j.rows||[], false, null);
+  }catch(e){ showDrillModal(title, kind, null, false, e.message||"Failed to load"); }
 }
 function closeDrill(){ const m=document.getElementById("drillModal"); if(m) m.remove(); }
 function showDrillModal(title, kind, rows, loading, err){
@@ -3548,7 +3549,7 @@ function wire(){
     state.cost=await loadCost();
     render();
   };
-  document.querySelectorAll("[data-drill]").forEach(row=>row.onclick=()=>openDrill(row.dataset));
+  document.querySelectorAll("[data-vindrill]").forEach(row=>row.onclick=()=>openDrill(row.dataset));
   document.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{ state.chart=b.dataset.chart; render(); });
   document.querySelectorAll("[data-scale]").forEach(b=>b.onclick=()=>{ state.scale=b.dataset.scale; render(); });
   document.querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>{
