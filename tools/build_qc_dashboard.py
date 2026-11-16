@@ -84,6 +84,17 @@ SHIFT_DAY = ("toString(toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),"
 VIN_DAYS = 7              # VIN drill-down lists are embedded only for the last N shift-days
 WV = "created_on >= now()-INTERVAL %d DAY" % (VIN_DAYS + 1)  # +1 day stabilises the shift boundary
 
+# Slack avatars: email(lowercase) -> public Slack image URL, snapshotted from the
+# "Contact Details" sheet (filled by the Slack-contacts-sync). Loaded here so the build
+# can stamp each user's photo by email; the file is committed so the 15-min rebuild (which
+# has no Slack/Sheets access) still has it. Refresh the snapshot occasionally.
+AVATARS = {}
+try:
+    with open(HERE / "slack_avatars.json") as _f:
+        AVATARS = {str(k).lower(): v for k, v in json.load(_f).items() if v}
+except Exception as _e:
+    pass
+
 # Default exclusions, applied for everyone (viewers can re-include any of them from the
 # Exclude panel on the page; their choice is remembered in their own browser). Put the
 # user_ids / enterprise_ids of test or internal entities here to drop them from the metrics.
@@ -220,6 +231,10 @@ def _tc(s):
 def q_names(uids):
     if not uids: return []
     return ch("SELECT user_id, argMax(coalesce(nullIf(user_name,''),email_id,user_id), _peerdb_version) FROM eventila.user_details WHERE _peerdb_is_deleted=0 AND user_id IN (%s) GROUP BY user_id FORMAT JSONCompact" % in_list(uids))
+
+def q_emails(uids):
+    if not uids: return []
+    return ch("SELECT user_id, argMax(coalesce(email_id,''), _peerdb_version) FROM eventila.user_details WHERE _peerdb_is_deleted=0 AND user_id IN (%s) GROUP BY user_id FORMAT JSONCompact" % in_list(uids))
 
 def q_hier(uids):
     if not uids: return []
@@ -388,7 +403,7 @@ def add_360(payload, ctx):
     h3 {shift-day: [[q, spins, edited, tools]]}, s3/sa {shift-day: [SES_KEYS]} for 360 / all products.
     ('ha', the all-products 15-min pattern, is built separately by fix_ha() from each product's
     own already-correct per-day bins, not re-derived here -- see fix_ha for why.)"""
-    U, ents, names, hier = ctx['U'], ctx['ents'], ctx['names'], ctx['hier']
+    U, ents, names, hier, emails = ctx['U'], ctx['ents'], ctx['names'], ctx['hier'], ctx['emails']
     # counts and actual time, joined on (user, IST day, enterprise)
     merged = {}
     for uid, d, ent, *v in q_360_day():
@@ -403,6 +418,7 @@ def add_360(payload, ctx):
     hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
     need = sorted((set(new_uids) | {v[0] for v in hier.values() if v[0] and v[0] != 'NONE'}) - set(names))
     names.update({r[0]: _tc(r[1]) for r in q_names(need)})
+    emails.update({r[0]: (r[1] or '').lower() for r in q_emails(need)})
     new_ents = sorted({r[2] for r in day} - set(ents))
     entname = {r[0]: r[1] for r in q_entnames(new_ents)}
     ent_names = payload['entNames']; ent_ids = payload['entIds']
@@ -442,12 +458,13 @@ def add_video(payload, ctx):
     (all-products sessions, previously catalog+360 only) to include video, so the "All
     products" Sessions & Breaks table / person popup Active% cover all three products.
     ('ha' is handled separately by fix_ha() -- see there for why.)"""
-    U, names, hier = ctx['U'], ctx['names'], ctx['hier']
+    U, names, hier, emails = ctx['U'], ctx['names'], ctx['hier'], ctx['emails']
     day = q_video_day()
     new_uids = sorted({r[0] for r in day} - set(ctx['users']))
     hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
     need = sorted((set(new_uids) | {v[0] for v in hier.values() if v[0] and v[0] != 'NONE'}) - set(names))
     names.update({r[0]: _tc(r[1]) for r in q_names(need)})
+    emails.update({r[0]: (r[1] or '').lower() for r in q_emails(need)})
     sesV = q_sessions(TASKS_VIDEO)
     hdV = q_video_hd()
     tasks_all3 = "%s UNION ALL %s" % (TASKS_ALL, TASKS_VIDEO)
@@ -520,6 +537,7 @@ def build():
     mgr_ids = sorted({v[0] for v in hier.values() if v[0] and v[0] != 'NONE'})
     name_ids = sorted(set(active) | set(mgr_ids))
     names = {r[0]: _tc(r[1]) for r in q_names(name_ids)}
+    emails = {r[0]: (r[1] or '').lower() for r in q_emails(name_ids)}
     ents = sorted({r[1] for r in acctday})
     entname = {r[0]: r[1] for r in q_entnames(ents)}
     sp = {r[0]: dict(shifts=r[1], start=r[2], end=r[3], cross=r[4], span=r[5], avg=r[6]) for r in shiftprof}
@@ -530,7 +548,8 @@ def build():
             mg, dept = hier.get(uid, ('NONE', 'Unknown'))
             mgr = names.get(mg, 'Unassigned') if mg and mg != 'NONE' else 'Unassigned'
             users[uid] = dict(uid=uid, name=names.get(uid, uid), ut=ut.get(uid, 'qc'),
-                              mgr=mgr, dept=dept, days={}, hd={}, shift=sp.get(uid), ad=[], vd={})
+                              mgr=mgr, dept=dept, days={}, hd={}, shift=sp.get(uid), ad=[], vd={},
+                              img=AVATARS.get(emails.get(uid, ''), None))
         return users[uid]
 
     for r in q1:
@@ -615,7 +634,7 @@ def build():
                    entById=ent_name_map, teamById=team_name_map, vinDays=VIN_DAYS,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
-    return payload, dict(U=U, users=users, ents=ents, names=names, hier=hier)
+    return payload, dict(U=U, users=users, ents=ents, names=names, hier=hier, emails=emails)
 
 def _active_set(payload, date):
     # which users have 15-min data on this shift-day (i.e. show in the heatmap)
