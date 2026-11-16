@@ -60,6 +60,12 @@ small{color:var(--mut)}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .avbig,.av[style*="76px"]{box-shadow:0 0 0 2px var(--line),0 6px 18px rgba(0,0,0,.35)}
 .nmwrap{display:inline-flex;align-items:center;gap:9px;min-width:0}
+.lft,td.lft,th.lft{text-align:left!important}.ctr,td.ctr,th.ctr{text-align:center!important}
+.dpill{display:inline-block;font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid transparent}
+.dp-cat{background:rgba(1,198,220,.12);color:#5fd8e6;border-color:rgba(1,198,220,.3)}
+.dp-s360{background:rgba(0,196,136,.12);color:#4fd6a0;border-color:rgba(0,196,136,.3)}
+.dp-vid{background:rgba(255,119,0,.12);color:#f0a04b;border-color:rgba(255,119,0,.3)}
+.dp-na{background:var(--card2);color:var(--mut);border-color:var(--line)}
 .nmwrap .nmtxt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vlink:hover{border-bottom-color:#8ab4ff}
 .vinwrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
@@ -376,7 +382,9 @@ function aggUser(u){
 }
 function proc(type){
   let list=AU().filter(u=>type==='all'?true:u.ut===type).map(u=>{const a=aggUser(u);
-    return {uid:u.uid,name:u.name,img:u.img,ut:u.ut,mgr:u.mgr,sub:a.sub,ab:a.ab,imgs:a.imgs,acc:a.acc,reed:a.reed,skip:a.skip,
+    const _s3=agg360(u).spins,_vq=aggVideo(u).qced,_cs=a.sub;
+    const dept=(_cs===0&&_s3===0&&_vq===0)?'—':(_cs>=_s3&&_cs>=_vq?'Catalog':(_s3>=_vq?'360':'Video'));
+    return {uid:u.uid,name:u.name,img:u.img,ut:u.ut,mgr:u.mgr,dept:dept,sub:a.sub,ab:a.ab,imgs:a.imgs,acc:a.acc,reed:a.reed,skip:a.skip,
       days:a.adays||1, _timg:a.timg,_tms:a.tms,
       simg:a.timg?+((a.tms/1000)/a.timg).toFixed(1):null,
       sessions:a.sessions, span_h:a.sessions?a.span/a.sessions/3600:0, idle_h:a.sessions?a.idle/a.sessions/3600:0,
@@ -402,7 +410,9 @@ function kpiRow(list){const S=list.reduce((a,u)=>({sub:a.sub+u.sub,ab:a.ab+u.ab,
   const accR=pct(S.acc,S.imgs),rw=pct(S.reed,S.imgs),abR=pct(S.ab,S.sub+S.ab);
   return[['People',list.length,'active',''],['Images QC’d',n(S.imgs),'submitted',''],['SKUs',n(S.sub),'completed',''],['Acceptance',accR.toFixed(1)+'%',n(S.acc)+' accepted',cls(accR,97,93)],['Rework',rw.toFixed(2)+'%','re-edit only',rw<=3?'g':(rw<=6?'w':'b')],['Abandon',abR.toFixed(1)+'%',n(S.ab)+' dropped',abR<=10?'g':(abR<=25?'w':'b')]];}
 const cols=[['score','Score',r=>'<span class="pill '+cls(r.score,70,45)+'" style="background:rgba(255,255,255,.04)">'+r.score+'</span><span class="scorebar" style="width:'+(r.score*.6)+'px"></span>',r=>r.score],
- ['name','Person',r=>nameCell(r.name,r.img),r=>r.name.toLowerCase()],['imgs','Images',r=>n(r.imgs),r=>r.imgs],['sub','SKUs',r=>n(r.sub),r=>r.sub],
+ ['name','Person',r=>nameCell(r.name,r.img),r=>r.name.toLowerCase()],
+ ['dept','Dept',r=>'<span class="dpill dp-'+({'Catalog':'cat','360':'s360','Video':'vid','—':'na'}[r.dept]||'na')+'">'+r.dept+'</span>',r=>r.dept],
+ ['imgs','Images',r=>n(r.imgs),r=>r.imgs],['sub','SKUs',r=>n(r.sub),r=>r.sub],
  ['ipd','Imgs/day',r=>n(r.imgs/r.days),r=>r.imgs/r.days],
  ['hrs','Hrs',r=>r.hrs.toFixed(1),r=>r.hrs],
  ['acc','Accept%',r=>{const v=pct(r.acc,r.imgs);return '<span class="'+cls(v,97,93)+'">'+v.toFixed(1)+'</span>';},r=>pct(r.acc,r.imgs)],
@@ -412,13 +422,13 @@ const cols=[['score','Score',r=>'<span class="pill '+cls(r.score,70,45)+'" style
  ['days','Days',r=>r.days,r=>r.days]];
 let sk='score',asc=false;
 const th1=document.querySelector('#tbl thead'),tb1=document.querySelector('#tbl tbody');
-th1.innerHTML='<tr>'+cols.map(c=>'<th data-k="'+c[0]+'">'+c[1]+'</th>').join('')+'</tr>';
+th1.innerHTML='<tr>'+cols.map(c=>'<th data-k="'+c[0]+'"'+(c[0]==='name'?' class="lft"':c[0]==='dept'?' class="ctr"':'')+'>'+c[1]+'</th>').join('')+'</tr>';
 th1.querySelectorAll('th').forEach(t=>t.onclick=()=>{const k=t.dataset.k;if(k===sk)asc=!asc;else{sk=k;asc=(k==='name');}rInd();});
 document.getElementById('typeSel').onchange=e=>{curType=e.target.value;rInd();};
 function rInd(){const l=proc(curType);
   document.getElementById('kpis').innerHTML=kpiRow(l).map(k=>'<div class="kpi"><div class="v '+k[3]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d '+k[3]+'">'+k[2]+'</div></div>').join('');
   const c=cols.find(x=>x[0]===sk),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc?1:-1);});
-  tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===sk?'sortk':'');}
+  tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td'+(c[0]==='name'?' class="lft"':c[0]==='dept'?' class="ctr"':'')+'>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=(t.dataset.k===sk?'sortk ':'')+(t.dataset.k==='name'?'lft':t.dataset.k==='dept'?'ctr':''));}
 
 // ---------- VIN drill-down (click an Abandon% / Rework% cell) ----------
 function escHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
@@ -554,11 +564,11 @@ function rHeat(){
   if(gMax<0){gMin=0;gMax=NH-1;}
   const c0=Math.max(0,Math.floor(gMin/4)*4-4), c1=Math.min(NH-1,Math.floor(gMax/4)*4+7), h0=Math.floor(c0/4), h1=Math.floor(c1/4);
   const ar=k=>hmSort===k?(hmAsc?' ▴':' ▾'):'';
-  const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
-  let html='<tr><th>#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
+  const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer;text-align:center"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
+  let html='<tr><th style="text-align:center">#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
   for(let h=h0;h<=h1;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
   html+=sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
-  list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:right">'+(idx+1)+'</td><td class="lbl">'+nameCell(x.u.name,x.u.img)+'</td>';
+  list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:center">'+(idx+1)+'</td><td class="lbl">'+nameCell(x.u.name,x.u.img)+'</td>';
     const rm=Math.max(1,...x.p);
     for(let h=c0;h<=c1;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
       if(v>0){const a=norm?v/rm:v/gmax;bg='rgba(1,198,220,'+(0.12+a*0.88).toFixed(3)+')';}
@@ -567,7 +577,7 @@ function rHeat(){
       const hour=Math.floor(h/4),quarter=h%4,shownHour=hour%24;
       const when=(hour>=24?shownHour+'h +1d':shownHour+'h')+' : '+['00','15','30','45'][quarter]+'–'+['15','30','45','00'][quarter]+'m';
       html+='<td class="qcell" style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' '+hmUnit()+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
-    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
+    html+='<td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
   document.getElementById('heat').innerHTML=html;
 }
 function renderDayHeat(u){
@@ -599,7 +609,7 @@ function renderDayHeat(u){
       var hour=Math.floor(h/4),q=h%4,sh2=hour%24;
       var when=(hour>=24?sh2+'h +1d':sh2+'h')+' : '+['00','15','30','45'][q]+'m';
       html+='<td class="qcell" style="'+bdc+'background:'+bg+'" title="'+x.dt+' — '+when+': '+n(x.pc[h])+' catalog imgs · '+n(x.p3[h])+' 360 actions · '+n(x.pv[h])+' videos'+(v===0&&inWin?' (idle)':'')+'"></td>';}
-    html+='<td style="padding:0 8px;text-align:right">'+n(x.tot)+'</td><td style="text-align:right">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:right">'+x.span+'</td><td style="text-align:right">'+x.dur.toFixed(1)+'</td><td style="text-align:right">'+x.actn+'</td></tr>';});
+    html+='<td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
   html+='</table>';
   document.getElementById('um_trend').innerHTML=html;
 }
