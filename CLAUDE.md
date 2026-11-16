@@ -109,15 +109,27 @@ Spyne Delivery Metrics dashboard.
   old_status='qc_inprogress' → updated_status='qc_done' immediately follows the row that set it to
   qc_inprogress, same `qc_user_id` on both — start = the earlier row's `created_on`, end = the qc_done
   row's `created_on` (see `TASKS_VIDEO` in `build_qc_dashboard.py`). "Video QCed" is a **flat count**
-  of these pairs; no reprocess/rework split (unlike 360). Per user: `dV` {date: [qced, secs]}, `sV`
-  {shift-day: [SES_KEYS]} (video-only sessions), `hV` {shift-day: [[q, qced]]} (15-min pattern). `sa`/`ha`
-  (All-products sessions/pattern) are recomputed in `add_video()` to include video alongside catalog +
-  360 — if the video build fails, they fall back to catalog+360 (same graceful-degrade as 360's own
-  fallback to catalog-only). Sessions & Breaks Product filter gained a **Video** option; the person
-  popup gained a "Videos QCed" card, a Video series in both popup charts, a Video column in the
-  15-shift-day table, and a video insights line. Verify real numbers on `/qc_team_performance_staging`
-  before promoting (same promotion step as 360, above) — the row-pairing logic above was reverse
-  engineered from a sample export and not run against production data before shipping to staging.
+  of these pairs; no reprocess/rework split (unlike 360). Each completed pair is also joined to
+  `video.video.verified_status` (`'verified'` / `'rejected'` / `'none'`, only meaningful once
+  `crm_status='qc_done'`) via `TASKS_VIDEO_WITH_VID`, so "Verified"/"Rejected" counts credit whichever
+  QC user's completed pair the video belongs to — a video reassigned/reprocessed more than once in the
+  window credits its current verified_status to every completed pair, so a reprocessed video's numbers
+  can look doubled; revisit if that shows up in practice. Per user: `dV` {date: [qced, secs, verified,
+  rejected]}, `sV` {shift-day: [SES_KEYS]} (video-only sessions), `hV` {shift-day: [[q, qced]]} (15-min
+  pattern). `sa` (All-products Sessions & Breaks table) is recomputed in `add_video()` to include video
+  alongside catalog + 360 — if the video build fails, it falls back to catalog+360 (same graceful-degrade
+  as 360's own fallback to catalog-only). `ha` (All-products 15-min pattern) is NOT part of that
+  recompute — see `fix_ha()`, which builds it as a straight per-bin sum of `hd`+`h3`+`hV` instead of
+  re-deriving a fresh shift-day from a merged session, because the re-derivation could file a day's
+  activity under an earlier shift-day and make it vanish from "All products" for the day a
+  single-product view correctly shows it on (a pre-existing issue for catalog+360, surfaced by video's
+  sparser activity). Sessions & Breaks Product filter gained a **Video** option; the person popup
+  gained "Videos QCed"/"Verified"/"Rejected" cards (Tool time/Rework%/Tool imgs%/Sec-img/Abandon% stay
+  as catalog-only "—" placeholders, by the requester's choice), a Video series in both popup charts, a
+  Video column in the 15-shift-day table, and a video insights line. Verify real numbers on
+  `/qc_team_performance_staging` before promoting (same promotion step as 360, above) — the row-pairing
+  and verified/rejected-join logic above was reverse engineered from sample exports, not run against
+  production data before shipping to staging.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
 
