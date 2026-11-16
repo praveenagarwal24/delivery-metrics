@@ -102,7 +102,7 @@ Spyne Delivery Metrics dashboard.
   Time spent incl. 360; Accept/Rework/Tool/Abandon stay catalog-only by the user's choice); clicking a chart legend
   item hides that series in both popup charts and recalculates the cards. New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote a staging change: copy the staging template over
   `tools/qc_dashboard_template.html` without the STAGING banner and "(staging)" title.
-- **Video product** (staging only, as of 2026-11-17, not yet promoted). `video.video_qc_logs` is a
+- **Video product** (promoted to the live page 2026-11-17, after review on staging). `video.video_qc_logs` is a
   **status-audit trail**, not one row per task: old_status/updated_status walk a video through
   qc_unassigned → qc_inprogress → qc_done (or back to qc_unassigned on reassignment/rejection). A
   completed QC task is the pair of consecutive rows for the same `video_id` where a row's
