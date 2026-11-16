@@ -59,7 +59,9 @@ small{color:var(--mut)}
 .vcopy{cursor:pointer;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:12px}
 .vcopy:hover{border-color:#8ab4ff}
 table.vintbl{width:100%;border-collapse:collapse;font-size:12px}
-table.vintbl th,table.vintbl td{padding:4px 9px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.vintbl th,table.vintbl td{padding:6px 18px 6px 0;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.vintbl th:first-child,table.vintbl td:first-child{padding-left:4px;width:1%}
+table.vintbl th:last-child,table.vintbl td:last-child{padding-right:6px}
 table.vintbl thead th{position:sticky;top:0;background:var(--card);color:var(--mut);font-weight:600;z-index:1}
 table.vintbl tbody tr:hover{background:rgba(255,255,255,.03)}
 .hm th:first-child{text-align:left}
@@ -212,12 +214,12 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   </div>
 </div>
 
-<div id="vmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;overflow:auto;padding:28px">
-  <div class="card" style="max-width:760px;margin:0 auto;background:var(--card)">
+<div id="vmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60">
+  <div class="card" style="position:absolute;top:0;right:0;bottom:0;width:70%;max-width:none;margin:0;border-radius:0;background:var(--card);overflow:auto;padding:22px 26px;box-shadow:-10px 0 34px rgba(0,0,0,.45)">
     <div class="flex"><h2 id="vm_title" style="margin:0;font-size:17px;color:var(--txt);text-transform:none;letter-spacing:0"></h2>
       <span id="vm_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
     <div id="vm_sub" class="sub" style="margin:4px 0 12px"></div>
-    <div id="vm_body" style="font-size:12.5px;line-height:1.7;color:var(--txt);max-height:62vh;overflow:auto"></div>
+    <div id="vm_body" style="font-size:12.5px;line-height:1.7;color:var(--txt)"></div>
   </div>
 </div>
 
@@ -381,7 +383,7 @@ function renderVins(){
      '<button class="vcopy" onclick="vinCopy(\'sku\',this)">Copy SKU IDs</button>'+
      '<button class="vcopy" onclick="vinCopy(\'ent\',this)">Copy Ent IDs</button>'+
      '<button class="vcopy" onclick="vinCopy(\'team\',this)">Copy Team IDs</button></div>';
-  document.getElementById('vm_body').innerHTML=bar+'<div class="tablewrap" style="max-height:52vh"><table class="vintbl">'+'<thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
+  document.getElementById('vm_body').innerHTML=bar+'<div class="tablewrap" style="max-height:calc(100vh - 160px);overflow:auto"><table class="vintbl">'+'<thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
 }
 tb1.addEventListener('click',e=>{const el=e.target.closest('.vlink');if(el)openVins(el.dataset.uid,el.dataset.vk);});
 document.getElementById('vm_body').addEventListener('click',e=>{const th=e.target.closest('th[data-vs]');if(th&&VST){const k=th.dataset.vs;if(k===VST.sk)VST.asc=!VST.asc;else{VST.sk=k;VST.asc=(k!=='con');}renderVins();}});
