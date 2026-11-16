@@ -4,6 +4,8 @@
     { "email": "raj.tripathi@spyne.ai", "role": "viewer" },
     { "email": "kishor@spyne.ai", "role": "viewer" },
     { "email": "nitin.kumar@spyne.ai", "role": "viewer" },
-    { "email": "ranbir.manoranjan@spyne.ai", "role": "viewer" }
+    { "email": "ranbir.manoranjan@spyne.ai", "role": "viewer" },
+    { "email": "ajay.dev@spyne.ai", "role": "viewer" },
+    { "email": "rohit.chauhan@spyne.ai", "role": "viewer" }
   ]
 }
