@@ -263,15 +263,34 @@ TASKS_VIDEO = ("SELECT uid, toString(id) k, st, en FROM ("
                " FROM video.video_qc_logs WHERE %s)"
                " SELECT uid, id, prev_ts st, created_on en FROM ordered"
                " WHERE updated_status='qc_done' AND prev_status='qc_inprogress' AND prev_uid=uid)" % W_VIDEO)
+# Same pairing as TASKS_VIDEO, but also carries video_id so q_video_day can join video.video
+# for the video's current verified_status (values: 'verified' / 'rejected' / 'none', only
+# meaningful once crm_status='qc_done'). A video reassigned/reprocessed more than once in the
+# window has one row per completed pair, all crediting the SAME final verified_status -- fine
+# for this flat, no-reprocess-split metric, but worth knowing if a reprocessed video's numbers
+# ever look doubled.
+TASKS_VIDEO_WITH_VID = ("SELECT uid, toString(id) k, vid, st, en FROM ("
+               "WITH ordered AS ("
+               "SELECT video_id vid, toString(qc_user_id) uid, updated_status, created_on, id,"
+               " lagInFrame(created_on) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_ts,"
+               " lagInFrame(updated_status) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_status,"
+               " lagInFrame(toString(qc_user_id)) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_uid"
+               " FROM video.video_qc_logs WHERE %s)"
+               " SELECT uid, id, vid, prev_ts st, created_on en FROM ordered"
+               " WHERE updated_status='qc_done' AND prev_status='qc_inprogress' AND prev_uid=uid)" % W_VIDEO)
 
 def q_video_day():
-    # Per user / shift-day: videos QCed (count of completed pairs) and actual QC seconds.
+    # Per user / shift-day: videos QCed (count of completed pairs), actual QC seconds, and how
+    # many of those videos are currently verified / rejected (crm_status='qc_done' + verified_status).
     return ch("""
-WITH ordered AS (SELECT uid, k, st, en, dateDiff('second', lagInFrame(en) OVER (PARTITION BY uid ORDER BY st, k), st) gap FROM (%s)),
-marked AS (SELECT uid, st, en, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
-withday AS (SELECT uid, st, en, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked)
-SELECT uid, d, toUInt64(count()) qced, toUInt64(sum(dateDiff('second',st,en))) secs FROM withday GROUP BY uid, d
-FORMAT JSONCompact""" % (TASKS_VIDEO, SHIFT_GAP))
+WITH ordered AS (SELECT uid, k, st, en, vid, dateDiff('second', lagInFrame(en) OVER (PARTITION BY uid ORDER BY st, k), st) gap FROM (%s)),
+marked AS (SELECT uid, st, en, vid, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+withday AS (SELECT uid, st, en, vid, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked),
+joined AS (SELECT w.uid uid, w.d d, w.st st, w.en en, v.verified_status vs FROM withday w LEFT JOIN video.video v ON w.vid = v.video_id)
+SELECT uid, d, toUInt64(count()) qced, toUInt64(sum(dateDiff('second',st,en))) secs,
+  toUInt64(countIf(vs='verified')) verified, toUInt64(countIf(vs='rejected')) rejected
+FROM joined GROUP BY uid, d
+FORMAT JSONCompact""" % (TASKS_VIDEO_WITH_VID, SHIFT_GAP))
 
 def q_video_hd():
     # Videos QCed per 15-minute bin, on the task's own shift-day (same bucketing as q_tasks_hd).
@@ -410,9 +429,10 @@ def add_360(payload, ctx):
     payload['users'] = list(ctx['users'].values())
 
 def add_video(payload, ctx):
-    """Adds the video product to the payload, in place. Per user: dV {date: [qced, secs]}
-    (qced = videos QCed, secs = actual QC seconds), sV {shift-day: [SES_KEYS]} for video-only
-    sessions, hV {shift-day: [[q, qced]]} for the 15-minute pattern. Also recomputes 'sa'
+    """Adds the video product to the payload, in place. Per user: dV {date: [qced, secs,
+    verified, rejected]} (qced = videos QCed, secs = actual QC seconds, verified/rejected =
+    how many of those videos currently have that verified_status), sV {shift-day: [SES_KEYS]}
+    for video-only sessions, hV {shift-day: [[q, qced]]} for the 15-minute pattern. Also recomputes 'sa'
     (all-products sessions, previously catalog+360 only) to include video, so the "All
     products" Sessions & Breaks table / person popup Active% cover all three products.
     ('ha' is handled separately by fix_ha() -- see there for why.)"""
@@ -437,9 +457,9 @@ def add_video(payload, ctx):
     for u in payload['users']:
         for row in u['ad']: row[1] = didx[old[row[1]]]
         for row in u.get('a3', []): row[1] = didx[old[row[1]]]
-    for uid, d, qced, secs in day:
+    for uid, d, qced, secs, verified, rejected in day:
         if d is None: continue
-        U(uid).setdefault('dV', {})[d] = [qced, secs]
+        U(uid).setdefault('dV', {})[d] = [qced, secs, verified, rejected]
     for r in sesV:
         if r[1] is None: continue
         U(r[0]).setdefault('sV', {})[r[1]] = list(r[2:])

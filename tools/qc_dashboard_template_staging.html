@@ -89,7 +89,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .k4{grid-template-columns:repeat(4,1fr)}
 .pill360{font-size:10px;padding:2px 7px;border-radius:5px;background:#123a2e;color:#5fe0b0;margin-left:4px}
 </style></head><body>
-<div class="stg"><b>STAGING</b> — Video product added: a <b>Video</b> option on the Sessions &amp; Breaks Product filter, a "Videos QCed" card + chart series + daily table column in each person's popup, and video folded into "All products". The live page is <a href="/qc_team_performance" style="color:#f1c40f">/qc_team_performance</a>.</div>
+<div class="stg"><b>STAGING</b> — Video product added: a <b>Video</b> option on the Sessions &amp; Breaks Product filter, "Videos QCed"/"Verified"/"Rejected" cards + chart series + daily table column in each person's popup, and video folded into "All products". The live page is <a href="/qc_team_performance" style="color:#f1c40f">/qc_team_performance</a>.</div>
 <div class="flex">
   <div><h1>QC Team Performance</h1><div class="sub">Source: <code>eventila.qc_performance</code> + <code>360_spin</code> + <code>video.video_qc_logs</code> · <b>SUBMITTED only</b> · IST · <b>“day” = shift-start date</b> (24/7 team — a shift counts on the day it STARTED, even if it ends after midnight)</div></div>
   <small id="gen"></small>
@@ -258,10 +258,12 @@ function ds360time(qc,rp){if(![qc,rp].some(a=>a.some(v=>v>0)))return [];
 function list360(){return DATA.users.map(u=>Object.assign({uid:u.uid,name:u.name,mgr:u.mgr},agg360(u))).filter(x=>x.spins>0||x.rpN>0);}
 
 // ---------- video product ----------
-// dV[date] = [qced, secs]; qced = videos QCed (flat count), secs = actual QC seconds
-// (qc_inprogress -> qc_done on video.video_qc_logs). No reprocess split.
-function aggVideo(u){const a={qced:0,secs:0,days:0};
-  SEL.forEach(d=>{const r=u.dV&&u.dV[d];if(r){a.qced+=r[0]||0;a.secs+=r[1]||0;if(r[0]>0)a.days++;}});
+// dV[date] = [qced, secs, verified, rejected]; qced = videos QCed (flat count), secs = actual
+// QC seconds (qc_inprogress -> qc_done on video.video_qc_logs); verified/rejected = how many of
+// those videos currently have that verified_status (video.video, only set once crm_status is
+// qc_done -- a video still 'none' counts toward qced but not verified or rejected). No reprocess split.
+function aggVideo(u){const a={qced:0,secs:0,verified:0,rejected:0,days:0};
+  SEL.forEach(d=>{const r=u.dV&&u.dV[d];if(r){a.qced+=r[0]||0;a.secs+=r[1]||0;a.verified+=r[2]||0;a.rejected+=r[3]||0;if(r[0]>0)a.days++;}});
   a.h=a.secs/3600; return a;}
 function listVideo(){return DATA.users.map(u=>Object.assign({uid:u.uid,name:u.name,mgr:u.mgr},aggVideo(u))).filter(x=>x.qced>0);}
 
@@ -529,14 +531,17 @@ function openUser(uid){
     const tip={sku:'Catalog SKUs '+n(sub)+' · 360 spins QC’d '+n(a3.spins)+' (360: '+n(a3.edited)+' images edited, '+n(a3.tool)+' tool count)',
       time:'Catalog '+fmtDur((revH+toolH+edH)*3600)+' · 360 QC '+fmtDur(a3.qcS)+' · 360 reprocess '+fmtDur(a3.rpS)+' · video QC '+fmtDur(av.secs)+' (actual)',
       sec:'Catalog: seconds per image · 360: QC seconds per spin (qc_start → qc_done, no reprocess), overall average',
-      video:'Videos QC’d (qc_inprogress → qc_done), '+n(av.qced)+' · actual time '+fmtDur(av.secs)};
+      video:'Videos QC’d (qc_inprogress → qc_done), '+n(av.qced)+' · actual time '+fmtDur(av.secs),
+      verified:'video.video verified_status=\'verified\' (crm_status=\'qc_done\') · '+n(av.qced-av.verified-av.rejected)+' still pending/none',
+      rejected:'video.video verified_status=\'rejected\' (crm_status=\'qc_done\') · '+n(av.qced-av.verified-av.rejected)+' still pending/none'};
     const K=[['Images',...cat(n(imgs),''),''],[show360?(showCat?'SKUs + 360 spins':'360 spins'):'SKUs',(showCat||show360)?n(skuV):'—','',tip.sku],
       [shownN>1?'Time spent (incl. other products)':'Time spent',fmtDur(tH*3600),'',tip.time],['Accept%',...cat(accp.toFixed(1),cls(accp,97,93)),''],['Rework%',...cat(rew.toFixed(2),rew<=3?'g':rew<=6?'w':'b'),''],
       [has360?'Sec/img · spin':'Sec/img',secV,'',tip.sec],['Tool time',...cat(toolH.toFixed(1)+'h',''),''],['Tool imgs%',...cat(toolPct.toFixed(1),''),''],
       [shownN>1?'Active% (all products)':'Active%',act==null?'—':act.toFixed(0),act==null?'':cls(act,80,60),''],['Abandon%',...cat(abr.toFixed(1),abr<=10?'g':abr<=25?'w':'b'),''],
       ['Videos QCed',showVideo?n(av.qced):'—','',tip.video],
+      ['Verified',showVideo?n(av.verified):'—','g',tip.verified],['Rejected',showVideo?n(av.rejected):'—',av.rejected>0?'b':'',tip.rejected],
       ['Reprocess time (spins)',show360?fmtRp(a3.rpS,a3.rpN):'—','','360 spins sent to reprocess: '+n(a3.rpN)+' · actual time qc_start → qc_done, summed']];
-    document.getElementById('um_kpis').innerHTML=K.filter(k=>k[0]!=='Reprocess time (spins)'||has360).filter(k=>k[0]!=='Videos QCed'||hasVideo).map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');};
+    document.getElementById('um_kpis').innerHTML=K.filter(k=>k[0]!=='Reprocess time (spins)'||has360).filter(k=>!['Videos QCed','Verified','Rejected'].includes(k[0])||hasVideo).map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');};
   const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
   SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
   const qLabels=Array.from({length:144},(_,i)=>i%4===0?String(Math.floor(i/4)%24):'');
@@ -571,7 +576,7 @@ function openUser(uid){
   const ins=[];
   if(rank>0)ins.push('Rank <b>#'+rank+'</b> of '+peers.length+' '+u.ut+' by images (selected range).');
   if(a3.spins>0){const l3=list360().sort((x,y)=>y.spins-x.spins);ins.push('360: <b>'+n(a3.spins)+'</b> spins QC\u2019d, rank <b>#'+(l3.findIndex(x=>x.uid===u.uid)+1)+'</b> of '+l3.length+' · QC time <b>'+a3.qcH.toFixed(1)+'h</b>'+(a3.rpH>0?' + reprocess <b>'+fmtDur(a3.rpS)+'</b>':'')+' over '+a3.days+' days.');}
-  if(av.qced>0){const lV=listVideo().sort((x,y)=>y.qced-x.qced);ins.push('Video: <b>'+n(av.qced)+'</b> QC’d, rank <b>#'+(lV.findIndex(x=>x.uid===u.uid)+1)+'</b> of '+lV.length+' · QC time <b>'+av.h.toFixed(1)+'h</b> over '+av.days+' days.');}
+  if(av.qced>0){const lV=listVideo().sort((x,y)=>y.qced-x.qced);ins.push('Video: <b>'+n(av.qced)+'</b> QC’d, rank <b>#'+(lV.findIndex(x=>x.uid===u.uid)+1)+'</b> of '+lV.length+' · QC time <b>'+av.h.toFixed(1)+'h</b> over '+av.days+' days · <b>'+n(av.verified)+'</b> verified, <b>'+n(av.rejected)+'</b> rejected.');}
   if(u.shift){var sf=u.shift;ins.push('Typical shift <b>'+sf.start+':00 → '+sf.end+':00'+(sf.cross>=50?' (+1 day)':'')+'</b> (~'+sf.span+'h), crosses midnight <b>'+sf.cross+'%</b> · '+sf.shifts+' shifts/90d.');}
   ins.push('Time spent <b>'+timeH.toFixed(1)+'h</b> — tool-edit <b>'+toolH.toFixed(1)+'h</b> ('+(timeH?Math.round(100*toolH/timeH):0)+'% of time).');
   ins.push('Tool usage: <b>'+n(a.tool_img)+'</b> images edited in tool ('+toolPct.toFixed(1)+'% of images).');
