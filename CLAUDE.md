@@ -141,6 +141,23 @@ Spyne Delivery Metrics dashboard.
   row/image counts. Safe to run again. Admins: `GUIDELINES_ADMINS` (default kishor@spyne.ai).
 - Optional `LOGIN_LOG_URL` / `LOGIN_LOG_SECRET`: guidelines sign-ins are posted to the Google Sheet as before.
 
+## Production Efficiency (Userwise): /production-efficiency-userwise (efficiency.js)
+
+- Moved here from the standalone AWS app `spyne-ai-agentic-dev/production-efficiency-userwise` (and before
+  that GitHub Pages) on 2026-11-17, so it rides this app's working Google sign-in. Each signed-in user sees
+  **their own** QC / Editor Tool / 360 QC (NK) / Video QC efficiency for the last 48 hours.
+- **Page:** `public/production-efficiency-userwise/index.html` (self-contained, inline CSS/JS). It is served
+  by `efficiency.mountPrivate` (not `express.static`) so a session limited to this page can reach it; it calls
+  `/production-efficiency-userwise/api/me` and `/production-efficiency-userwise/api/data`.
+- **Sign-in:** open to `@spyne.ai` + `@spyne.co.in` (`GUIDELINES_DOMAINS`), **no per-user list** — like Delivery
+  Guidelines. A non-full-access user (e.g. any `@spyne.co.in`) who signs in here gets a session limited to this
+  page (`efficiencyOnly`, confined the same way `guidelinesOnly` is). Full-access users can also open it.
+- **Data (server-to-server):** the page has no Google token. `/api/data` sends the signed-in user's
+  Google-verified **email** plus a shared secret to the Apps Script web app (`GAS_WEBAPP_URL`, default the known
+  `…/exec`), which checks the secret and returns that user's rows. Config: **`EFFICIENCY_DATA_SECRET`** (APP_SECRETS,
+  required — without it `/api/data` returns 500) must match the Apps Script's `EFFICIENCY_DATA_SECRET` Script Property.
+  The Apps Script's old `?token=` path is unchanged. This app discards Google tokens at login, so token-forwarding is not used.
+
 ## VIN Migration: /vin-migration (vinmig.js, vinmig/page.html)
 
 - Moved from the GitHub Pages tool `nandmodi/vin-upload` (2026-11-09). Bulk VIN upload + enterprise

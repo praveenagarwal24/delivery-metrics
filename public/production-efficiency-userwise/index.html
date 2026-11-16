@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Production Efficiency — Userwise</title>
+<style>
+  :root {
+    --violet: #6e1db9;
+    --violet-dark: #4f1387;
+    --ink: #1a1a1f;
+    --paper: #faf9fc;
+    --line: #e6e2ee;
+    --muted: #6b6577;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Inter', -apple-system, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 32px;
+    border-bottom: 1px solid var(--line);
+    background: #fff;
+  }
+  header h1 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0;
+  }
+  header .sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  #user-badge { display: none; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  #user-badge img { width: 28px; height: 28px; border-radius: 50%; }
+  #signout { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 12px; color: var(--muted); }
+  #last-synced { font-size: 12px; color: var(--muted); padding: 2px 10px; border-left: 1px solid var(--line); }
+
+  #gate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 70vh;
+    gap: 16px;
+    text-align: center;
+  }
+  #gate h2 { font-size: 22px; margin: 0; }
+  #gate p { color: var(--muted); margin: 0 0 8px; max-width: 360px; }
+  #gate-error { color: #b3261e; font-size: 13px; display: none; max-width: 360px; }
+
+  main { padding: 28px 32px; display: none; }
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-bottom: 24px;
+    overflow: hidden;
+  }
+  .card h3 {
+    margin: 0;
+    padding: 16px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--line);
+    background: #fbfaff;
+  }
+  .card h3 { display: flex; align-items: center; justify-content: space-between; }
+  .card h3 .accent { color: var(--violet); }
+  .bucket-total-badge {
+    background: var(--violet); color: #fff; font-size: 13px; font-weight: 700;
+    padding: 5px 12px; border-radius: 20px; white-space: nowrap;
+  }
+  .bucket-total-badge .lbl { font-weight: 400; opacity: 0.85; margin-right: 4px; }
+  .table-scroll { max-height: 398px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 20px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; background: #fbfaff; position: sticky; top: 0; cursor: pointer; user-select: none; }
+  th:hover { color: var(--violet); }
+  th .sort-arrow { margin-left: 4px; opacity: 0.6; }
+  tr:last-child td { border-bottom: none; }
+  .empty { padding: 24px 20px; color: var(--muted); font-size: 13px; }
+  .refresh-note { color: var(--muted); font-size: 12px; padding: 0 32px 20px; }
+
+  .filter-bar {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+  }
+  .filter-group { display: flex; flex-direction: column; gap: 4px; }
+  .filter-group label { font-size: 11px; color: var(--muted); }
+  .filter-group .pair { display: flex; gap: 6px; }
+  .filter-bar input[type=date], .filter-bar input[type=time] {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  #apply-filter {
+    background: var(--violet);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #apply-filter:hover { background: var(--violet-dark); }
+  .preset-btn {
+    background: none;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .preset-btn.active { border-color: var(--violet); color: var(--violet); }
+
+  .total-eff {
+    background: linear-gradient(135deg, var(--violet), var(--violet-dark));
+    color: #fff;
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .total-eff .value { font-size: 32px; font-weight: 700; }
+  .total-eff .label { font-size: 13px; opacity: 0.85; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Production Efficiency — Userwise</h1>
+    <div class="sub">Your own QC, editing and video efficiency data</div>
+  </div>
+  <div id="user-badge">
+    <img id="user-avatar" src="" alt="">
+    <span id="user-email"></span>
+    <span id="last-synced"></span>
+    <button id="signout" onclick="handleSignOut()">Sign out</button>
+  </div>
+</header>
+
+<div id="gate">
+  <h2>Loading your data…</h2>
+  <p>Signed in with your Spyne Google account.</p>
+  <div id="gate-error"></div>
+</div>
+
+<main id="app">
+  <div class="filter-bar">
+    <button class="preset-btn" onclick="applyPreset(9)">Last 9h</button>
+    <button class="preset-btn" onclick="applyPreset(24)">Last 24h</button>
+    <button class="preset-btn" onclick="applyPreset(48)">Last 48h</button>
+    <div class="filter-group">
+      <label>Start</label>
+      <div class="pair">
+        <input type="date" id="start-date">
+        <input type="time" id="start-time">
+      </div>
+    </div>
+    <div class="filter-group">
+      <label>End</label>
+      <div class="pair">
+        <input type="date" id="end-date">
+        <input type="time" id="end-time">
+      </div>
+    </div>
+    <button id="apply-filter" onclick="applyCustomRange()">Update filter</button>
+  </div>
+
+  <div class="total-eff">
+    <span class="value" id="total-eff-value">0</span>
+    <span class="label">Total Efficiency (QC + 360 NK + Video QC, selected range)</span>
+  </div>
+
+  <div id="cards"></div>
+  <div class="refresh-note">Data refreshes automatically every 15 minutes. Only the last 48 hours are available.</div>
+</main>
+
+<script>
+// Sign-in is done by the server (server.js): this page only loads once you are signed in.
+// /api/data passes your Google sign-in on to the data service and returns its reply as-is.
+const DATA_URL = '/production-efficiency-userwise/api/data';
+
+const CARD_TITLES = {
+  qc_efficiency: 'QC Efficiency',
+  editor_tool_image_count: 'Editor Tool — Image Count',
+  qc_360_nk: '360 QC Efficiency (NK)',
+  video_qc_efficiency: 'Video QC Efficiency'
+};
+
+// Which column is the row timestamp, per card (must match Code.gs DATE_COLUMNS)
+const DATE_COLUMNS = {
+  qc_efficiency: 'Hourly_Date',
+  editor_tool_image_count: 'Start_Time',
+  qc_360_nk: 'DateValue',
+  video_qc_efficiency: 'Hourly_Date'
+};
+
+// Which column feeds "Total Efficiency" — only the 3 efficiency products, not Editor Tool
+const SUM_FIELDS = {
+  qc_efficiency: 'Sum_Target',
+  qc_360_nk: 'Total_Target_Minutes',
+  video_qc_efficiency: 'Sum_Target'
+};
+
+// Value column to total per-bucket (shown in each card's own header) — includes Editor Tool too
+const BUCKET_SUM_FIELD = {
+  qc_efficiency: 'Sum_Target',
+  editor_tool_image_count: 'Duration',
+  qc_360_nk: 'Total_Target_Minutes',
+  video_qc_efficiency: 'Sum_Target'
+};
+
+let currentFiltered = null; // last filtered dataset, kept so sorting doesn't need to re-filter
+let sortState = {}; // { cardKey: { col, dir } }
+
+let refreshTimer = null;
+let syncTickTimer = null;
+let lastPullAt = null;
+let rawData = null; // full last-48h dataset from the backend, unfiltered
+
+function renderLastSynced() {
+  const el = document.getElementById('last-synced');
+  if (!lastPullAt) { el.textContent = ''; return; }
+  const mins = Math.max(0, Math.round((Date.now() - lastPullAt.getTime()) / 60000));
+  const timeStr = lastPullAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const ago = mins < 1 ? 'just now' : mins === 1 ? '1 min ago' : mins + ' min ago';
+  el.textContent = 'Data as of ' + timeStr + ' (' + ago + ')';
+}
+
+window.onload = function () {
+  fetch('/production-efficiency-userwise/api/me')
+    .then(function (r) { return r.json(); })
+    .then(function (me) {
+      document.getElementById('user-avatar').src = me.picture || '';
+      document.getElementById('user-email').textContent = me.email || '';
+      document.getElementById('user-badge').style.display = 'flex';
+    })
+    .catch(function () {});
+  loadData();
+  refreshTimer = setInterval(loadData, 15 * 60 * 1000);
+};
+
+function handleSignOut() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  if (syncTickTimer) { clearInterval(syncTickTimer); syncTickTimer = null; }
+  window.location.href = '/api/auth/logout';
+}
+
+function loadData() {
+  const errEl = document.getElementById('gate-error');
+  errEl.style.display = 'none';
+  fetch(DATA_URL)
+    .then(function (r) {
+      // Session gone (expired, or the server restarted): sign in again and come back here.
+      if (r.status === 401) { window.location.href = '/api/auth/login'; throw new Error('signed out'); }
+      return r.json();
+    })
+    .then(function (res) {
+      if (res.error) {
+        errEl.textContent = res.error;
+        errEl.style.display = 'block';
+        document.getElementById('gate').style.display = 'flex';
+        document.getElementById('app').style.display = 'none';
+        return;
+      }
+      document.getElementById('gate').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      rawData = res.data;
+      lastPullAt = res.lastPullAt ? new Date(res.lastPullAt) : null;
+      renderLastSynced();
+      if (!syncTickTimer) syncTickTimer = setInterval(renderLastSynced, 30 * 1000);
+      applyPreset(9); // default view: last 9 hours
+    })
+    .catch(function () {
+      errEl.textContent = 'Could not reach the data service. Try again shortly.';
+      errEl.style.display = 'block';
+    });
+}
+
+function setRangeInputs(start, end) {
+  function datePart(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function timePart(d) { return d.toTimeString().slice(0, 5); }
+  document.getElementById('start-date').value = datePart(start);
+  document.getElementById('start-time').value = timePart(start);
+  document.getElementById('end-date').value = datePart(end);
+  document.getElementById('end-time').value = timePart(end);
+}
+
+function applyPreset(hours) {
+  const end = new Date();
+  const start = new Date(end.getTime() - hours * 60 * 60 * 1000);
+  setRangeInputs(start, end);
+  document.querySelectorAll('.preset-btn').forEach(function (b) { b.classList.remove('active'); });
+  const idx = [9, 24, 48].indexOf(hours);
+  if (idx !== -1) document.querySelectorAll('.preset-btn')[idx].classList.add('active');
+  filterAndRender(start, end);
+}
+
+function applyCustomRange() {
+  const start = new Date(document.getElementById('start-date').value + 'T' + document.getElementById('start-time').value);
+  const end = new Date(document.getElementById('end-date').value + 'T' + document.getElementById('end-time').value);
+  document.querySelectorAll('.preset-btn').forEach(function (b) { b.classList.remove('active'); });
+  filterAndRender(start, end);
+}
+
+function filterAndRender(start, end) {
+  if (!rawData) return;
+  const filtered = {};
+  Object.keys(CARD_TITLES).forEach(function (key) {
+    const rows = rawData[key] || [];
+    const dateCol = DATE_COLUMNS[key];
+    filtered[key] = rows.filter(function (r) {
+      const d = new Date(r[dateCol]);
+      return !isNaN(d) && d >= start && d <= end;
+    });
+  });
+
+  let totalEff = 0;
+  Object.keys(SUM_FIELDS).forEach(function (key) {
+    (filtered[key] || []).forEach(function (r) {
+      const v = parseFloat(r[SUM_FIELDS[key]]);
+      if (!isNaN(v)) totalEff += v;
+    });
+  });
+  document.getElementById('total-eff-value').textContent = totalEff.toFixed(2);
+
+  currentFiltered = filtered;
+  renderCards(filtered);
+}
+
+function formatIST(value) {
+  if (!value) return value;
+  const d = new Date(value);
+  if (isNaN(d)) return value;
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true
+  }) + ' IST';
+}
+
+function compareValues(a, b) {
+  const isoLike = /^\d{4}-\d{2}-\d{2}/;
+  if (a && b && isoLike.test(String(a)) && isoLike.test(String(b))) {
+    const da = new Date(a), db = new Date(b);
+    if (!isNaN(da) && !isNaN(db)) return da - db;
+  }
+  const na = parseFloat(a), nb = parseFloat(b);
+  const bothNumeric = a !== '' && b !== '' && a != null && b != null && !isNaN(na) && !isNaN(nb);
+  if (bothNumeric) return na - nb;
+  return String(a == null ? '' : a).localeCompare(String(b == null ? '' : b));
+}
+
+function sortCard(key, col) {
+  const s = sortState[key] || { col: null, dir: 1 };
+  if (s.col === col) { s.dir = -s.dir; } else { s.col = col; s.dir = 1; }
+  sortState[key] = s;
+  renderCards(currentFiltered);
+}
+
+function renderCards(data) {
+  const container = document.getElementById('cards');
+  container.innerHTML = '';
+  Object.keys(CARD_TITLES).forEach(function (key) {
+    let rows = (data[key] || []).slice();
+
+    const s = sortState[key];
+    if (s && s.col) {
+      rows.sort(function (r1, r2) { return compareValues(r1[s.col], r2[s.col]) * s.dir; });
+    }
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    const title = document.createElement('h3');
+
+    let totalHtml = '';
+    const sumField = BUCKET_SUM_FIELD[key];
+    if (sumField && rows.length) {
+      const total = rows.reduce(function (acc, r) {
+        const v = parseFloat(r[sumField]);
+        return acc + (isNaN(v) ? 0 : v);
+      }, 0);
+      totalHtml = '<span class="bucket-total-badge"><span class="lbl">Total</span>' + total.toFixed(2) + '</span>';
+    }
+    title.innerHTML = '<span>' + CARD_TITLES[key] + ' <span class="accent">· ' + rows.length + ' rows</span></span>' + totalHtml;
+    card.appendChild(title);
+
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No data for this card in the selected range.';
+      card.appendChild(empty);
+    } else {
+      const scrollWrap = document.createElement('div');
+      scrollWrap.className = 'table-scroll';
+      const table = document.createElement('table');
+      const headers = Object.keys(rows[0]);
+      const thead = document.createElement('tr');
+      headers.forEach(function (h) {
+        const th = document.createElement('th');
+        th.textContent = h;
+        if (s && s.col === h) {
+          const arrow = document.createElement('span');
+          arrow.className = 'sort-arrow';
+          arrow.textContent = s.dir === 1 ? '▲' : '▼';
+          th.appendChild(arrow);
+        }
+        th.onclick = function () { sortCard(key, h); };
+        thead.appendChild(th);
+      });
+      table.appendChild(thead);
+      rows.forEach(function (row) {
+        const tr = document.createElement('tr');
+        headers.forEach(function (h) {
+          const td = document.createElement('td');
+          td.textContent = (h === DATE_COLUMNS[key]) ? formatIST(row[h]) : row[h];
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+      scrollWrap.appendChild(table);
+      card.appendChild(scrollWrap);
+    }
+    container.appendChild(card);
+  });
+}
+</script>
+</body>
+</html>

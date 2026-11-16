@@ -28,6 +28,7 @@ const cost = require('./cost');
 const live = require('./live');
 const dm360 = require('./dm360');
 const guidelines = require('./guidelines');
+const efficiency = require('./efficiency');
 const vinassignTokens = require('./vinassign_tokens');
 const { execFile } = require('child_process');
 
@@ -267,7 +268,7 @@ app.get('/api/auth/login', function (req, res) {
   // Guidelines and /vin-assign allow non-spyne.ai emails that are on an access list,
   // so don't narrow Google's account picker to one domain for those.
   var rt = req.session.returnTo || '';
-  var anyDomain = forGuidelines(rt) || rt.indexOf('/vin-assign') === 0 || HAS_CROSS_DOMAIN_ALLOWED;
+  var anyDomain = forGuidelines(rt) || efficiency.matches(rt) || rt.indexOf('/vin-assign') === 0 || HAS_CROSS_DOMAIN_ALLOWED;
   if (!anyDomain) opts.hd = config.GOOGLE_ALLOWED_DOMAIN;
   const url = oauth.generateAuthUrl(opts);
   res.redirect(url);
@@ -294,6 +295,8 @@ app.get('/api/auth/callback/google', async function (req, res) {
     if (!p.email_verified) return res.status(403).send('Your Google email is not verified.');
     // Delivery Guidelines: any @spyne.ai / @spyne.co.in account, whatever the dashboard lists say
     const guidelinesOk = forGuidelines(req.session.returnTo) && GUIDELINES_DOMAINS.indexOf(domain) >= 0;
+    // Production Efficiency (Userwise): open to @spyne.ai / @spyne.co.in, no per-user list (like guidelines)
+    const efficiencyOk = efficiency.matches(req.session.returnTo) && GUIDELINES_DOMAINS.indexOf(domain) >= 0;
     const fullAccess = (domain === String(config.GOOGLE_ALLOWED_DOMAIN).toLowerCase() || emailAllowedAnywhere(email)) &&
       !(ALLOWED_EMAILS.length && ALLOWED_EMAILS.indexOf(email) < 0) &&
       !(ENFORCE_ACCESS_LIST && !emailAllowedAnywhere(email));
@@ -301,6 +304,13 @@ app.get('/api/auth/callback/google', async function (req, res) {
       req.session.user = { email: email, name: p.name || email, guidelinesOnly: true };
       const to = req.session.returnTo; req.session.returnTo = undefined;
       logGuidelinesLogin(email, p.name);
+      return res.redirect(to);
+    }
+    // A non-full-access user (e.g. any @spyne.co.in) who came for the efficiency page gets a
+    // session limited to it, just like guidelinesOnly.
+    if (efficiencyOk && !fullAccess) {
+      req.session.user = { email: email, name: p.name || email, efficiencyOnly: true };
+      const to = req.session.returnTo; req.session.returnTo = undefined;
       return res.redirect(to);
     }
     // A verified Spyne-domain user heading to /vin-assign who isn't approved yet gets a
@@ -332,7 +342,7 @@ app.get('/api/auth/callback/google', async function (req, res) {
     let dest = (req.session && typeof req.session.returnTo === 'string' && req.session.returnTo.charAt(0) === '/')
       ? req.session.returnTo : '/';
     if (guidelinesOk) logGuidelinesLogin(email, p.name);
-    else if (!emailAllowedForPage(email, pageForPath(dest))) dest = firstAllowedPath(email);
+    else if (!efficiency.matches(dest) && !emailAllowedForPage(email, pageForPath(dest))) dest = firstAllowedPath(email);
     req.session.returnTo = undefined;
     res.redirect(dest);
   } catch (e) {
@@ -363,8 +373,9 @@ vinmig.mount(app, config);
 
 app.use(function requireAuth(req, res, next) {
   if (req.session && req.session.user && req.session.user.email) return next();
-  // the guidelines page's own requests get a 401 (the page reloads into sign-in), not a redirect
+  // the guidelines / efficiency pages' own requests get a 401 (the page reloads into sign-in), not a redirect
   if (req.path.indexOf(guidelines.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
+  if (req.path.indexOf(efficiency.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   // Remember where they were headed so the callback can send them back.
   if (req.method === 'GET') req.session.returnTo = req.originalUrl;
   return res.redirect('/api/auth/login');
@@ -373,6 +384,11 @@ app.use(function requireAuth(req, res, next) {
 /* ----- Delivery Guidelines (guidelines/): any signed-in user, before the per-page lists ----- */
 
 guidelines.mountPrivate(app, config);
+
+/* ----- Production Efficiency (Userwise): page + per-user data (efficiency.js) -----
+   Mounted here (after the gate, before the per-page lists) so an efficiency-only session
+   can reach its own page while being kept out of everything else. */
+efficiency.mountPrivate(app, config);
 
 /* ----- /index: a directory of every page, filtered to what this user may open ----- */
 // Links live in public/index-links.json (edit + redeploy to add more). A link with a
@@ -391,7 +407,7 @@ function renderIndex(user, origin) {
   const email = user.email;
   const canSee = function (l) {
     if (!l.page) return true;
-    if (user.guidelinesOnly) return false;
+    if (user.guidelinesOnly || user.efficiencyOnly) return false;
     return emailAllowedForPage(email, l.page);
   };
   // Book-style index: one flat table (no section headings; sections in the JSON only
@@ -485,7 +501,9 @@ function deniedHtml(email, page, links) {
 // gets the dashboard's own "not on the access list" answer for every other page, as if it had
 // signed in there (no redirect: the per-page gate below would loop on "/" for such a user).
 app.use(function (req, res, next) {
-  if (!req.session.user.guidelinesOnly) return next();
+  // efficiency-only sessions reach their own page above (efficiency.mountPrivate); here they are,
+  // like guidelines-only sessions, kept out of every other page.
+  if (!req.session.user.guidelinesOnly && !req.session.user.efficiencyOnly) return next();
   if (req.method === 'GET' && req.accepts('html')) {
     return res.status(403).send(deniedHtml(req.session.user.email, pageForPath(req.path), ''));
   }
