@@ -1,8 +1,9 @@
 {
-  "_help": "Links shown at /index. Add an entry to a section's links. 'page' = access-list key in server.js PAGES (main, catalog, qc, vinassign, vinassignadmin); the link is shown only to users on that list. Omit 'page' to show it to every signed-in user. Redeploy after editing.",
-  "sections": [
+  "_help": "Links shown at /index, one list per tab (tabs appear in this order). Each link: title, href, desc, optional 'page' = access-list key in server.js PAGES (main, catalog, qc, vinassign, vinassignadmin) to show it only to users on that list; omit 'page' to show it to every signed-in user. Commit to aws-prod to deploy.",
+  "tabs": [
     {
-      "title": "Delivery Metrics",
+      "id": "dashboards",
+      "title": "Dashboards",
       "links": [
         {
           "title": "Delivery Metrics — Images",
@@ -37,12 +38,7 @@
           "title": "VIN Migration",
           "href": "/vin-migration",
           "desc": "Upload/migrate VINs and check or update SKU/image CRM status, with your Spyne console login."
-        }
-      ]
-    },
-    {
-      "title": "Other Spyne apps",
-      "links": [
+        },
         {
           "title": "QC Cost Dashboard",
           "href": "https://qc-cost-dashboard.spyne.ai",
@@ -114,6 +110,16 @@
           "desc": "VIN inventory dashboard (vin-tracker)."
         }
       ]
+    },
+    {
+      "id": "sheets",
+      "title": "Sheets",
+      "links": []
+    },
+    {
+      "id": "metabase",
+      "title": "Metabase Dashboards",
+      "links": []
     }
   ]
 }

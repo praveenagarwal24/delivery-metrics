@@ -400,61 +400,133 @@ function escHtml(v) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
   });
 }
+// Spyne logo (wordmark recoloured to currentColor so it follows the theme), inlined once.
+let SPYNE_LOGO = '';
+try { SPYNE_LOGO = fs.readFileSync(path.join(__dirname, 'public', 'spyne-logo.svg'), 'utf8').replace(/<\?xml[^>]*>/, '').trim(); }
+catch (e) { console.warn('[index] spyne-logo.svg missing: ' + e.message); }
+
 function renderIndex(user, origin) {
-  let cfg = { sections: [] };
+  let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'index-links.json'), 'utf8')); }
   catch (e) { console.error('[index] could not read index-links.json: ' + e.message); }
+  // `tabs` (current) or legacy `sections` (all folded into one Dashboards tab).
+  let tabs = cfg.tabs;
+  if (!Array.isArray(tabs)) {
+    tabs = [{ id: 'dashboards', title: 'Dashboards', links: [].concat.apply([], (cfg.sections || []).map(function (s) { return s.links || []; })) }];
+  }
   const email = user.email;
   const canSee = function (l) {
     if (!l.page) return true;
-    if (user.guidelinesOnly || user.efficiencyOnly) return false;
+    if (user.guidelinesOnly) return false;
     return emailAllowedForPage(email, l.page);
   };
-  // Book-style index: one flat table (no section headings; sections in the JSON only
-  // set the order), numbered over the links this user can see.
-  let sl = 0;
-  const rows = (cfg.sections || []).map(function (sec) {
-    const links = (sec.links || []).filter(canSee);
-    if (!links.length) return '';
-    return links.map(function (l) {
-      const ext = /^https?:\/\//i.test(l.href);
-      const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
-      const tgt = ' target="_blank" rel="noopener"'; // every link opens in a new tab
-      sl += 1;
-      return '<tr><td class="sl">' + sl + '</td>'
-        + '<td class="nm"><a href="' + escHtml(full) + '"' + tgt + '>' + escHtml(l.title) + '</a></td>'
-        + '<td class="d">' + escHtml(l.desc) + '</td>'
-        + '<td class="u"><a href="' + escHtml(full) + '"' + tgt + '>' + escHtml(full) + '</a></td></tr>';
-    }).join('');
+  const extIcon = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const vis = tabs.map(function (t, i) {
+    return { id: String(t.id || ('tab' + i)).replace(/[^\w-]/g, ''), title: t.title || ('Tab ' + (i + 1)), links: (t.links || []).filter(canSee) };
+  });
+  const tabBtns = vis.map(function (t, i) {
+    return '<button class="tab" role="tab" id="t-' + t.id + '" data-tab="' + t.id + '" aria-controls="p-' + t.id + '" aria-selected="' + (i === 0) + '">'
+      + escHtml(t.title) + '<span class="count">' + t.links.length + '</span></button>';
   }).join('');
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Index</title><style>'
-    + ':root{--bg:#fff;--ink:#14171c;--mute:#5d6470;--line:#e3e6eb;--head:#f3f4f7;--acc:#3b5bdb}'
-    + '@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#9aa1ad;--line:#262a33;--head:#171a20;--acc:#8199ff}}'
-    + '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}'
-    + 'html,body{height:100%}.wrap{max-width:1180px;margin:0 auto;padding:28px 16px 0;height:100vh;height:100dvh;display:flex;flex-direction:column}.scroll{flex:1;min-height:0;overflow:auto;padding-bottom:40px}'
-    + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}'
-    + 'h1{margin:0;font-size:24px}.who{color:var(--mute);font-size:13px}.who a{color:var(--mute)}'
+  const panels = vis.map(function (t, i) {
+    let body;
+    if (!t.links.length) {
+      body = '<div class="empty"><div class="empty-t">No ' + escHtml(t.title.toLowerCase()) + ' added yet</div>'
+        + '<div class="empty-d">Links added to this tab will show up here.</div></div>';
+    } else {
+      body = '<table><thead><tr><th class="sl">Sl. No.</th><th>Name</th><th>Description</th><th>Link</th></tr></thead><tbody>'
+        + t.links.map(function (l, k) {
+          const ext = /^https?:\/\//i.test(l.href);
+          const full = ext ? l.href : origin + (l.href.charAt(0) === '/' ? '' : '/') + l.href;
+          let host = '';
+          try { host = new URL(full).host.replace(/\.spyne\.ai$/, ''); } catch (e) {}
+          const a = ' href="' + escHtml(full) + '" target="_blank" rel="noopener"';
+          const hay = (l.title + ' ' + (l.desc || '') + ' ' + full).toLowerCase();
+          return '<tr data-q="' + escHtml(hay) + '"><td class="sl">' + (k + 1) + '</td>'
+            + '<td class="nm"><a' + a + '>' + escHtml(l.title) + '</a>' + (host ? '<span class="host">' + escHtml(host) + '</span>' : '') + '</td>'
+            + '<td class="d">' + escHtml(l.desc) + '</td>'
+            + '<td class="u"><a' + a + '>' + escHtml(full) + extIcon + '</a></td></tr>';
+        }).join('')
+        + '</tbody></table><div class="nores" hidden>No matches in this tab.</div>';
+    }
+    return '<section class="panel" role="tabpanel" id="p-' + t.id + '" aria-labelledby="t-' + t.id + '"' + (i === 0 ? '' : ' hidden') + '>' + body + '</section>';
+  }).join('');
+
+  const css = ''
+    + ':root{--bg:#f5f6fa;--surface:#fff;--ink:#0f1221;--mute:#5b6175;--faint:#8a90a3;--line:#e6e8ef;--hover:#f3f4fa;--link:#2f5bea;--chip:#eef1fb;'
+    + '--brand:linear-gradient(90deg,#FF003D 0%,#FF7700 25%,#FFCC00 50%,#00C488 75%,#01C6DC 100%)}'
+    + '@media (prefers-color-scheme:dark){:root{--bg:#0d0f17;--surface:#151826;--ink:#eceef5;--mute:#a3a9bc;--faint:#7b8197;--line:#262a3b;--hover:#1c2031;--link:#86a3ff;--chip:#20253a}}'
+    + '*{box-sizing:border-box}html,body{height:100%}'
+    + 'body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}'
+    + '.app{height:100vh;height:100dvh;display:flex;flex-direction:column}'
+    + '.strip{height:3px;background:var(--brand);flex:none}'
+    + '.top{flex:none;background:var(--surface);border-bottom:1px solid var(--line)}'
+    + '.in{max-width:1200px;margin:0 auto;padding:0 20px}'
+    + '.bar{display:flex;align-items:center;gap:16px;padding:14px 0}'
+    + '.logo{display:flex;align-items:center;color:var(--ink)}.logo svg{height:30px;width:auto;display:block}'
+    + '.sep{width:1px;height:26px;background:var(--line)}'
+    + '.ttl{display:flex;flex-direction:column;line-height:1.2}.ttl b{font-size:16px;font-weight:650}.ttl span{font-size:12.5px;color:var(--mute)}'
+    + '.who{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute)}'
+    + '.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:12px;color:var(--surface);background:var(--ink);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px #01C6DC}'
+    + '.who a{color:var(--mute);text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:7px}.who a:hover{color:var(--ink);border-color:var(--faint)}'
+    + '.nav{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}'
+    + '.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}'
+    + '.tab{appearance:none;background:none;border:0;cursor:pointer;font:inherit;font-weight:550;color:var(--mute);padding:10px 12px 12px;position:relative;white-space:nowrap;display:flex;align-items:center;gap:8px}'
+    + '.tab:hover{color:var(--ink)}.tab[aria-selected="true"]{color:var(--ink)}'
+    + '.tab[aria-selected="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--brand)}'
+    + '.tab:focus-visible{outline:2px solid var(--link);outline-offset:-2px;border-radius:6px}'
+    + '.count{font-size:11.5px;font-weight:600;background:var(--chip);color:var(--mute);border-radius:999px;padding:1px 8px;font-variant-numeric:tabular-nums}'
+    + '.search{margin-left:auto;margin-bottom:8px;position:relative}'
+    + '.search input{font:inherit;font-size:13.5px;width:260px;max-width:100%;padding:7px 12px 7px 32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}'
+    + '.search input:focus{outline:none;border-color:var(--link);background:var(--surface)}'
+    + '.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--faint)}'
+    + '.main{flex:1;min-height:0;overflow:auto}'
+    + '.main .in{padding-top:20px;padding-bottom:40px}'
+    + '.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:clip}'
     + 'table{width:100%;border-collapse:collapse}'
-    + 'thead th{position:sticky;top:0;z-index:1;background:var(--bg);box-shadow:inset 0 -2px 0 var(--line);white-space:nowrap;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;padding:8px 12px;border-bottom:2px solid var(--line)}'
-    + 'td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}'
-    + 'tr.sec th{text-align:left;background:var(--head);font-size:13px;font-weight:700;padding:9px 12px;border-bottom:1px solid var(--line)}'
-    + 'tbody tr:not(.sec):hover td{background:var(--head)}'
-    + 'td.sl{width:72px;text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}'
-    + 'td.nm{width:210px;font-weight:600;white-space:nowrap}td.nm a{color:var(--ink);text-decoration:none}td.nm a:hover{color:var(--acc);text-decoration:underline}'
+    + 'thead th{position:sticky;top:0;z-index:1;background:var(--surface);box-shadow:inset 0 -1px 0 var(--line);text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:600;padding:11px 14px;white-space:nowrap}'
+    + 'td{padding:12px 14px;border-top:1px solid var(--line);vertical-align:top}tbody tr:first-child td{border-top:0}'
+    + 'tbody tr:hover td{background:var(--hover)}'
+    + '.sl{width:78px;text-align:right;color:var(--faint);font-variant-numeric:tabular-nums}'
+    + 'td.nm{width:250px}td.nm a{color:var(--ink);font-weight:600;text-decoration:none}td.nm a:hover{color:var(--link)}'
+    + '.host{display:block;font-size:12px;color:var(--faint);margin-top:2px}'
     + 'td.d{color:var(--mute)}'
-    + 'td.u{white-space:nowrap;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}td.u a{color:var(--acc)}'
-    + '@media (max-width:760px){thead{display:none}table,tbody,tr,td{display:block;width:auto!important}'
-    + 'tr:not(.sec){display:grid;grid-template-columns:36px minmax(0,1fr);padding:8px 0;border-bottom:1px solid var(--line)}'
-    + 'tr:not(.sec) td{border:0;padding:2px 8px;white-space:normal;min-width:0}tr:not(.sec) td.u{word-break:break-all}.who{font-size:12px}td.sl{grid-row:span 3;text-align:right}td.nm,td.d,td.u{grid-column:2}'
-    + 'tr.sec th{display:block}}'
-    + '.empty{color:var(--mute);margin-top:24px}'
-    + '</style></head><body><div class="wrap"><header><h1>Delivery Index</h1>'
-    + '<span class="who">' + escHtml(email) + ' · <a href="/api/auth/logout">Sign out</a></span></header>'
-    + (rows ? '<div class="scroll"><table><thead><tr><th style="text-align:right">Sl. No.</th><th>Page</th><th>Description</th><th>Link</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-      : '<p class="empty">No pages are available for your account yet.</p>')
-    + '</div></body></html>';
+    + 'td.u{white-space:nowrap}td.u a{color:var(--link);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;text-decoration:none;display:inline-flex;align-items:center;gap:6px}td.u a:hover{text-decoration:underline}'
+    + '.ic{width:12px;height:12px;flex:none;opacity:.7}'
+    + '.empty{padding:56px 20px;text-align:center}.empty-t{font-weight:600;margin-bottom:4px}.empty-d{color:var(--mute);font-size:13.5px}'
+    + '.nores{padding:28px;text-align:center;color:var(--mute)}'
+    + '@media (max-width:820px){.sep,.ttl span{display:none}.who span.em{display:none}.search{margin-left:0;width:100%}.search input{width:100%}'
+    + 'thead{display:none}table,tbody,tr,td{display:block;width:auto!important}'
+    + 'tr{display:grid!important;grid-template-columns:34px minmax(0,1fr);padding:10px 4px;border-top:1px solid var(--line)}tbody tr:first-child{border-top:0}'
+    + 'td{border:0!important;padding:2px 8px;white-space:normal!important;min-width:0}td.sl{grid-row:span 3;text-align:right}td.nm,td.d,td.u{grid-column:2}td.u a{word-break:break-all}}';
+
+  const js = ''
+    + '(function(){var tabs=[].slice.call(document.querySelectorAll(".tab")),q=document.getElementById("q");'
+    + 'function show(id,push){var ok=tabs.some(function(t){return t.dataset.tab===id});if(!ok)id=tabs[0]&&tabs[0].dataset.tab;'
+    + 'tabs.forEach(function(t){var on=t.dataset.tab===id;t.setAttribute("aria-selected",on);t.tabIndex=on?0:-1;document.getElementById("p-"+t.dataset.tab).hidden=!on});'
+    + 'if(push&&history.replaceState)history.replaceState(null,"","#"+id);filter()}'
+    + 'function filter(){var v=(q.value||"").trim().toLowerCase();document.querySelectorAll(".panel").forEach(function(p){var rows=p.querySelectorAll("tbody tr"),n=0;'
+    + 'rows.forEach(function(r){var m=!v||r.dataset.q.indexOf(v)>=0;r.hidden=!m;if(m)n++});var nr=p.querySelector(".nores");if(nr)nr.hidden=n>0||!rows.length})}'
+    + 'tabs.forEach(function(t,i){t.addEventListener("click",function(){show(t.dataset.tab,true)});'
+    + 't.addEventListener("keydown",function(e){var d=e.key==="ArrowRight"?1:e.key==="ArrowLeft"?-1:0;if(!d)return;var n=tabs[(i+d+tabs.length)%tabs.length];n.focus();show(n.dataset.tab,true)})});'
+    + 'q.addEventListener("input",filter);document.addEventListener("keydown",function(e){if(e.key==="/"&&document.activeElement!==q){e.preventDefault();q.focus()}});'
+    + 'show(location.hash.slice(1),false)})();';
+
+  const initial = escHtml(String(email || '?').charAt(0).toUpperCase());
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Index · Spyne</title>'
+    + '<link rel="icon" href="/spyne-logo.svg"><style>' + css + '</style></head><body><div class="app">'
+    + '<div class="strip"></div><header class="top"><div class="in">'
+    + '<div class="bar"><span class="logo" aria-label="Spyne">' + SPYNE_LOGO + '</span><span class="sep"></span>'
+    + '<div class="ttl"><b>Delivery Index</b><span>Every delivery tool, sheet and report in one place</span></div>'
+    + '<div class="who"><span class="av">' + initial + '</span><span class="em">' + escHtml(email) + '</span><a href="/api/auth/logout">Sign out</a></div></div>'
+    + '<div class="nav"><div class="tabs" role="tablist" aria-label="Link groups">' + tabBtns + '</div>'
+    + '<label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m11 11 3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+    + '<input id="q" type="search" placeholder="Search links  ( / )" aria-label="Search links" autocomplete="off"></label></div>'
+    + '</div></header><main class="main"><div class="in">' + panels + '</div></main></div>'
+    + '<script>' + js + '</script></body></html>';
 }
+
 app.get(['/index', '/index/'], function (req, res) {
   res.set('Cache-Control', 'no-cache');
   res.type('html').send(renderIndex(req.session.user, req.protocol + '://' + req.get('host')));
