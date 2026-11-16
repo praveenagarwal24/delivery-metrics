@@ -102,6 +102,22 @@ Spyne Delivery Metrics dashboard.
   Time spent incl. 360; Accept/Rework/Tool/Abandon stay catalog-only by the user's choice); clicking a chart legend
   item hides that series in both popup charts and recalculates the cards. New session queries order ties by row id, like the catalog ones. Same `qc` access list (path prefix). To promote a staging change: copy the staging template over
   `tools/qc_dashboard_template.html` without the STAGING banner and "(staging)" title.
+- **Video product** (staging only, as of 2026-11-17, not yet promoted). `video.video_qc_logs` is a
+  **status-audit trail**, not one row per task: old_status/updated_status walk a video through
+  qc_unassigned → qc_inprogress → qc_done (or back to qc_unassigned on reassignment/rejection). A
+  completed QC task is the pair of consecutive rows for the same `video_id` where a row's
+  old_status='qc_inprogress' → updated_status='qc_done' immediately follows the row that set it to
+  qc_inprogress, same `qc_user_id` on both — start = the earlier row's `created_on`, end = the qc_done
+  row's `created_on` (see `TASKS_VIDEO` in `build_qc_dashboard.py`). "Video QCed" is a **flat count**
+  of these pairs; no reprocess/rework split (unlike 360). Per user: `dV` {date: [qced, secs]}, `sV`
+  {shift-day: [SES_KEYS]} (video-only sessions), `hV` {shift-day: [[q, qced]]} (15-min pattern). `sa`/`ha`
+  (All-products sessions/pattern) are recomputed in `add_video()` to include video alongside catalog +
+  360 — if the video build fails, they fall back to catalog+360 (same graceful-degrade as 360's own
+  fallback to catalog-only). Sessions & Breaks Product filter gained a **Video** option; the person
+  popup gained a "Videos QCed" card, a Video series in both popup charts, a Video column in the
+  15-shift-day table, and a video insights line. Verify real numbers on `/qc_team_performance_staging`
+  before promoting (same promotion step as 360, above) — the row-pairing logic above was reverse
+  engineered from a sample export and not run against production data before shipping to staging.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
 

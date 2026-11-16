@@ -207,6 +207,38 @@ TASKS_360 = ("SELECT DISTINCT qc_user_id uid, toString(id) k, qc_start_time st, 
              "AND qc_done_time>=qc_start_time AND " + W360)
 TASKS_ALL = "%s UNION ALL %s" % (CAT_TASKS, TASKS_360)
 
+# ---------- video product ----------
+# video.video_qc_logs is a status-audit trail (one row per status transition on a video,
+# not one row per QC task): old_status/updated_status walk qc_unassigned -> qc_inprogress ->
+# qc_done (or back to qc_unassigned on reassignment/rejection). A completed QC task is the
+# pair of consecutive rows, same video_id, where a row's old_status='qc_inprogress' ->
+# updated_status='qc_done' immediately follows the row that set it to qc_inprogress (same
+# qc_user_id on both) -- start = that earlier row's created_on, end = the qc_done row's
+# created_on. "Video QCed" is a flat count of these pairs; no reprocess/rework split.
+W_VIDEO = "created_on >= now() - INTERVAL %d DAY" % WINDOW_DAYS
+TASKS_VIDEO = ("SELECT uid, toString(id) k, st, en FROM ("
+               "WITH ordered AS ("
+               "SELECT video_id, toString(qc_user_id) uid, updated_status, created_on, id,"
+               " lagInFrame(created_on) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_ts,"
+               " lagInFrame(updated_status) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_status,"
+               " lagInFrame(toString(qc_user_id)) OVER (PARTITION BY video_id ORDER BY created_on, id) prev_uid"
+               " FROM video.video_qc_logs WHERE %s)"
+               " SELECT uid, id, prev_ts st, created_on en FROM ordered"
+               " WHERE updated_status='qc_done' AND prev_status='qc_inprogress' AND prev_uid=uid)" % W_VIDEO)
+
+def q_video_day():
+    # Per user / shift-day: videos QCed (count of completed pairs) and actual QC seconds.
+    return ch("""
+WITH ordered AS (SELECT uid, k, st, en, dateDiff('second', lagInFrame(en) OVER (PARTITION BY uid ORDER BY st, k), st) gap FROM (%s)),
+marked AS (SELECT uid, st, en, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+withday AS (SELECT uid, st, en, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked)
+SELECT uid, d, toUInt64(count()) qced, toUInt64(sum(dateDiff('second',st,en))) secs FROM withday GROUP BY uid, d
+FORMAT JSONCompact""" % (TASKS_VIDEO, SHIFT_GAP))
+
+def q_video_hd():
+    # Videos QCed per 15-minute bin, on the task's own shift-day (same bucketing as q_tasks_hd).
+    return q_tasks_hd(TASKS_VIDEO)
+
 def q_360_day():
     return ch("""
 WITH
@@ -339,6 +371,53 @@ def add_360(payload, ctx):
     for uid, d, q, n in hda:
         if d is None: continue
         U(uid).setdefault('ha', {}).setdefault(d, []).append([q, n])
+    payload['users'] = list(ctx['users'].values())
+
+def add_video(payload, ctx):
+    """Adds the video product to the payload, in place. Per user: dV {date: [qced, secs]}
+    (qced = videos QCed, secs = actual QC seconds), sV {shift-day: [SES_KEYS]} for video-only
+    sessions, hV {shift-day: [[q, qced]]} for the 15-minute pattern. Also recomputes sa/ha
+    (all-products sessions / pattern, previously catalog+360 only) to include video, so the
+    "All products" view and person popup cover all three products."""
+    U, names, hier = ctx['U'], ctx['names'], ctx['hier']
+    day = q_video_day()
+    new_uids = sorted({r[0] for r in day} - set(ctx['users']))
+    hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
+    need = sorted((set(new_uids) | {v[0] for v in hier.values() if v[0] and v[0] != 'NONE'}) - set(names))
+    names.update({r[0]: _tc(r[1]) for r in q_names(need)})
+    sesV = q_sessions(TASKS_VIDEO)
+    hdV = q_video_hd()
+    tasks_all3 = "%s UNION ALL %s" % (TASKS_ALL, TASKS_VIDEO)
+    sesAll = q_sessions(tasks_all3); hdAll = q_tasks_hd(tasks_all3)
+    dates = set(payload['dates'])
+    for rows in (day, sesV, hdV, sesAll, hdAll):
+        for r in rows:
+            if r[1] is not None: dates.add(r[1])
+    payload['dates'] = sorted(dates)
+    didx = {d: i for i, d in enumerate(payload['dates'])}
+    # catalog (ad) and 360 (a3) account rows point at date indexes; re-point at the merged list
+    old = payload.pop('_old_dates')
+    for u in payload['users']:
+        for row in u['ad']: row[1] = didx[old[row[1]]]
+        for row in u.get('a3', []): row[1] = didx[old[row[1]]]
+    for uid, d, qced, secs in day:
+        if d is None: continue
+        U(uid).setdefault('dV', {})[d] = [qced, secs]
+    for r in sesV:
+        if r[1] is None: continue
+        U(r[0]).setdefault('sV', {})[r[1]] = list(r[2:])
+    for uid, d, q, nn in hdV:
+        if d is None: continue
+        U(uid).setdefault('hV', {}).setdefault(d, []).append([q, nn])
+    # replace the catalog+360-only 'sa'/'ha' with the catalog+360+video version
+    for u in payload['users']:
+        u.pop('sa', None); u.pop('ha', None)
+    for r in sesAll:
+        if r[1] is None: continue
+        U(r[0]).setdefault('sa', {})[r[1]] = list(r[2:])
+    for uid, d, q, nn in hdAll:
+        if d is None: continue
+        U(uid).setdefault('ha', {}).setdefault(d, []).append([q, nn])
     payload['users'] = list(ctx['users'].values())
 
 def build():
@@ -477,6 +556,13 @@ def main():
     except SystemExit as e:
         payload.pop('_old_dates', None)
         print("360 build failed, writing catalog only: %s" % e)
+    # Video product: same graceful-degrade -- if it fails, the pages keep catalog + 360.
+    try:
+        payload['_old_dates'] = list(payload['dates'])
+        add_video(payload, ctx)
+    except SystemExit as e:
+        payload.pop('_old_dates', None)
+        print("video build failed, writing without video: %s" % e)
     write(TEMPLATE, OUT, payload)
     if STAGING_TEMPLATE.exists():
         write(STAGING_TEMPLATE, STAGING_OUT, payload)
