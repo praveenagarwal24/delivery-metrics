@@ -1,16 +1,19 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QC Team Performance</title>
+<title>QC Team Performance · Spyne</title>
+<link rel="icon" href="https://spyne-static.s3.amazonaws.com/AI-tools/photo-upscaler/SpyneLogo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
-:root{--bg:#0f1115;--card:#181b22;--card2:#1f232c;--line:#2a2f3a;--txt:#e6e9ef;--mut:#8b93a3;--acc:#4f8cff;--good:#2ecc71;--warn:#f1c40f;--bad:#e74c3c;}
+:root{--bg:#0e1014;--card:#181b22;--card2:#1f232c;--line:#2a2f3a;--txt:#e6e9ef;--mut:#8b93a3;--acc:#01c6dc;--acc2:#00c488;--good:#2ecc71;--warn:#f1c40f;--bad:#e74c3c;--spyne:linear-gradient(90deg,#00c488,#01c6dc);}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt);padding:24px;font-size:14px}
 h1{font-size:22px;font-weight:650}h2{font-size:14px;font-weight:600;margin:0 0 12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .sub{color:var(--mut);margin-top:4px;font-size:13px}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .bar .pbtn{padding:5px 12px;border:1px solid var(--line);border-radius:7px;cursor:pointer;color:var(--mut);font-weight:600}
-.bar .pbtn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.bar .pbtn.on{background:var(--acc);color:#05202a;border-color:var(--acc)}
 input[type=date]{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:5px 8px;color-scheme:dark}
 .tabs{display:flex;gap:4px;margin:16px 0 6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .tab{padding:9px 15px;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent;font-weight:600}
@@ -53,9 +56,9 @@ small{color:var(--mut)}
 .tag.ed{background:#3a2f12;color:#f1c40f}
 #umodal .kpi{padding:12px}#umodal .kpi .v{font-size:19px}
 .vlink{cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.4)}
-.av{position:relative;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;font-weight:700;color:#fff;overflow:hidden;vertical-align:middle;flex:0 0 auto}
+.av{position:relative;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;font-weight:700;color:#fff;overflow:hidden;vertical-align:middle;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.nmwrap{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.nmwrap{display:inline-flex;align-items:center;gap:9px;min-width:0}
 .nmwrap .nmtxt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vlink:hover{border-bottom-color:#8ab4ff}
 .vinwrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
@@ -105,9 +108,10 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .stg{background:#3a2f12;border:1px solid #6b5415;color:#f1c40f;border-radius:10px;padding:8px 14px;margin-bottom:12px;font-size:13px}
 .k4{grid-template-columns:repeat(4,1fr)}
 .pill360{font-size:10px;padding:2px 7px;border-radius:5px;background:#123a2e;color:#5fe0b0;margin-left:4px}
-</style></head><body>
-<div class="flex">
-  <div><h1>QC Team Performance</h1><div class="sub">Source: <code>eventila.qc_performance</code> + <code>360_spin</code> + <code>video.video_qc_logs</code> · <b>SUBMITTED only</b> · IST · <b>“day” = shift-start date</b> (24/7 team — a shift counts on the day it STARTED, even if it ends after midnight)</div></div>
+.apphdr{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px 14px 20px;margin-bottom:8px;position:relative;overflow:hidden}.apphdr::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--spyne)}.brand{display:flex;align-items:center;gap:15px;min-width:0}.brandlogo{height:26px;width:auto;display:block}.brandword{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:22px;color:var(--txt);letter-spacing:-.02em}.branddiv{width:1px;height:28px;background:var(--line)}.apptitle{font-family:'Bricolage Grotesque',sans-serif;font-size:21px;font-weight:600;letter-spacing:-.015em;color:var(--txt)}.kpi .v{font-family:'Bricolage Grotesque',sans-serif}</style></head><body>
+<div class="apphdr">
+  <div class="brand"><img class="brandlogo" src="https://d20uiuzezo3er4.cloudfront.net/AI-tools/ai-tool-home/HeaderNew/Spyne+Logo+white.png" alt="Spyne" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'brandword',textContent:'spyne'}))"><span class="branddiv"></span>
+    <div><div class="apptitle">QC Team Performance</div><div class="sub">Source: <code>eventila.qc_performance</code> + <code>360_spin</code> + <code>video.video_qc_logs</code> · <b>SUBMITTED only</b> · IST · <b>“day” = shift-start date</b> (24/7 team — a shift counts on the day it STARTED, even if it ends after midnight)</div></div></div>
   <small id="gen"></small>
 </div>
 
@@ -280,7 +284,7 @@ const pct=(a,b)=>b?100*a/b:0;
 // ---------- avatars (Slack photos by email, with initials fallback) ----------
 function initials(nm){const p=String(nm||'').trim().split(/\s+/);return (((p[0]||'')[0]||'')+((p[1]||'')[0]||'')).toUpperCase();}
 function avColor(s){let h=0;s=String(s||'');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return 'hsl('+(h%360)+',42%,42%)';}
-function avatar(nm,img,sz){sz=sz||22;const c=avColor(nm),ini=escHtml(initials(nm));return '<span class="av" style="width:'+sz+'px;height:'+sz+'px;min-width:'+sz+'px;font-size:'+Math.round(sz*0.4)+'px;background:'+c+'">'+ini+(img?'<img src="'+escHtml(img)+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">':'')+'</span>';}
+function avatar(nm,img,sz){sz=sz||26;const c=avColor(nm),ini=escHtml(initials(nm));return '<span class="av" style="width:'+sz+'px;height:'+sz+'px;min-width:'+sz+'px;font-size:'+Math.round(sz*0.4)+'px;background:'+c+'">'+ini+(img?'<img src="'+escHtml(img)+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">':'')+'</span>';}
 function nameCell(nm,img){return '<span class="nmwrap">'+avatar(nm,img)+'<span class="nmtxt">'+escHtml(nm)+'</span></span>';}
 const NAMEIMG={};DATA.users.forEach(u=>{if(u.img){const k=(u.name||'').toLowerCase();if(!(k in NAMEIMG))NAMEIMG[k]=u.img;}});
 const cls=(v,g,w)=>v>=g?'g':(v>=w?'w':'b');
@@ -613,7 +617,7 @@ function openUser(uid){
   const accA=peers.map(p=>pct(p.acc,p.imgs)).sort((x,y)=>x-y);const medA=accA.length?accA[Math.floor(accA.length/2)]:0;
   const dv=SEL.map(d=>u.days[d]&&u.days[d].sub>0?u.days[d].imgs:null).filter(x=>x!=null);
   const mean=dv.length?dv.reduce((s,v)=>s+v,0)/dv.length:0;const sd=dv.length?Math.sqrt(dv.reduce((s,v)=>s+(v-mean)*(v-mean),0)/dv.length):0;const dcv=mean?Math.round(100*sd/mean):0;
-  document.getElementById('um_name').innerHTML='<span class="nmwrap" style="gap:11px">'+avatar(u.name,u.img,30)+'<span>'+escHtml(u.name)+'</span></span>';
+  document.getElementById('um_name').innerHTML='<span class="nmwrap" style="gap:15px">'+avatar(u.name,u.img,60)+'<span style="font-size:22px;font-weight:650">'+escHtml(u.name)+'</span></span>';
   document.getElementById('um_sub').innerHTML='<span class="tag'+(u.ut==='editor'?' ed':'')+'">'+u.ut+'</span> &nbsp; Manager: '+u.mgr+' &nbsp;·&nbsp; '+(SEL.length?SEL[0]+' → '+SEL[SEL.length-1]+' ('+SEL.length+' shift-days)':'');
   // One set of cards for catalog + 360 + video. Catalog-only cards (Images, Accept%, Rework%, Tool time, Tool
   // imgs%, Abandon%) show '—' when catalog is hidden or had no work; SKUs adds 360 spins; Sec/img · spin; Time
