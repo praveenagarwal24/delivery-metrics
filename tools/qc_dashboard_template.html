@@ -52,6 +52,12 @@ small{color:var(--mut)}
 .tag{font-size:10px;padding:2px 7px;border-radius:5px;background:#2a3344;color:#9fc0ff}
 .tag.ed{background:#3a2f12;color:#f1c40f}
 #umodal .kpi{padding:12px}#umodal .kpi .v{font-size:19px}
+.vlink{cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.4)}
+.vlink:hover{border-bottom-color:#8ab4ff}
+.vinwrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.vinchip{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:var(--card2);border:1px solid #2a2f3a;border-radius:4px;padding:2px 6px;color:var(--txt);user-select:all}
+.vcopy{cursor:pointer;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:12px}
+.vcopy:hover{border-color:#8ab4ff}
 .hm th:first-child{text-align:left}
 select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
 .legend{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.6}
@@ -201,6 +207,15 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   </div>
 </div>
 
+<div id="vmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:60;overflow:auto;padding:28px">
+  <div class="card" style="max-width:760px;margin:0 auto;background:var(--card)">
+    <div class="flex"><h2 id="vm_title" style="margin:0;font-size:17px;color:var(--txt);text-transform:none;letter-spacing:0"></h2>
+      <span id="vm_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
+    <div id="vm_sub" class="sub" style="margin:4px 0 12px"></div>
+    <div id="vm_body" style="font-size:12.5px;line-height:1.7;color:var(--txt);max-height:62vh;overflow:auto"></div>
+  </div>
+</div>
+
 <script>
 const DATA=__DATA__;
 document.getElementById('gen').textContent='generated '+DATA.generated;
@@ -298,9 +313,9 @@ const cols=[['score','Score',r=>'<span class="pill '+cls(r.score,70,45)+'" style
  ['ipd','Imgs/day',r=>n(r.imgs/r.days),r=>r.imgs/r.days],
  ['hrs','Hrs',r=>r.hrs.toFixed(1),r=>r.hrs],
  ['acc','Accept%',r=>{const v=pct(r.acc,r.imgs);return '<span class="'+cls(v,97,93)+'">'+v.toFixed(1)+'</span>';},r=>pct(r.acc,r.imgs)],
- ['rew','Rework%',r=>{const v=pct(r.reed,r.imgs);return '<span class="'+(v<=3?'g':v<=6?'w':'b')+'">'+v.toFixed(2)+'</span>';},r=>pct(r.reed,r.imgs)],
+ ['rew','Rework%',r=>{const v=pct(r.reed,r.imgs);const s='<span class="'+(v<=3?'g':v<=6?'w':'b')+'">'+v.toFixed(2)+'</span>';return r.reed>0?'<span class="vlink" data-uid="'+r.uid+'" data-vk="r" title="Show rework VINs">'+s+'</span>':s;},r=>pct(r.reed,r.imgs)],
  ['simg','Sec/img',r=>r.simg==null?'—':r.simg,r=>r.simg==null?1e9:r.simg],
- ['abr','Abandon%',r=>{const v=pct(r.ab,r.sub+r.ab);return '<span class="'+(v<=10?'g':v<=25?'w':'b')+'">'+v.toFixed(1)+'</span>';},r=>pct(r.ab,r.sub+r.ab)],
+ ['abr','Abandon%',r=>{const v=pct(r.ab,r.sub+r.ab);const s='<span class="'+(v<=10?'g':v<=25?'w':'b')+'">'+v.toFixed(1)+'</span>';return r.ab>0?'<span class="vlink" data-uid="'+r.uid+'" data-vk="a" title="Show abandoned VINs ('+n(r.ab)+')">'+s+'</span>':s;},r=>pct(r.ab,r.sub+r.ab)],
  ['days','Days',r=>r.days,r=>r.days]];
 let sk='score',asc=false;
 const th1=document.querySelector('#tbl thead'),tb1=document.querySelector('#tbl tbody');
@@ -311,6 +326,30 @@ function rInd(){const l=proc(curType);
   document.getElementById('kpis').innerHTML=kpiRow(l).map(k=>'<div class="kpi"><div class="v '+k[3]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d '+k[3]+'">'+k[2]+'</div></div>').join('');
   const c=cols.find(x=>x[0]===sk),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc?1:-1);});
   tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===sk?'sortk':'');}
+
+// ---------- VIN drill-down (click an Abandon% / Rework% cell) ----------
+const VIN_WIN=14; // VIN lists are embedded only for the last N shift-days
+function escHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function openVins(uid,vk){
+  const u=DATA.users.find(x=>x.uid===uid); if(!u)return;
+  const idx=vk==='a'?0:1, kind=vk==='a'?'Abandoned':'Rework';
+  const seen=new Set(), byDay=[]; let covered=0;
+  SEL.forEach(d=>{const rec=u.vd&&u.vd[d];
+    if(rec){covered++;const arr=rec[idx]||[];const fresh=arr.filter(v=>!seen.has(v));fresh.forEach(v=>seen.add(v));if(fresh.length)byDay.push([d,fresh]);}});
+  const vins=[...seen];
+  document.getElementById('vm_title').textContent=u.name+' — '+kind+' VINs';
+  const rng=SEL.length?(SEL[0]===SEL[SEL.length-1]?SEL[0]:SEL[0]+' – '+SEL[SEL.length-1]):'';
+  const note=SEL.length>covered?' · <span style="color:var(--mut)">VIN lists cover the last '+VIN_WIN+' shift-days; earlier dates in the range aren’t listed</span>':'';
+  document.getElementById('vm_sub').innerHTML=vins.length+' distinct VIN'+(vins.length===1?'':'s')+' · '+rng+note;
+  const body=byDay.length?('<div style="margin-bottom:8px"><button class="vcopy" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.v);this.textContent=\'Copied ✓\'" data-v="'+escHtml(vins.join('\n'))+'">Copy all</button></div>'+
+    byDay.map(([d,arr])=>'<div style="margin:8px 0 3px;color:var(--mut);font-size:11px">'+d+' ('+arr.length+')</div><div class="vinwrap">'+arr.map(v=>'<span class="vinchip">'+escHtml(v)+'</span>').join('')+'</div>').join('')):
+    '<div style="color:var(--mut)">No '+kind.toLowerCase()+' VINs embedded for the selected range.</div>';
+  document.getElementById('vm_body').innerHTML=body;
+  document.getElementById('vmodal').style.display='block';
+}
+tb1.addEventListener('click',e=>{const el=e.target.closest('.vlink');if(el)openVins(el.dataset.uid,el.dataset.vk);});
+document.getElementById('vm_close').onclick=()=>document.getElementById('vmodal').style.display='none';
+document.getElementById('vmodal').onclick=e=>{if(e.target.id==='vmodal')document.getElementById('vmodal').style.display='none';};
 
 // ---------- Sessions ----------
 function strip(arr){const mx=Math.max(1,...arr);return '<span class="strip">'+arr.map(v=>'<span style="height:'+(v/mx*24+1)+'px" title="'+n(v)+'"></span>').join('')+'</span>';}
