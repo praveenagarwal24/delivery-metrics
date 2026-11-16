@@ -119,7 +119,13 @@
     {
       "id": "metabase",
       "title": "Metabase Dashboards",
-      "links": []
+      "links": [
+        {
+          "title": "Production Dashboard",
+          "href": "https://metabase.spyne.ai/dashboard/1093-production-dashboard",
+          "desc": "Metabase production dashboard."
+        }
+      ]
     }
   ]
 }
