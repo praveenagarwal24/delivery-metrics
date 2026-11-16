@@ -81,7 +81,7 @@ W = "created_on >= now()-INTERVAL %d DAY" % WINDOW_DAYS
 SHIFT_DAY = ("toString(toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),"
              "'Asia/Kolkata')))")
 
-VIN_DAYS = 14             # VIN drill-down lists are embedded only for the last N shift-days
+VIN_DAYS = 7              # VIN drill-down lists are embedded only for the last N shift-days
 WV = "created_on >= now()-INTERVAL %d DAY" % (VIN_DAYS + 1)  # +1 day stabilises the shift boundary
 
 def q_ut():
@@ -157,30 +157,39 @@ ps AS (SELECT uid, shift, toHour(toTimeZone(min(st),'Asia/Kolkata')) sh, toHour(
 SELECT uid, toUInt64(count()) shifts, toUInt64(round(quantile(0.5)(sh))) med_start, toUInt64(round(quantile(0.5)(eh))) med_end, toUInt64(round(100*sum(crossm)/count())) pct_cross, round(quantile(0.5)(span)/3600,1) med_span_h, toUInt64(round(avg(imgs))) avg_imgs FROM ps GROUP BY uid FORMAT JSONCompact""" % (W, SHIFT_GAP))
 
 def q_vins():
-    # Per user, per shift-day: the actual SKUs/VINs behind the Abandon count and the
-    # Rework% (re-edit) — for drill-down when those numbers are clicked. Shift-day is
-    # computed over ALL rows (same >3h-gap bucketing as the summary) and only then
-    # filtered to abandoned / rework rows, so attribution matches the table counts.
-    # "VIN" display = ai_sku.sku_name (the dealer stock/VIN code) when it's a real name,
-    # else dealerVinId, else a short sku_id. Bounded to the last VIN_DAYS to keep the
-    # embedded payload (committed every 15 min) lean. groupUniqArray dedupes; capped 400.
+    # Per user, per shift-day: the actual SKUs behind the Abandon count and the Rework%
+    # (re-edit), for drill-down when those numbers are clicked. Shift-day is computed over
+    # ALL rows (same >3h-gap bucketing as the summary) and only then filtered to abandoned /
+    # rework rows, so attribution matches the table counts. Each row carries enterprise_id,
+    # team_id (from ai_sku), the VIN (ai_sku.sku_name when it's a real dealer code, else
+    # dealerVinId, else a short sku_id), the full sku_id and created_on (epoch secs).
+    # Bounded to the last VIN_DAYS to keep the embedded payload (committed every 15 min)
+    # lean; capped 500 rows/day/kind. Names resolved to maps in build() (not per row).
     return ch("""
 WITH ordered AS (
-  SELECT user_id uid, id, sku_id skid, coalesce(start_time,created_on) ts, sku_submitted subst, images_for_reedit reedi,
+  SELECT user_id uid, id, sku_id skid, enterprise_id ent, created_on con, coalesce(start_time,created_on) ts, sku_submitted subst, images_for_reedit reedi,
     dateDiff('second', lagInFrame(coalesce(start_time,created_on)) OVER (PARTITION BY user_id ORDER BY coalesce(start_time,created_on), id), coalesce(start_time,created_on)) gap
   FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s ),
-marked AS (SELECT uid, id, skid, ts, subst, reedi, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
-dayed AS (SELECT uid, skid, subst, reedi, %s d FROM marked),
-flt AS (SELECT uid, skid, subst, d FROM dayed WHERE subst='UNASSIGNED_AFTER_STARTING' OR (subst='SUBMITTED' AND reedi>0)),
-j AS (SELECT f.uid uid, f.d d, f.subst subst,
+marked AS (SELECT uid, id, skid, ent, con, ts, subst, reedi, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+dayed AS (SELECT uid, skid, ent, con, subst, reedi, %s d FROM marked),
+flt AS (SELECT uid, skid, ent, con, subst, d FROM dayed WHERE subst='UNASSIGNED_AFTER_STARTING' OR (subst='SUBMITTED' AND reedi>0)),
+j AS (SELECT f.uid uid, f.d d, f.subst subst, f.ent ent, ifNull(s.team_id,'') team_id,
         multiIf(s.sku_name IS NOT NULL AND s.sku_name!='' AND s.sku_name NOT LIKE 'null/%%', s.sku_name,
                 s.dealerVinId IS NOT NULL AND s.dealerVinId!='', s.dealerVinId,
-                substring(f.skid,1,8)) vin
-      FROM flt f LEFT JOIN (SELECT sku_id, argMax(sku_name,id) sku_name, argMax(dealerVinId,id) dealerVinId FROM eventila.ai_sku GROUP BY sku_id) s ON f.skid=s.sku_id)
+                substring(f.skid,1,8)) vin,
+        f.skid skid, ifNull(toInt64(toUnixTimestamp(f.con)),0) con
+      FROM flt f LEFT JOIN (SELECT sku_id, argMax(sku_name,id) sku_name, argMax(dealerVinId,id) dealerVinId, argMax(team_id,id) team_id FROM eventila.ai_sku GROUP BY sku_id) s ON f.skid=s.sku_id)
 SELECT uid, d,
-  arraySlice(groupUniqArrayIf(vin, subst='UNASSIGNED_AFTER_STARTING'),1,400) ab,
-  arraySlice(groupUniqArrayIf(vin, subst='SUBMITTED'),1,400) rw
+  arraySlice(groupArrayIf((ent,team_id,vin,skid,con), subst='UNASSIGNED_AFTER_STARTING'),1,500) ab,
+  arraySlice(groupArrayIf((ent,team_id,vin,skid,con), subst='SUBMITTED'),1,500) rw
 FROM j GROUP BY uid, d FORMAT JSONCompact""" % (WV, SHIFT_GAP, SHIFT_DAY))
+
+def q_teamnames(team_ids):
+    if not team_ids:
+        return []
+    return ch("SELECT team_id, argMax(coalesce(nullIf(team_name,''),team_id), _peerdb_version) "
+              "FROM eventila.enterprise_team_details WHERE _peerdb_is_deleted=0 AND team_id IN (%s) "
+              "GROUP BY team_id FORMAT JSONCompact" % in_list(team_ids))
 
 def in_list(ids):
     return ",".join("'" + i.replace("'", "") + "'" for i in ids)
@@ -408,11 +417,19 @@ def build():
         hd = U(uid)['hd'].setdefault(d, [[0, 0, 0] for _ in range(144)])
         hd[int(q)] = [qc_img, tool_img, ed_img]
 
-    # Abandoned / rework VIN lists (last VIN_DAYS), for click-through drill-down.
+    # Abandoned / rework detail rows (last VIN_DAYS), for click-through drill-down.
+    # Each row = [enterprise_id, team_id, vin, sku_id, created_on_epoch]. Collect the
+    # enterprise/team ids so their names can be resolved once into lookup maps.
+    vin_ents, vin_teams = set(), set()
     for uid, d, ab, rw in vins:
         if d is None or uid not in users: continue
         if ab or rw:
             users[uid]['vd'][d] = [ab or [], rw or []]
+            for row in (ab or []) + (rw or []):
+                if row[0]: vin_ents.add(row[0])
+                if row[1]: vin_teams.add(row[1])
+    ent_name_map = {r[0]: r[1] for r in q_entnames(sorted(vin_ents))} if vin_ents else {}
+    team_name_map = {r[0]: r[1] for r in q_teamnames(sorted(vin_teams))}
 
     acc_by_u = {}
     for uid, ent, d, sub, imgs, acc, reed in acctday:
@@ -462,6 +479,7 @@ def build():
                  "(%s) -- aborting, keeping last good file." % (len(dropped), ", ".join(names)))
 
     payload = dict(users=list(users.values()), dates=dates, entNames=entNames,
+                   entById=ent_name_map, teamById=team_name_map, vinDays=VIN_DAYS,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     return payload, dict(U=U, users=users, ents=ents, names=names, hier=hier)

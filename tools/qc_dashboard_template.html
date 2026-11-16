@@ -58,6 +58,10 @@ small{color:var(--mut)}
 .vinchip{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:var(--card2);border:1px solid #2a2f3a;border-radius:4px;padding:2px 6px;color:var(--txt);user-select:all}
 .vcopy{cursor:pointer;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:12px}
 .vcopy:hover{border-color:#8ab4ff}
+table.vintbl{width:100%;border-collapse:collapse;font-size:12px}
+table.vintbl th,table.vintbl td{padding:4px 9px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.vintbl thead th{position:sticky;top:0;background:var(--card);color:var(--mut);font-weight:600;z-index:1}
+table.vintbl tbody tr:hover{background:rgba(255,255,255,.03)}
 .hm th:first-child{text-align:left}
 select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
 .legend{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.6}
@@ -328,26 +332,48 @@ function rInd(){const l=proc(curType);
   tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===sk?'sortk':'');}
 
 // ---------- VIN drill-down (click an Abandon% / Rework% cell) ----------
-const VIN_WIN=14; // VIN lists are embedded only for the last N shift-days
 function escHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function fmtTs(s){if(!s)return '';const d=new Date(s*1000);return d.toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
+function csvCell(s){s=String(s==null?'':s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+let VST=null; // {rows,name,kind,sk,asc}
+const VCOLS=[['entN','Enterprise',r=>r.entN],['ent','Ent ID',r=>r.ent],['teamN','Team',r=>r.teamN],['team','Team ID',r=>r.team],['vin','VIN',r=>r.vin],['sku','SKU ID',r=>r.sku],['con','Created (IST)',r=>fmtTs(r.con)]];
 function openVins(uid,vk){
   const u=DATA.users.find(x=>x.uid===uid); if(!u)return;
   const idx=vk==='a'?0:1, kind=vk==='a'?'Abandoned':'Rework';
-  const seen=new Set(), byDay=[]; let covered=0;
-  SEL.forEach(d=>{const rec=u.vd&&u.vd[d];
-    if(rec){covered++;const arr=rec[idx]||[];const fresh=arr.filter(v=>!seen.has(v));fresh.forEach(v=>seen.add(v));if(fresh.length)byDay.push([d,fresh]);}});
-  const vins=[...seen];
+  const rows=[]; let covered=0;
+  SEL.forEach(d=>{const rec=u.vd&&u.vd[d]; if(rec){covered++;(rec[idx]||[]).forEach(r=>rows.push({
+    ent:r[0]||'', entN:(DATA.entById&&DATA.entById[r[0]])||r[0]||'',
+    team:r[1]||'', teamN:(DATA.teamById&&DATA.teamById[r[1]])||r[1]||'',
+    vin:r[2]||'', sku:r[3]||'', con:r[4]||0}));}});
+  VST={rows,name:u.name,kind,sk:'con',asc:false};
   document.getElementById('vm_title').textContent=u.name+' — '+kind+' VINs';
   const rng=SEL.length?(SEL[0]===SEL[SEL.length-1]?SEL[0]:SEL[0]+' – '+SEL[SEL.length-1]):'';
-  const note=SEL.length>covered?' · <span style="color:var(--mut)">VIN lists cover the last '+VIN_WIN+' shift-days; earlier dates in the range aren’t listed</span>':'';
-  document.getElementById('vm_sub').innerHTML=vins.length+' distinct VIN'+(vins.length===1?'':'s')+' · '+rng+note;
-  const body=byDay.length?('<div style="margin-bottom:8px"><button class="vcopy" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.dataset.v);this.textContent=\'Copied ✓\'" data-v="'+escHtml(vins.join('\n'))+'">Copy all</button></div>'+
-    byDay.map(([d,arr])=>'<div style="margin:8px 0 3px;color:var(--mut);font-size:11px">'+d+' ('+arr.length+')</div><div class="vinwrap">'+arr.map(v=>'<span class="vinchip">'+escHtml(v)+'</span>').join('')+'</div>').join('')):
-    '<div style="color:var(--mut)">No '+kind.toLowerCase()+' VINs embedded for the selected range.</div>';
-  document.getElementById('vm_body').innerHTML=body;
+  const note=SEL.length>covered?' · <span style="color:var(--mut)">lists cover the last '+(DATA.vinDays||14)+' shift-days; earlier dates in the range aren’t listed</span>':'';
+  document.getElementById('vm_sub').innerHTML=rows.length+' row'+(rows.length===1?'':'s')+' · '+rng+note;
+  renderVins();
   document.getElementById('vmodal').style.display='block';
 }
+function vinCopy(f,btn){if(!VST)return;const v=VST.rows.map(r=>r[f]).filter(Boolean);if(navigator.clipboard){navigator.clipboard.writeText(v.join('\n'));if(btn){const t=btn.textContent;btn.textContent='Copied ✓';setTimeout(()=>btn.textContent=t,1200);}}}
+function vinCsv(){if(!VST)return;const head=['enterprise_name','enterprise_id','team_name','team_id','vin','sku_id','created_on_ist'];
+  const lines=[head.join(',')].concat(VST.rows.map(r=>[r.entN,r.ent,r.teamN,r.team,r.vin,r.sku,fmtTs(r.con)].map(csvCell).join(',')));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=(VST.name+'_'+VST.kind+'_VINs').replace(/[^\w]+/g,'_')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+function renderVins(){
+  if(!VST.rows.length){document.getElementById('vm_body').innerHTML='<div style="color:var(--mut)">No '+VST.kind.toLowerCase()+' rows embedded for the selected range.</div>';return;}
+  const rows=VST.rows.slice(), c=VST.sk;
+  rows.sort((a,b)=>{let x=a[c],y=b[c];if(c==='con'){x=+x;y=+y;}else{x=String(x).toLowerCase();y=String(y).toLowerCase();}return(x<y?-1:x>y?1:0)*(VST.asc?1:-1);});
+  const th='<tr><th style="text-align:right">#</th>'+VCOLS.map(c=>'<th data-vs="'+c[0]+'" style="cursor:pointer"'+(c[0]===VST.sk?' class="sortk"':'')+'>'+c[1]+(c[0]===VST.sk?(VST.asc?' ▲':' ▼'):'')+'</th>').join('')+'</tr>';
+  const body=rows.map((r,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td>'+VCOLS.map(cc=>{const mono=(cc[0]==='sku'||cc[0]==='ent'||cc[0]==='team');return '<td'+(mono?' style="font-family:ui-monospace,Menlo,monospace;font-size:11px"':'')+'>'+escHtml(cc[2](r))+'</td>';}).join('')+'</tr>').join('');
+  const bar='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">'+
+     '<button class="vcopy" onclick="vinCsv()">⬇ Download CSV</button>'+
+     '<button class="vcopy" onclick="vinCopy(\'vin\',this)">Copy VINs</button>'+
+     '<button class="vcopy" onclick="vinCopy(\'sku\',this)">Copy SKU IDs</button>'+
+     '<button class="vcopy" onclick="vinCopy(\'ent\',this)">Copy Ent IDs</button>'+
+     '<button class="vcopy" onclick="vinCopy(\'team\',this)">Copy Team IDs</button></div>';
+  document.getElementById('vm_body').innerHTML=bar+'<div class="tablewrap" style="max-height:52vh"><table class="vintbl">'+'<thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
+}
 tb1.addEventListener('click',e=>{const el=e.target.closest('.vlink');if(el)openVins(el.dataset.uid,el.dataset.vk);});
+document.getElementById('vm_body').addEventListener('click',e=>{const th=e.target.closest('th[data-vs]');if(th&&VST){const k=th.dataset.vs;if(k===VST.sk)VST.asc=!VST.asc;else{VST.sk=k;VST.asc=(k!=='con');}renderVins();}});
 document.getElementById('vm_close').onclick=()=>document.getElementById('vmodal').style.display='none';
 document.getElementById('vmodal').onclick=e=>{if(e.target.id==='vmodal')document.getElementById('vmodal').style.display='none';};
 
