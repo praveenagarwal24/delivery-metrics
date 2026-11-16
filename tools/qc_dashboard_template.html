@@ -64,6 +64,17 @@ table.vintbl th:first-child,table.vintbl td:first-child{padding-left:4px;width:1
 table.vintbl th:last-child,table.vintbl td:last-child{padding-right:6px}
 table.vintbl thead th{position:sticky;top:0;background:var(--card);color:var(--mut);font-weight:600;z-index:1}
 table.vintbl tbody tr:hover{background:rgba(255,255,255,.03)}
+.xcols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.xcol{display:flex;flex-direction:column;min-width:0}
+.xhd{font-size:12px;font-weight:700;color:var(--mut);margin-bottom:6px}
+.xsearch{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12px;margin-bottom:7px}
+.xlist{overflow:auto;max-height:calc(100vh - 190px);border:1px solid var(--line);border-radius:8px}
+.xrow{display:flex;align-items:center;gap:8px;padding:5px 9px;font-size:12px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)}
+.xrow:hover{background:rgba(255,255,255,.04)}
+.xrow.exon{background:rgba(231,76,60,.10)}
+.xrow input{cursor:pointer}
+.xrow .xnm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xrow .xmeta{margin-left:auto;color:var(--mut);font-size:10.5px;white-space:nowrap}
 .hm th:first-child{text-align:left}
 select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
 .legend{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.6}
@@ -124,6 +135,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       </div>
     </div>
   </div>
+  <button class="dr-btn" id="exBtn" style="margin-left:14px">⊘ Exclude<span id="exCount" style="color:var(--acc);margin-left:5px"></span></button>
   <span id="rangelbl" style="margin-left:auto;color:var(--mut);font-weight:600;font-size:12px"></span>
 </div>
 
@@ -222,6 +234,20 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   </div>
 </div>
 
+<div id="xmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:65">
+  <div class="card" style="position:absolute;top:0;right:0;bottom:0;width:560px;max-width:92%;margin:0;border-radius:0;background:var(--card);overflow:auto;padding:20px 22px;box-shadow:-10px 0 34px rgba(0,0,0,.45)">
+    <div class="flex"><h2 style="margin:0;font-size:17px;color:var(--txt);text-transform:none;letter-spacing:0">Exclude people &amp; accounts</h2>
+      <span id="x_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
+    <div class="sub" style="margin:4px 0 10px">Ticked = excluded from the metrics. Excluded people vanish from every view; excluded accounts are subtracted from Images / SKUs / Accept% / Rework% and hidden from the account tables (time, abandon% &amp; session metrics are per-person and aren’t split by account). Your choice is saved in this browser. <span id="x_reset" style="cursor:pointer;color:var(--acc)">Reset to defaults</span></div>
+    <div class="xcols">
+      <div class="xcol"><div class="xhd">People <span id="x_pc" style="color:var(--mut)"></span></div>
+        <input id="x_psearch" class="xsearch" placeholder="search people…"><div id="x_plist" class="xlist"></div></div>
+      <div class="xcol"><div class="xhd">Accounts <span id="x_ac" style="color:var(--mut)"></span></div>
+        <input id="x_asearch" class="xsearch" placeholder="search accounts…"><div id="x_alist" class="xlist"></div></div>
+    </div>
+  </div>
+</div>
+
 <script>
 const DATA=__DATA__;
 document.getElementById('gen').textContent='generated '+DATA.generated;
@@ -240,6 +266,27 @@ const cls=(v,g,w)=>v>=g?'g':(v>=w?'w':'b');
 const DATES=DATA.dates;
 let SEL=[], curType='qc', sesType='qc', sesProd='all';
 
+// ---------- Exclusions (people + accounts) ----------
+// EXU = excluded user_ids, EXA = excluded enterprise_ids. Baked defaults from the build,
+// overridable per viewer (saved in their browser). Excluded people vanish from every view;
+// excluded accounts are subtracted from the account-filterable metrics (Images, SKUs,
+// Accept%, Rework%) and hidden from the account tables. Time, Abandon% and session metrics
+// are whole-person (not split by account), so they are not adjusted by account exclusion.
+const ENTNAME=DATA.entNames||[], ENTID=DATA.entIds||[];
+const EIDX_BY_ID={}; ENTID.forEach((id,i)=>{if(!(id in EIDX_BY_ID))EIDX_BY_ID[id]=i;});
+const DIDX={}; DATES.forEach((d,i)=>DIDX[d]=i);
+let EXU=new Set(), EXA=new Set(), EXAI=new Set(), SELI=new Set();
+(function initExcl(){
+  try{const s=JSON.parse(localStorage.getItem('qc_excl')||'null');
+    if(s){EXU=new Set(s.u||[]);EXA=new Set(s.a||[]);}
+    else{EXU=new Set(DATA.exclUsers||[]);EXA=new Set(DATA.exclAccts||[]);}}
+  catch(e){EXU=new Set(DATA.exclUsers||[]);EXA=new Set(DATA.exclAccts||[]);}
+})();
+function recalcEXAI(){EXAI=new Set();ENTID.forEach((id,i)=>{if(EXA.has(id))EXAI.add(i);});}
+recalcEXAI();
+function saveExcl(){try{localStorage.setItem('qc_excl',JSON.stringify({u:[...EXU],a:[...EXA]}));}catch(e){}}
+function AU(){return DATA.users.filter(u=>!EXU.has(u.uid));}   // active (non-excluded) users
+
 // ---------- 360 product ----------
 // d3[date] = [spins, edited, seq, place, wall] (IST date of the QC log, as the 360 query);
 // d3[date] = [spins, edited, seq, place, wall, qc_s, rp_s, rp_n]; qc_s / rp_s = actual seconds,
@@ -256,7 +303,7 @@ function ds360(q,t,e){if(![q,t,e].some(a=>a.some(v=>v>0)))return [];
   return [{label:'360',data:q.map((v,i)=>v+t[i]+e[i]),backgroundColor:'#9db9f5',parts:[['360 QC review',q],['360 Tool-edit',t],['360 Editor',e]]}];}
 function ds360time(qc,rp){if(![qc,rp].some(a=>a.some(v=>v>0)))return [];
   return [{label:'360',data:qc.map((v,i)=>v+rp[i]),backgroundColor:'#9db9f5',parts:[['360 QC time',qc],['360 reprocess time',rp]]}];}
-function list360(){return DATA.users.map(u=>Object.assign({uid:u.uid,name:u.name,mgr:u.mgr},agg360(u))).filter(x=>x.spins>0||x.rpN>0);}
+function list360(){return AU().map(u=>Object.assign({uid:u.uid,name:u.name,mgr:u.mgr},agg360(u))).filter(x=>x.spins>0||x.rpN>0);}
 
 // Sessions per product: catalog = u.days, 360 = u.s3, all products = u.sa ({day: [SES_KEYS]}),
 // SES_KEYS = sessions, span, prod, idle, b5, mic, longest, tasks
@@ -268,7 +315,7 @@ function inType(u,type,prod){if(type==='all')return true;
 function sesList(prod,type){
   if(prod==='catalog')return proc(type).filter(u=>u.sessions>0).map(u=>Object.assign({unit:'imgs'},u));
   const key=prod==='360'?'s3':'sa';
-  return DATA.users.filter(u=>inType(u,type,prod)&&u[key]).map(u=>{
+  return AU().filter(u=>inType(u,type,prod)&&u[key]).map(u=>{
     const a={sessions:0,span:0,idle:0,b5:0,mic:0,longest:0,tasks:0},strip=[];
     SEL.forEach(d=>{const r=u[key][d];if(r){a.sessions+=r[0];a.span+=r[1];a.idle+=r[3];a.b5+=r[4];a.mic+=r[5];a.longest=Math.max(a.longest,r[6]);a.tasks+=r[7];strip.push(r[7]);}else strip.push(0);});
     return {uid:u.uid,name:u.name,ut:u.ut,unit:'tasks',imgs:a.tasks,sessions:a.sessions,
@@ -285,10 +332,14 @@ function aggUser(u){
   SEL.forEach(d=>{const r=u.days[d];
     if(r){SUMK.forEach(k=>a[k]+=r[k]||0); a.longest=Math.max(a.longest,r.longest||0); if(r.sub>0)a.adays++; a.strip.push(r.imgs||0);}
     else a.strip.push(0);});
+  if(EXAI.size){ // subtract excluded accounts' contribution from the account-filterable metrics
+    (u.ad||[]).forEach(r=>{if(SELI.has(r[1])&&EXAI.has(r[0])){a.imgs-=r[2];a.sub-=r[3];a.acc-=r[4];a.reed-=r[5];}});
+    a.imgs=Math.max(0,a.imgs);a.sub=Math.max(0,a.sub);a.acc=Math.max(0,a.acc);a.reed=Math.max(0,a.reed);
+  }
   return a;
 }
 function proc(type){
-  let list=DATA.users.filter(u=>type==='all'?true:u.ut===type).map(u=>{const a=aggUser(u);
+  let list=AU().filter(u=>type==='all'?true:u.ut===type).map(u=>{const a=aggUser(u);
     return {uid:u.uid,name:u.name,ut:u.ut,mgr:u.mgr,sub:a.sub,ab:a.ab,imgs:a.imgs,acc:a.acc,reed:a.reed,skip:a.skip,
       days:a.adays||1, _timg:a.timg,_tms:a.tms,
       simg:a.timg?+((a.tms/1000)/a.timg).toFixed(1):null,
@@ -306,7 +357,7 @@ function withScores(list){if(!list.length)return list;
   list.forEach((u,i)=>{const t=nrm(tp[i],tl,th),q=nrm(ql[i],q0,q1),s=sp[i]==null?0.5:1-nrm(sp[i],sl,sh);u.score=Math.round(100*(0.40*t+0.35*q+0.25*s));});
   return list;}
 function dailySeries(){return SEL.map(d=>{let imgs=0,sub=0,ab=0,acc=0,staff=0;
-  DATA.users.forEach(u=>{const r=u.days[d];if(r){imgs+=r.imgs||0;sub+=r.sub||0;ab+=r.ab||0;acc+=r.acc||0;if(r.sub>0)staff++;}});
+  AU().forEach(u=>{const r=u.days[d];if(r){imgs+=r.imgs||0;sub+=r.sub||0;ab+=r.ab||0;acc+=r.acc||0;if(r.sub>0)staff++;}});
   return {d,imgs,sub,ab,acc,staff};});}
 function hourSeries(){const h=Array(24).fill(0);SEL.forEach(d=>{const a=DATA.hourByDate[d];if(a)for(let i=0;i<24;i++)h[i]+=a[i];});return h;}
 
@@ -379,6 +430,39 @@ document.getElementById('vm_body').addEventListener('click',e=>{const th=e.targe
 document.getElementById('vm_close').onclick=()=>document.getElementById('vmodal').style.display='none';
 document.getElementById('vmodal').onclick=e=>{if(e.target.id==='vmodal')document.getElementById('vmodal').style.display='none';};
 
+// ---------- Exclude people & accounts ----------
+const ACCVOL={}; DATA.users.forEach(u=>(u.ad||[]).forEach(r=>{ACCVOL[r[0]]=(ACCVOL[r[0]]||0)+r[2];}));
+const ACC_LIST=Object.keys(ACCVOL).map(i=>+i).filter(i=>ENTID[i]!=null).sort((a,b)=>ACCVOL[b]-ACCVOL[a]);
+const PPL_LIST=DATA.users.slice().sort((a,b)=>a.name.toLowerCase()<b.name.toLowerCase()?-1:1);
+function updateExCount(){const t=EXU.size+EXA.size;document.getElementById('exCount').textContent=t?('('+t+')'):'';
+  document.getElementById('x_pc').textContent=EXU.size?('· '+EXU.size+' excluded'):'';
+  document.getElementById('x_ac').textContent=EXA.size?('· '+EXA.size+' excluded'):'';}
+function renderExclLists(){
+  const pq=(document.getElementById('x_psearch').value||'').toLowerCase();
+  const aq=(document.getElementById('x_asearch').value||'').toLowerCase();
+  document.getElementById('x_plist').innerHTML=PPL_LIST.filter(u=>!pq||u.name.toLowerCase().includes(pq)).map(u=>{
+    const ex=EXU.has(u.uid);return '<label class="xrow'+(ex?' exon':'')+'"><input type="checkbox" data-xu="'+u.uid+'"'+(ex?' checked':'')+'><span class="xnm">'+escHtml(u.name)+'</span><span class="xmeta">'+(u.ut||'')+'</span></label>';}).join('')||'<div style="padding:9px;color:var(--mut)">none</div>';
+  document.getElementById('x_alist').innerHTML=ACC_LIST.filter(i=>{const nm=(ENTNAME[i]||'').toLowerCase();return !aq||nm.includes(aq)||(ENTID[i]||'').toLowerCase().includes(aq);}).map(i=>{
+    const id=ENTID[i],ex=EXA.has(id);return '<label class="xrow'+(ex?' exon':'')+'"><input type="checkbox" data-xa="'+escHtml(id)+'"'+(ex?' checked':'')+'><span class="xnm">'+escHtml(ENTNAME[i]||id)+'</span><span class="xmeta">'+n(ACCVOL[i])+' imgs</span></label>';}).join('')||'<div style="padding:9px;color:var(--mut)">none</div>';
+  updateExCount();
+}
+function openExcl(){renderExclLists();document.getElementById('xmodal').style.display='block';}
+document.getElementById('exBtn').onclick=openExcl;
+document.getElementById('x_close').onclick=()=>document.getElementById('xmodal').style.display='none';
+document.getElementById('xmodal').onclick=e=>{if(e.target.id==='xmodal')document.getElementById('xmodal').style.display='none';};
+document.getElementById('x_psearch').oninput=renderExclLists;
+document.getElementById('x_asearch').oninput=renderExclLists;
+document.getElementById('x_reset').onclick=()=>{EXU=new Set(DATA.exclUsers||[]);EXA=new Set(DATA.exclAccts||[]);recalcEXAI();saveExcl();renderExclLists();refresh();};
+document.getElementById('xmodal').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset&&t.dataset.xu!=null){if(t.checked)EXU.add(t.dataset.xu);else EXU.delete(t.dataset.xu);}
+  else if(t.dataset&&t.dataset.xa!=null){if(t.checked)EXA.add(t.dataset.xa);else EXA.delete(t.dataset.xa);recalcEXAI();}
+  else return;
+  t.closest('.xrow').classList.toggle('exon',t.checked);
+  saveExcl();updateExCount();refresh();
+});
+updateExCount();
+
 // ---------- Sessions ----------
 function strip(arr){const mx=Math.max(1,...arr);return '<span class="strip">'+arr.map(v=>'<span style="height:'+(v/mx*24+1)+'px" title="'+n(v)+'"></span>').join('')+'</span>';}
 const scols=[['name','Person',r=>r.name,r=>r.name.toLowerCase()],
@@ -419,7 +503,7 @@ function hmProfile(u,prod){const p=Array(144).fill(0);prod=prod||'catalog';
 const hmUnit=()=>({catalog:'imgs','360':'actions',all:'tasks'}[sesProd]);
 function rHeat(){
   const NH=144;
-  let list=DATA.users.filter(u=>sesProd==='catalog'?(sesType==='all'||u.ut===sesType):inType(u,sesType,sesProd)).map(u=>{const p=hmProfile(u,sesProd);const tot=p.reduce((a,b)=>a+b,0);
+  let list=AU().filter(u=>sesProd==='catalog'?(sesType==='all'||u.ut===sesType):inType(u,sesType,sesProd)).map(u=>{const p=hmProfile(u,sesProd);const tot=p.reduce((a,b)=>a+b,0);
     const act=p.map((v,i)=>v>0?i:-1).filter(i=>i>=0);
     let we=act.length?act[act.length-1]:0,ws=we;for(let ii=act.length-1;ii>0;ii--){if(act[ii]-act[ii-1]-1>12)break;ws=act[ii-1];}
     const peak=tot?p.indexOf(Math.max.apply(null,p)):-1;
@@ -547,7 +631,7 @@ function openUser(uid){
   drawK(vis);
   const sidx=new Set(SEL.map(d=>DATA.dates.indexOf(d)));
   const am={};
-  (u.ad||[]).forEach(r=>{if(sidx.has(r[1])){const e=r[0];const o=am[e]||(am[e]=[0,0,0,0]);o[0]+=r[2];o[1]+=r[3];o[2]+=r[4];o[3]+=r[5];}});
+  (u.ad||[]).forEach(r=>{if(sidx.has(r[1])&&!EXAI.has(r[0])){const e=r[0];const o=am[e]||(am[e]=[0,0,0,0]);o[0]+=r[2];o[1]+=r[3];o[2]+=r[4];o[3]+=r[5];}});
   const accList=Object.keys(am).map(e=>({name:DATA.entNames[e],imgs:am[e][0],sub:am[e][1],acc:am[e][2],reed:am[e][3]})).sort((x,y)=>y.imgs-x.imgs);
   const acctTot=accList.reduce((s,x)=>s+x.imgs,0);const topAcc=accList[0];const topShare=acctTot&&topAcc?Math.round(100*topAcc.imgs/acctTot):0;
   const ins=[];
@@ -657,18 +741,19 @@ function r360(){const l=list360();
   const c=c360.find(x=>x[0]===sk3),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc3?1:-1);});
   tb3.innerHTML=l.map(r=>'<tr data-uid="'+r.uid+'" style="cursor:pointer">'+c360.map(c=>'<td>'+c[2](r)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="13" style="color:var(--mut)">No 360 QC in the selected period</td></tr>';
   th3.querySelectorAll('th').forEach(t=>t.className=t.dataset.k===sk3?'sortk':'');
-  const lbl=SEL.map(d=>d.slice(5)),per=SEL.map(d=>DATA.users.reduce((a,u)=>{const v=day360(u,d);return [a[0]+v[0],a[1]+v[1]];},[0,0]));
+  const lbl=SEL.map(d=>d.slice(5)),per=SEL.map(d=>AU().reduce((a,u)=>{const v=day360(u,d);return [a[0]+v[0],a[1]+v[1]];},[0,0]));
   mk('trend360',{type:'bar',data:{labels:lbl,datasets:[{label:'QC time',data:per.map(v=>v[0]),backgroundColor:'#4f8cff'},{label:'Reprocess time',data:per.map(v=>v[1]),backgroundColor:'#e67e22'}]},options:stOpts('h'),plugins:[stackTotal]});
   const top=[...l].sort((a,b)=>b.spins-a.spins).slice(0,20);
   mk('byuser360',{type:'bar',data:{labels:top.map(u=>u.name),datasets:[{label:'Spins',data:top.map(u=>u.spins),backgroundColor:'#4f8cff'}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:gx,y:{grid:{display:false},ticks:{color:'#8b93a3',font:{size:9}}}}}});
   const sidx=new Set(SEL.map(d=>DATA.dates.indexOf(d))),am={};
-  DATA.users.forEach(u=>(u.a3||[]).forEach(r=>{if(!sidx.has(r[1]))return;const o=am[r[0]]||(am[r[0]]={p:new Set(),spins:0,edited:0,seq:0,place:0,wall:0,qc:0,rp:0});o.p.add(u.uid);o.spins+=r[2];o.edited+=r[3];o.seq+=r[4];o.place+=r[5];o.wall+=r[6];o.qc+=r[7]||0;o.rp+=r[8]||0;}));
+  AU().forEach(u=>(u.a3||[]).forEach(r=>{if(!sidx.has(r[1])||EXAI.has(r[0]))return;const o=am[r[0]]||(am[r[0]]={p:new Set(),spins:0,edited:0,seq:0,place:0,wall:0,qc:0,rp:0});o.p.add(u.uid);o.spins+=r[2];o.edited+=r[3];o.seq+=r[4];o.place+=r[5];o.wall+=r[6];o.qc+=r[7]||0;o.rp+=r[8]||0;}));
   const al=Object.keys(am).map(e=>{const o=am[e];return {name:DATA.entNames[e],people:o.p.size,spins:o.spins,edited:o.edited,tool:o.edited+o.seq+o.place,qc:o.qc/3600,rp:o.rp};}).sort((a,b)=>b.spins-a.spins);
   document.querySelector('#acc360 thead').innerHTML='<tr><th>#</th><th style="text-align:left">Account</th><th>People</th><th>Spins QC’d</th><th>Edited imgs</th><th>Tool count</th><th>QC h</th><th>Reprocess time</th></tr>';
   document.querySelector('#acc360 tbody').innerHTML=al.map((x,i)=>'<tr><td style="color:var(--mut);text-align:right">'+(i+1)+'</td><td style="text-align:left">'+x.name+'</td><td>'+x.people+'</td><td>'+n(x.spins)+'</td><td>'+n(x.edited)+'</td><td>'+n(x.tool)+'</td><td>'+x.qc.toFixed(1)+'</td><td>'+fmtDur(x.rp)+'</td></tr>').join('')||'<tr><td colspan="8" style="color:var(--mut)">No 360 QC in the selected period</td></tr>';}
 
 // ---------- refresh everything ----------
 function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
+  SELI=new Set(SEL.map(d=>DIDX[d]).filter(i=>i!=null));
   rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();}
 
 // ---------- date controls ----------

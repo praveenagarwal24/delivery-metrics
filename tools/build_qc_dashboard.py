@@ -84,6 +84,12 @@ SHIFT_DAY = ("toString(toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),"
 VIN_DAYS = 7              # VIN drill-down lists are embedded only for the last N shift-days
 WV = "created_on >= now()-INTERVAL %d DAY" % (VIN_DAYS + 1)  # +1 day stabilises the shift boundary
 
+# Default exclusions, applied for everyone (viewers can re-include any of them from the
+# Exclude panel on the page; their choice is remembered in their own browser). Put the
+# user_ids / enterprise_ids of test or internal entities here to drop them from the metrics.
+EXCL_USERS = []           # user_ids dropped from every view
+EXCL_ACCTS = []           # enterprise_ids dropped from account-filterable metrics
+
 def q_ut():
     # Classify each user by their PREDOMINANT type (most rows), not any() -- any() is
     # non-deterministic, so for the ~85% of people who do both QC and editor work it
@@ -399,10 +405,10 @@ def add_360(payload, ctx):
     names.update({r[0]: _tc(r[1]) for r in q_names(need)})
     new_ents = sorted({r[2] for r in day} - set(ents))
     entname = {r[0]: r[1] for r in q_entnames(new_ents)}
-    ent_names = payload['entNames']
+    ent_names = payload['entNames']; ent_ids = payload['entIds']
     eidx = {e: i for i, e in enumerate(ents)}
     for e in new_ents:
-        eidx[e] = len(ent_names); ent_names.append(entname.get(e, e))
+        eidx[e] = len(ent_names); ent_names.append(entname.get(e, e)); ent_ids.append(e)
     dates = set(payload['dates'])
     for r in day: dates.add(r[1])
     for rows in (ses3, sesa, hd3):
@@ -571,6 +577,7 @@ def build():
     didx = {d: i for i, d in enumerate(dates)}
     eidx = {e: i for i, e in enumerate(ents)}
     entNames = [entname.get(e, e) for e in ents]
+    entIds = list(ents)   # enterprise ids aligned with entNames (index -> id); kept in lockstep below
     for uid, ent, d, sub, imgs, acc, reed in acctday:
         if d is None: continue
         U(uid)['ad'].append([eidx[ent], didx[d], imgs, sub, acc, reed])
@@ -603,7 +610,8 @@ def build():
         sys.exit("[qc] INCOMPLETE build: %d recently-active user(s) missing from output "
                  "(%s) -- aborting, keeping last good file." % (len(dropped), ", ".join(names)))
 
-    payload = dict(users=list(users.values()), dates=dates, entNames=entNames,
+    payload = dict(users=list(users.values()), dates=dates, entNames=entNames, entIds=entIds,
+                   exclUsers=EXCL_USERS, exclAccts=EXCL_ACCTS,
                    entById=ent_name_map, teamById=team_name_map, vinDays=VIN_DAYS,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
