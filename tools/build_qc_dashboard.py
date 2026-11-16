@@ -360,8 +360,9 @@ def add_360(payload, ctx):
     """Adds the 360 product and the per-product sessions to the payload, in place.
     Per user: d3 {date: [spins, edited, seq, place, wall, qc_s, rp_s, rp_n]} and
     a3 [[ent, date, spins, edited, seq, place, wall, qc_s, rp_s, rp_n]] (qc_s / rp_s = actual seconds),
-    h3 {shift-day: [[q, spins, edited, tools]]}, s3/sa {shift-day: [SES_KEYS]} for 360 / all products,
-    ha {shift-day: [[q, tasks]]} for all products."""
+    h3 {shift-day: [[q, spins, edited, tools]]}, s3/sa {shift-day: [SES_KEYS]} for 360 / all products.
+    ('ha', the all-products 15-min pattern, is built separately by fix_ha() from each product's
+    own already-correct per-day bins, not re-derived here -- see fix_ha for why.)"""
     U, ents, names, hier = ctx['U'], ctx['ents'], ctx['names'], ctx['hier']
     # counts and actual time, joined on (user, IST day, enterprise)
     merged = {}
@@ -371,7 +372,7 @@ def add_360(payload, ctx):
         merged.setdefault((uid, d, ent), [0] * 8)[5:8] = [x or 0 for x in v]
     day = [list(k) + v for k, v in merged.items()]
     ses3 = q_sessions(TASKS_360); sesa = q_sessions(TASKS_ALL)
-    hd3 = q_360_hd(); hda = q_tasks_hd(TASKS_ALL)
+    hd3 = q_360_hd()
     # people seen only in 360: their names and managers (U reads these dicts)
     new_uids = sorted({r[0] for r in day} - set(ctx['users']))
     hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
@@ -385,7 +386,7 @@ def add_360(payload, ctx):
         eidx[e] = len(ent_names); ent_names.append(entname.get(e, e))
     dates = set(payload['dates'])
     for r in day: dates.add(r[1])
-    for rows in (ses3, sesa, hd3, hda):
+    for rows in (ses3, sesa, hd3):
         for r in rows:
             if r[1] is not None: dates.add(r[1])
     payload['dates'] = sorted(dates)
@@ -406,17 +407,15 @@ def add_360(payload, ctx):
     for uid, d, q, spins, edited, tools in hd3:
         if d is None: continue
         U(uid).setdefault('h3', {}).setdefault(d, []).append([q, spins, edited, tools])
-    for uid, d, q, n in hda:
-        if d is None: continue
-        U(uid).setdefault('ha', {}).setdefault(d, []).append([q, n])
     payload['users'] = list(ctx['users'].values())
 
 def add_video(payload, ctx):
     """Adds the video product to the payload, in place. Per user: dV {date: [qced, secs]}
     (qced = videos QCed, secs = actual QC seconds), sV {shift-day: [SES_KEYS]} for video-only
-    sessions, hV {shift-day: [[q, qced]]} for the 15-minute pattern. Also recomputes sa/ha
-    (all-products sessions / pattern, previously catalog+360 only) to include video, so the
-    "All products" view and person popup cover all three products."""
+    sessions, hV {shift-day: [[q, qced]]} for the 15-minute pattern. Also recomputes 'sa'
+    (all-products sessions, previously catalog+360 only) to include video, so the "All
+    products" Sessions & Breaks table / person popup Active% cover all three products.
+    ('ha' is handled separately by fix_ha() -- see there for why.)"""
     U, names, hier = ctx['U'], ctx['names'], ctx['hier']
     day = q_video_day()
     new_uids = sorted({r[0] for r in day} - set(ctx['users']))
@@ -426,9 +425,9 @@ def add_video(payload, ctx):
     sesV = q_sessions(TASKS_VIDEO)
     hdV = q_video_hd()
     tasks_all3 = "%s UNION ALL %s" % (TASKS_ALL, TASKS_VIDEO)
-    sesAll = q_sessions(tasks_all3); hdAll = q_tasks_hd(tasks_all3)
+    sesAll = q_sessions(tasks_all3)
     dates = set(payload['dates'])
-    for rows in (day, sesV, hdV, sesAll, hdAll):
+    for rows in (day, sesV, hdV, sesAll):
         for r in rows:
             if r[1] is not None: dates.add(r[1])
     payload['dates'] = sorted(dates)
@@ -447,16 +446,43 @@ def add_video(payload, ctx):
     for uid, d, q, nn in hdV:
         if d is None: continue
         U(uid).setdefault('hV', {}).setdefault(d, []).append([q, nn])
-    # replace the catalog+360-only 'sa'/'ha' with the catalog+360+video version
+    # replace the catalog+360-only 'sa' with the catalog+360+video version
     for u in payload['users']:
-        u.pop('sa', None); u.pop('ha', None)
+        u.pop('sa', None)
     for r in sesAll:
         if r[1] is None: continue
         U(r[0]).setdefault('sa', {})[r[1]] = list(r[2:])
-    for uid, d, q, nn in hdAll:
-        if d is None: continue
-        U(uid).setdefault('ha', {}).setdefault(d, []).append([q, nn])
     payload['users'] = list(ctx['users'].values())
+
+def fix_ha(payload):
+    """Builds 'ha' (the All-products 15-minute pattern) as a straight per-bin sum of each
+    product's OWN already-correct shift-day bucketing (hd for catalog, h3 for 360, hV for
+    video) -- instead of re-deriving a fresh shift-day from a merged catalog+360+video
+    session pass (q_sessions/q_tasks_hd over TASKS_ALL-style unions), which is what this
+    used to do. That re-derivation is right for 'sa' (Sessions & Breaks genuinely needs a
+    merged timeline to measure real idle time across product switches) but wrong for a
+    plain "when did they work" heatmap: it can re-date a short burst in one product to an
+    earlier day because of unrelated activity in another product nearby in time, making
+    that day vanish from "All products" even though every single-product view still shows
+    it on its own (correct) day. Summing the per-product bins directly guarantees a day
+    that shows up in any one product's pattern always shows up in "All products" too."""
+    for u in payload['users']:
+        ha = {}
+        dates = set(u.get('hd', {})) | set(u.get('h3', {})) | set(u.get('hV', {}))
+        for d in dates:
+            bins = [0] * 144
+            hd = u.get('hd', {}).get(d)
+            if hd:
+                for i, row in enumerate(hd):
+                    bins[i] += (row[0] or 0) + (row[2] or 0)
+            for q, spins, edited, tools in u.get('h3', {}).get(d, []):
+                bins[q] += (spins or 0) + (edited or 0) + (tools or 0)
+            for q, nn in u.get('hV', {}).get(d, []):
+                bins[q] += nn or 0
+            nz = [[i, v] for i, v in enumerate(bins) if v]
+            if nz: ha[d] = nz
+        if ha: u['ha'] = ha
+        else: u.pop('ha', None)
 
 def build():
     ut = {r[0]: r[1] for r in q_ut()}
@@ -616,6 +642,7 @@ def main():
     except SystemExit as e:
         payload.pop('_old_dates', None)
         print("video build failed, writing without video: %s" % e)
+    fix_ha(payload)
     write(TEMPLATE, OUT, payload)
     if STAGING_TEMPLATE.exists():
         write(STAGING_TEMPLATE, STAGING_OUT, payload)
