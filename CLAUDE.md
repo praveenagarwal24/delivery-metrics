@@ -53,7 +53,12 @@ Spyne Delivery Metrics dashboard.
   segment x enterprise with total / delivered / measured / breached and not-delivered counts by issue
   (`iss_*`). Its `WITH ... base` part is a copy of `images_vin.sql` (plus `issue`), so the block's totals
   match the VIN lane; **if images_vin's base logic changes, copy it into images_ent.sql too.** It has no
-  sheet fallback (the block just hides). No Exclude buttons on Images (P95/P99 can't be recomputed).
+  sheet fallback (the block just hides). No Exclude buttons on Images yet (P95/P99 can't be recomputed from aggregates).
+- **VIN drill-down** (`images_detail.js`, `GET /api/images/vins`): clicking a row in the "Who pulled down" block
+  opens a per-VIN table + CSV. The query is DERIVED at runtime from `sql/images_ent.sql`'s `WITH … base` chain
+  (reused, never a 3rd copy) with a per-SKU final SELECT, filtered to the clicked enterprise/issue + the active
+  period/region/source/segment; single enterprise + period, `LIMIT 5000`, 5-min cache, single attempt (no retry).
+  Add `images_detail.js` to the Dockerfile runner COPY list (modules are copied by name, not `COPY . .`).
 - The SQL differs from the cards in one way: SKUs still inside their 6 h window
   and not yet delivered are left out until they're delivered or the 6 h are up.
   **If one of those Metabase cards changes, update its `sql/` file too.**

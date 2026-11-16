@@ -26,6 +26,7 @@ const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const live = require('./live');
+const imagesDetail = require('./images_detail');
 const dm360 = require('./dm360');
 const guidelines = require('./guidelines');
 const efficiency = require('./efficiency');
@@ -649,6 +650,9 @@ app.get('/api/sheet/:tab', function (req, res) {
   if (!t) return res.status(503).json({ error: 'Live data is not ready yet.' });
   res.json(t);
 });
+
+/* ----- Images "Who pulled down" drill-down: per-VIN rows for a clicked enterprise/issue ----- */
+imagesDetail.mount(app, config, live);
 
 /* ----- vin-assign: per-user token store (RDS, encrypted; session-scoped) ----- */
 function decodeStudioUserId(token) {

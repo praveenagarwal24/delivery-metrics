@@ -23,6 +23,7 @@ COPY --from=builder /app/cost.js ./cost.js
 COPY --from=builder /app/live.js ./live.js
 COPY --from=builder /app/dm360.js ./dm360.js
 COPY --from=builder /app/efficiency.js ./efficiency.js
+COPY --from=builder /app/images_detail.js ./images_detail.js
 COPY --from=builder /app/guidelines ./guidelines
 COPY --from=builder /app/vinmig.js ./vinmig.js
 COPY --from=builder /app/vinmig ./vinmig
