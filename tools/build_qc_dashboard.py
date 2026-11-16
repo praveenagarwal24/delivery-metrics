@@ -156,6 +156,23 @@ SELECT uid, toUInt64(count()) shifts, toUInt64(round(quantile(0.5)(sh))) med_sta
 def in_list(ids):
     return ",".join("'" + i.replace("'", "") + "'" for i in ids)
 
+def _tc(s):
+    # Capitalize the first letter of each word (word = run after a non-alphanumeric),
+    # leaving already-capitalized letters as-is. "sneha swami"->"Sneha Swami",
+    # "kavi.singh"->"Kavi.Singh", "TEJAS"->"TEJAS", "Rashid Rehan Khan" unchanged.
+    if not s:
+        return s
+    out = []
+    cap = True
+    for ch in str(s):
+        if ch.isalpha():
+            out.append(ch.upper() if cap else ch)
+            cap = False
+        else:
+            out.append(ch)
+            cap = not ch.isalnum()  # next letter capitalized after space/dot/etc.
+    return "".join(out)
+
 def q_names(uids):
     if not uids: return []
     return ch("SELECT user_id, argMax(coalesce(nullIf(user_name,''),email_id,user_id), _peerdb_version) FROM eventila.user_details WHERE _peerdb_is_deleted=0 AND user_id IN (%s) GROUP BY user_id FORMAT JSONCompact" % in_list(uids))
@@ -289,7 +306,7 @@ def add_360(payload, ctx):
     new_uids = sorted({r[0] for r in day} - set(ctx['users']))
     hier.update({r[0]: (r[1], r[2]) for r in q_hier(new_uids)})
     need = sorted((set(new_uids) | {v[0] for v in hier.values() if v[0] and v[0] != 'NONE'}) - set(names))
-    names.update({r[0]: r[1] for r in q_names(need)})
+    names.update({r[0]: _tc(r[1]) for r in q_names(need)})
     new_ents = sorted({r[2] for r in day} - set(ents))
     entname = {r[0]: r[1] for r in q_entnames(new_ents)}
     ent_names = payload['entNames']
@@ -333,7 +350,7 @@ def build():
     hier = {r[0]: (r[1], r[2]) for r in q_hier(active)}
     mgr_ids = sorted({v[0] for v in hier.values() if v[0] and v[0] != 'NONE'})
     name_ids = sorted(set(active) | set(mgr_ids))
-    names = {r[0]: r[1] for r in q_names(name_ids)}
+    names = {r[0]: _tc(r[1]) for r in q_names(name_ids)}
     ents = sorted({r[1] for r in acctday})
     entname = {r[0]: r[1] for r in q_entnames(ents)}
     sp = {r[0]: dict(shifts=r[1], start=r[2], end=r[3], cross=r[4], span=r[5], avg=r[6]) for r in shiftprof}
