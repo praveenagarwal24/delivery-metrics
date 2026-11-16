@@ -126,10 +126,16 @@ Spyne Delivery Metrics dashboard.
   sparser activity). Sessions & Breaks Product filter gained a **Video** option; the person popup
   gained "Videos QCed"/"Verified"/"Rejected" cards (Tool time/Rework%/Tool imgs%/Sec-img/Abandon% stay
   as catalog-only "—" placeholders, by the requester's choice), a Video series in both popup charts, a
-  Video column in the 15-shift-day table, and a video insights line. Verify real numbers on
-  `/qc_team_performance_staging` before promoting (same promotion step as 360, above) — the row-pairing
-  and verified/rejected-join logic above was reverse engineered from sample exports, not run against
-  production data before shipping to staging.
+  Video column in the 15-shift-day table, and a video insights line. There's also a standalone
+  **Video tab** (`pVideo`), mirroring the 360 tab: KPIs (People, Videos QCed, Verified, Rejected,
+  Reject%, QC time), a stacked verified/rejected/pending-per-day trend chart, a top-20-by-videos-QCed
+  chart, and a sortable per-person table (`cVideo`/`rVideo()`/`tblVideo`) — unlike 360's tab, it has no
+  Accounts (enterprise) breakdown, since `video_qc_logs` carries no `enterprise_id` and the
+  id→entNames-index map built inside `add_360`/`add_video` isn't persisted anywhere a third call could
+  reuse it safely; adding one needs that persisted first, or it risks double-listing an enterprise under
+  two indices. Verify real numbers on `/qc_team_performance_staging` before promoting (same promotion
+  step as 360, above) — the row-pairing and verified/rejected-join logic above was reverse engineered
+  from sample exports, not run against production data before shipping to staging.
 
 ## Delivery Guidelines: /delivery-guidelines (guidelines/)
 
