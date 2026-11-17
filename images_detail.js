@@ -28,11 +28,16 @@ let BASE_CTES = null;
 function baseCTEs() {
   if (BASE_CTES) return BASE_CTES;
   const src = fs.readFileSync(path.join(__dirname, 'sql', 'images_ent.sql'), 'utf8');
-  const w = src.indexOf('WITH');
+  // The CTE block starts at the standalone "WITH" line (inside the outer "FROM (") — NOT the first
+  // "WITH" in the file, which appears in a top comment ("the WITH ... base part is a copy of ...").
+  const mw = /(^|\n)WITH[ \t]*\n/.exec(src);
+  const w = mw ? mw.index + (mw[1] ? 1 : 0) : -1;
   const e = src.indexOf('ent_name AS (');
-  if (w < 0 || e < 0 || !src.slice(w, e).includes('base AS (') || !src.slice(w, e).includes('sku_raw AS ('))
+  const slice = w >= 0 && e > w ? src.slice(w, e) : '';
+  if (!slice || !/^WITH[ \t]*\n/.test(slice) || slice.indexOf('SELECT sort_group') >= 0
+      || !slice.includes('base AS (') || !slice.includes('sku_raw AS ('))
     throw new Error('images_detail: could not extract base CTEs from images_ent.sql');
-  BASE_CTES = src.slice(w, e); // ends with "...),\n"
+  BASE_CTES = slice; // ends with "...),\n"
   return BASE_CTES;
 }
 
