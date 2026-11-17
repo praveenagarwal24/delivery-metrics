@@ -124,6 +124,11 @@
           "title": "Production Dashboard",
           "href": "https://metabase.spyne.ai/dashboard/1093-production-dashboard",
           "desc": "Metabase production dashboard."
+        },
+        {
+          "title": "IM_new console lot with reject template",
+          "href": "https://metabase.spyne.ai/question/13316",
+          "desc": "Metabase question: IM new-console lots with reject template."
         }
       ]
     }
