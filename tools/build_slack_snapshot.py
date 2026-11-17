@@ -7,6 +7,7 @@ The QC dashboard build (build_qc_dashboard.py) embeds this file so each person's
 drill-down can show their recent Slack activity. This script is meant to run on a
 schedule (hourly snapshot); it needs Slack creds:
 
+  SLACK_QC_BOT_TOKEN        (preferred: dedicated xoxb- bot token), else
   SLACK_XOXC / SLACK_XOXD   (browser session tokens; falls back to the Slack MCP
                              keys SLACK_MCP_XOXC_TOKEN / SLACK_MCP_XOXD_TOKEN in
                              ~/.claude.json for local runs)
@@ -22,8 +23,8 @@ CHANNELS = {
     "C0994PA0B0T": "qc",
     "C0996CFREP5": "attendance",
 }
-DAYS = 7          # how far back to pull
-PER_PERSON = 5    # keep this many latest messages per person
+DAYS = 14         # how far back to pull
+PER_PERSON = 6    # keep this many latest relevant messages per person
 
 
 def creds():
@@ -44,7 +45,7 @@ def creds():
 
 
 SESS = requests.Session()
-BOT = os.environ.get("SLACK_BOT_TOKEN") or os.environ.get("SLACK_XOXB") or ""
+BOT = os.environ.get("SLACK_QC_BOT_TOKEN") or os.environ.get("SLACK_XOXB") or ""
 HEADERS = {}
 if BOT:
     HEADERS = {"Authorization": "Bearer " + BOT}          # bot token (xoxb-), preferred
@@ -145,30 +146,32 @@ def main():
                 continue
             author = m.get("user")
             txt = m.get("text") or ""
-            nimg = len(m.get("files", []) or [])
-            if not txt.strip() and not nimg:
+            imgs = []
+            for fo in (m.get("files", []) or []):
+                if str(fo.get("mimetype", "")).startswith("image/"):
+                    thumb = fo.get("thumb_480") or fo.get("thumb_360") or fo.get("url_private")
+                    full = fo.get("url_private") or thumb
+                    if thumb:
+                        imgs.append({"t": thumb, "f": full})
+            if not txt.strip() and not imgs:
                 continue
-            issue = is_issue(txt, label)
             has_q = "?" in txt
+            # Relevant = looks like an issue/escalation, OR carries an image (QC screenshots
+            # are usually the issue), OR is a question directed at someone. Drops plain acks.
+            relevant = is_issue(txt, label) or bool(imgs) or has_q
+            if not relevant:
+                continue
             ts = float(m["ts"])
-            link = team_url + "/archives/" + cid + "/p" + m["ts"].replace(".", "")
             rec = {
                 "ch": label,
                 "from": (users.get(author, {}).get("name") or "?") if author else "?",
                 "text": clean(txt, users),
-                "img": nimg,
-                "link": link,
+                "imgs": imgs[:3],
                 "t": ist(m["ts"]),
             }
             mentions = set(MENTION.findall(txt))
             for uid in ([author] if author else []) + list(mentions):
-                if not uid:
-                    continue
-                is_author = (uid == author)
-                # keep an issue the person RAISED (their issue-worded msg), or something
-                # flagged AT them (mentioned with an image or a question), or any issue text.
-                keep = issue or (not is_author and (nimg or has_q))
-                if keep:
+                if uid:
                     acc.setdefault(uid, []).append((ts, rec))
 
     out = {}

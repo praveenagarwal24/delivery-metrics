@@ -44,7 +44,7 @@ function buildQcDashboard(cfg) {
     CLICKHOUSE_URL: cfg.CLICKHOUSE_URL || '',
     CLICKHOUSE_USER: cfg.CLICKHOUSE_USER || '',
     CLICKHOUSE_PASSWORD: cfg.CLICKHOUSE_PASSWORD || '',
-    SLACK_BOT_TOKEN: cfg.SLACK_BOT_TOKEN || ''   // optional: refresh per-person Slack snapshot each build
+    SLACK_QC_BOT_TOKEN: cfg.SLACK_QC_BOT_TOKEN || ''   // optional: refresh per-person QC Slack snapshot each build (separate from the guidelines SLACK_BOT_TOKEN)
   });
   if (!env.CLICKHOUSE_URL) { console.log('[qc] CLICKHOUSE_* not configured; skip dashboard build'); return; }
   execFile('python3', [path.join(__dirname, 'tools', 'build_qc_dashboard.py')],
@@ -724,6 +724,27 @@ vinassignTokens.ensureTable(config).then(function () {
   console.log('[vinassign-access] approved cache: ' + APPROVED_VINASSIGN.size);
   setInterval(refreshApprovedVinassign, 60000);
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
+
+/* ----- QC dashboard: Slack image proxy -----
+ * Slack file URLs (files.slack.com) are private and need the bot token; the browser
+ * can't load them directly. This streams a Slack image through the server using the QC
+ * bot token so the drill-down can show previews. Under /qc_team_performance so it's
+ * gated to the qc allow-list by requirePageAccess; only Slack file URLs are allowed. */
+app.get('/qc_team_performance/slack-img', async function (req, res) {
+  const u = String((req.query && req.query.u) || '');
+  if (!/^https:\/\/files\.slack\.com\//.test(u)) return res.status(400).send('bad url');
+  const tok = config.SLACK_QC_BOT_TOKEN;
+  if (!tok) return res.status(503).send('slack not configured');
+  try {
+    const r = await fetch(u, { headers: { Authorization: 'Bearer ' + tok } });
+    if (!r.ok) return res.status(502).send('upstream ' + r.status);
+    const ct = r.headers.get('content-type') || 'image/png';
+    if (!/^image\//.test(ct)) return res.status(415).send('not an image');
+    res.set('Content-Type', ct);
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(await r.arrayBuffer()));
+  } catch (e) { res.status(502).send('fetch failed'); }
+});
 
 /* ----- the authenticated app: the static dashboard ----- */
 

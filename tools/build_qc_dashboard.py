@@ -684,7 +684,7 @@ def main():
     # each build (so the drill-down stays fresh without a separate scheduled job). Runs
     # as a subprocess so a Slack hiccup can never break the dashboard build; on success we
     # reload the SLACK map before building. No token -> uses the committed snapshot as-is.
-    if os.environ.get("SLACK_BOT_TOKEN") or os.environ.get("SLACK_XOXB"):
+    if os.environ.get("SLACK_QC_BOT_TOKEN") or os.environ.get("SLACK_XOXB"):
         try:
             import subprocess
             subprocess.run([sys.executable, str(HERE / "build_slack_snapshot.py")],
