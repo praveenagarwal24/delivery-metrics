@@ -195,11 +195,11 @@ j AS (SELECT f.uid uid, f.d d, f.subst subst, f.ent ent, ifNull(s.team_id,'') te
                 s.dealerVinId IS NOT NULL AND s.dealerVinId!='', s.dealerVinId,
                 substring(f.skid,1,8)) vin,
         f.skid skid, ifNull(toInt64(toUnixTimestamp(f.con)),0) con
-      FROM flt f LEFT JOIN (SELECT sku_id, argMax(sku_name,id) sku_name, argMax(dealerVinId,id) dealerVinId, argMax(team_id,id) team_id FROM eventila.ai_sku GROUP BY sku_id) s ON f.skid=s.sku_id)
+      FROM flt f LEFT JOIN (SELECT sku_id, argMax(sku_name,id) sku_name, argMax(dealerVinId,id) dealerVinId, argMax(team_id,id) team_id FROM eventila.ai_sku WHERE sku_id IN (SELECT sku_id FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND (sku_submitted='UNASSIGNED_AFTER_STARTING' OR (sku_submitted='SUBMITTED' AND images_for_reedit>0))) GROUP BY sku_id) s ON f.skid=s.sku_id)
 SELECT uid, d,
   arraySlice(groupArrayIf((ent,team_id,vin,skid,con), subst='UNASSIGNED_AFTER_STARTING'),1,500) ab,
   arraySlice(groupArrayIf((ent,team_id,vin,skid,con), subst='SUBMITTED'),1,500) rw
-FROM j GROUP BY uid, d FORMAT JSONCompact""" % (WV, SHIFT_GAP, SHIFT_DAY))
+FROM j GROUP BY uid, d FORMAT JSONCompact""" % (WV, SHIFT_GAP, SHIFT_DAY, WV))
 
 def q_teamnames(team_ids):
     if not team_ids:
