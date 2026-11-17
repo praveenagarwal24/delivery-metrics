@@ -437,6 +437,31 @@ function top5(allRows, f, periodLabel, granularity, segment){
     .sort((a,b) => b.n - a.n || a.issue.localeCompare(b.issue)).slice(0, 5);
   return { total, delivered, measured, within, ful, sla, iss, multi, slaH:RPT_SLA_H };
 }
+// SLA missed — SKUs for one period: the Reports tab's list (rptAffData there), every filter +
+// segment applied, slowest first. E2E: Delivered spins over 6h. Tech: the Tech overlay's population
+// (TAT-eligible status, live_date onwards, a Tech time) over the 1h Tech SLA. vin / sku / pd are in
+// dm-360.json only on rows that can be on this list (see DM_SLA_FIELDS in the 360 sync).
+const RPT_AFF_ELIGIBLE = new Set(['Delivered','QC Failed','Validation Failed','Tech Failure','AI Failed','Undelivered']);
+function slaMissed(allRows, f, periodLabel, granularity, segment, metric){
+  const periods = RPT.periodObjs || rptGetPeriods(allRows);
+  const p = periods.find(x => x.period === periodLabel && x.granularity === granularity);
+  if (!p) return null;
+  const pool = allRows.filter(r => rptInPeriod(r,p) && passes(r,f) && (!segment || segment==='all' || rptSegKey(r.seg)===segment));
+  let over, total, slaH;
+  if (metric !== 'tech'){
+    const delivered = pool.filter(r => rptRowKind(r).tatH != null);
+    over = delivered.filter(r => !rptRowKind(r).within).sort((a,b) => rptRowKind(b).tatH - rptRowKind(a).tatH);
+    total = delivered.length; slaH = RPT_SLA_H;
+  } else {
+    const withVal = pool.filter(r => RPT_AFF_ELIGIBLE.has((r.fs||'').trim()) && !rptIsPreLive(r) && typeof r.techTat==='number' && r.techTat>=0);
+    over = withVal.filter(r => r.techTat > RPT_TECH_SLA_H).sort((a,b) => b.techTat - a.techTat);
+    total = withVal.length; slaH = RPT_TECH_SLA_H;
+  }
+  const rows = over.map(r => ({ vin:r.vin||'', sku:r.sku||'', ent:r.ent||'', tm:r.tm||'', region:r.region||'', status:(r.fs||'').trim(),
+    start:rptRowPeriodDate(r), pd:rptValidTs(r.pd), fq:rptValidTs(r.fq),
+    techH: typeof r.techTat==='number' ? r.techTat : null, e2eH: rptRowKind(r).closeH }));
+  return { rows, total, slaH };
+}
 function values(allRows, field){
   const s = new Set();
   for (const r of allRows){
@@ -445,5 +470,5 @@ function values(allRows, field){
   }
   return [...s].sort();
 }
-global.Engine360 = { prepare, compute, issues, top5, values, ISS_SEP, version: '2026-11-02a' };
+global.Engine360 = { prepare, compute, issues, top5, slaMissed, values, ISS_SEP, version: '2026-11-17a' };
 })(window);

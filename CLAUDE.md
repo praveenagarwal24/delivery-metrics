@@ -37,6 +37,11 @@ Spyne Delivery Metrics dashboard.
   `public/access.json`, so viewers need not be on the 360 dashboard's own allow-list. Without it the
   page reads 360 directly with the user's Google token (only works for people on 360's list).
   `DM_360_BASE` overrides the 360 address (default https://360-tracker-dashboard.spyne.ai).
+- **360 tab, last section "SLA missed — SKUs"** (`slaMissedHTML()`, `Engine360.slaMissed`): the 360 Tracker
+  Reports tab's list (its `rptAffData`): E2E = Delivered spins over 6h, Tech = the Tech population over 1h, slowest
+  first, own period picker + E2E/Tech switch + search + CSV, every filter applies. VIN / spin_sku_id / processing done
+  come from `dm-360.json`, where the 360 sync puts `vin`, `sku`, `pd` only on rows that can be on this list
+  (`DM_SLA_FIELDS` in its `scripts/sync-data.js`); if the SLA rule changes, change both.
 
 ## Images tab: live from ClickHouse
 
