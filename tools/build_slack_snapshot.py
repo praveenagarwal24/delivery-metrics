@@ -25,7 +25,7 @@ CHANNELS = {
     "C0BGYLS4QH0": "videoqc",
     "C099S1M9WKB": "video360",
 }
-DAYS = 14         # how far back to pull
+DAYS = 21         # how far back to pull
 PER_PERSON = 6    # keep this many latest relevant messages per person
 
 
@@ -143,6 +143,11 @@ def is_issue(text, channel):
     return False
 
 
+# Noise to drop entirely: meeting/huddle invites & links, and bare acks/greetings.
+MEETING = re.compile(r"meet\.google\.com|zoom\.us|teams\.microsoft|webex|/huddle|google meet|gmeet|has joined the (call|huddle|meeting)|started a (call|huddle|meeting)|join the (call|meeting|huddle)|calendar\.google", re.I)
+ACK = re.compile(r"^(ok(ay)?|k|thanks?|thank you|thx|done|ji|nice|good|great|yes+|yup|yeah|noted|sure|welcome|good morning|good night|gm|gn|hello+|hi+|hey+|🙏|👍)[\s!.👍🙏]*$", re.I)
+
+
 def clean(text, users):
     text = MENTION.sub(lambda m: "@" + (users.get(m.group(1), {}).get("name") or "user"), text or "")
     text = CHANREF.sub(lambda m: "#" + m.group(1), text)
@@ -176,12 +181,11 @@ def main():
                         imgs.append({"t": thumb, "f": full})
             if not txt.strip() and not imgs:
                 continue
-            has_q = "?" in txt
-            # Relevant = looks like an issue/escalation, OR carries an image (QC screenshots
-            # are usually the issue), OR is a question directed at someone. Drops plain acks.
-            relevant = is_issue(txt, label) or bool(imgs) or has_q
-            if not relevant:
-                continue
+            if MEETING.search(txt):
+                continue   # meeting/huddle invites & links -> drop
+            core = re.sub(r"@\S+", "", clean(txt, users)).strip()   # text minus @mentions
+            if not imgs and ACK.match(core):
+                continue   # bare ack/greeting with no image -> drop
             ts = float(m["ts"])
             rec = {
                 "ch": label,
