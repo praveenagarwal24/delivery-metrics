@@ -77,6 +77,17 @@ small{color:var(--mut)}
 .slch.videoqc{background:rgba(150,120,255,.15);color:#b3a0ff}
 .slch.video360{background:rgba(255,80,150,.15);color:#ff8ab0}
 .nmwrap .nmtxt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbcard{background:linear-gradient(135deg,rgba(0,196,136,.07),rgba(1,198,220,.05));border:1px solid var(--line);margin-bottom:14px}
+.lbpodium{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.lbtop{flex:1;min-width:200px;display:flex;align-items:center;gap:11px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 14px}
+.lbtop.g1{border-color:rgba(255,204,0,.55);box-shadow:inset 0 0 0 1px rgba(255,204,0,.2)}
+.lbmedal{font-size:20px;flex:0 0 auto}
+.lbname{font-weight:650;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbsub{color:var(--mut);font-size:11px;white-space:nowrap}
+.lbscore{margin-left:auto;font-family:'Bricolage Grotesque',sans-serif;font-size:25px;font-weight:700;flex:0 0 auto}
+.lbcats{display:flex;flex-wrap:wrap;gap:8px}
+.lbchip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--mut)}
+.lbchip .lbw{color:var(--acc);font-weight:600}
 .vlink:hover{border-bottom-color:#8ab4ff}
 .vinwrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
 .vinchip{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:var(--card2);border:1px solid #2a2f3a;border-radius:4px;padding:2px 6px;color:var(--txt);user-select:all}
@@ -175,6 +186,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 </div>
 
 <div class="pane" id="ind">
+  <div class="card lbcard" id="lbwrap" style="display:none"></div>
   <div class="flex" style="margin-bottom:12px"><h2 style="margin:0">Scorecard</h2>
     <div><small>User type&nbsp;</small><select id="typeSel"><option value="qc">QC only</option><option value="editor">Editors only</option><option value="all">All</option></select></div></div>
   <div class="kpis" id="kpis"></div>
@@ -437,7 +449,31 @@ const th1=document.querySelector('#tbl thead'),tb1=document.querySelector('#tbl 
 th1.innerHTML='<tr>'+cols.map(c=>'<th data-k="'+c[0]+'"'+(c[0]==='name'?' class="lft"':c[0]==='dept'?' class="ctr"':'')+'>'+c[1]+'</th>').join('')+'</tr>';
 th1.querySelectorAll('th').forEach(t=>t.onclick=()=>{const k=t.dataset.k;if(k===sk)asc=!asc;else{sk=k;asc=(k==='name');}rInd();});
 document.getElementById('typeSel').onchange=e=>{curType=e.target.value;rInd();};
-function rInd(){const l=proc(curType);
+function mostImproved(){
+  if(SEL.length<4)return null;
+  const half=Math.floor(SEL.length/2),first=SEL.slice(0,half),second=SEL.slice(half);
+  let best=null;
+  AU().forEach(u=>{let i1=0,d1=0,i2=0,d2=0;
+    first.forEach(d=>{const r=u.days[d];if(r&&r.imgs){i1+=r.imgs;if(r.sub>0)d1++;}});
+    second.forEach(d=>{const r=u.days[d];if(r&&r.imgs){i2+=r.imgs;if(r.sub>0)d2++;}});
+    if(d1<1||d2<1)return;const r1=i1/d1;if(r1<50)return;const delta=Math.round(100*((i2/d2)-r1)/r1);
+    if(delta>0&&(!best||delta>best.delta))best={name:u.name,delta:delta};});
+  return best;}
+function rLeaderboard(){
+  const l=proc('all'),el=document.getElementById('lbwrap');
+  if(l.length<3){el.style.display='none';return;}el.style.display='';
+  const byScore=[...l].sort((a,b)=>b.score-a.score),top=byScore.slice(0,3),medals=['\uD83E\uDD47','\uD83E\uDD48','\uD83E\uDD49'];
+  const podium=top.map((u,i)=>'<div class="lbtop g'+(i+1)+'"><span class="lbmedal">'+medals[i]+'</span>'+avatar(u.name,u.img,34)+'<div style="min-width:0"><div class="lbname">'+escHtml(u.name)+'</div><div class="lbsub">'+u.dept+' \u00b7 '+n(u.imgs/u.days)+'/day \u00b7 '+pct(u.acc,u.imgs).toFixed(1)+'% acc</div></div><div class="lbscore '+cls(u.score,70,45)+'">'+u.score+'</div></div>').join('');
+  const vol=l.filter(u=>u.imgs>=500),base=vol.length?vol:l;
+  const tp=[...base].sort((a,b)=>(b.imgs/b.days)-(a.imgs/a.days))[0];
+  const ql=[...base].filter(u=>u.imgs>0).sort((a,b)=>(pct(b.acc,b.imgs)-pct(b.reed,b.imgs))-(pct(a.acc,a.imgs)-pct(a.reed,a.imgs)))[0];
+  const sp=[...base].filter(u=>u.simg!=null).sort((a,b)=>a.simg-b.simg)[0];
+  const ac=[...l].filter(u=>u.sessions>0).sort((a,b)=>b.active_pct-a.active_pct)[0];
+  const imp=mostImproved();
+  const chip=(ic,lbl,name,val)=>name?'<span class="lbchip">'+ic+' '+lbl+': <span class="lbw">'+escHtml(name)+'</span> '+val+'</span>':'';
+  const cats=[chip('\uD83D\uDCC8','Throughput',tp&&tp.name,tp?n(tp.imgs/tp.days)+'/day':''),chip('\uD83C\uDFAF','Quality',ql&&ql.name,ql?(pct(ql.acc,ql.imgs)-pct(ql.reed,ql.imgs)).toFixed(1)+'%':''),chip('\u26A1','Fastest',sp&&sp.name,sp?sp.simg+'s/img':''),chip('\uD83D\uDFE2','Consistency',ac&&ac.name,ac?ac.active_pct.toFixed(0)+'% active':''),imp?chip('\uD83D\uDE80','Most improved',imp.name,'+'+imp.delta+'%'):''].filter(Boolean).join('');
+  el.innerHTML='<div class="flex" style="margin-bottom:10px"><h2 style="margin:0">\uD83C\uDFC6 Team leaderboard \u2014 all products</h2><small>'+(SEL.length?SEL[0]+' \u2192 '+SEL[SEL.length-1]+' \u00b7 ranked by Score':'')+'</small></div><div class="lbpodium">'+podium+'</div><div class="lbcats">'+cats+'</div>';}
+function rInd(){rLeaderboard();const l=proc(curType);
   document.getElementById('kpis').innerHTML=kpiRow(l).map(k=>'<div class="kpi"><div class="v '+k[3]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div><div class="d '+k[3]+'">'+k[2]+'</div></div>').join('');
   const c=cols.find(x=>x[0]===sk),sv=c[3];l.sort((a,b)=>{const x=sv(a),y=sv(b);return(x<y?-1:x>y?1:0)*(asc?1:-1);});
   tb1.innerHTML=l.map(r=>'<tr>'+cols.map(c=>'<td'+(c[0]==='name'?' class="lft"':c[0]==='dept'?' class="ctr"':'')+'>'+c[2](r)+'</td>').join('')+'</tr>').join('');th1.querySelectorAll('th').forEach(t=>t.className=(t.dataset.k===sk?'sortk ':'')+(t.dataset.k==='name'?'lft':t.dataset.k==='dept'?'ctr':''));}
