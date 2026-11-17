@@ -687,8 +687,10 @@ def main():
     if os.environ.get("SLACK_QC_BOT_TOKEN") or os.environ.get("SLACK_XOXB"):
         try:
             import subprocess
-            subprocess.run([sys.executable, str(HERE / "build_slack_snapshot.py")],
-                           timeout=120, check=True)
+            _r = subprocess.run([sys.executable, str(HERE / "build_slack_snapshot.py")],
+                                timeout=180, capture_output=True, text=True)
+            if _r.returncode != 0:
+                raise RuntimeError("rc=%d %s" % (_r.returncode, (_r.stderr or _r.stdout or "no output")[-400:]))
             global SLACK
             with open(HERE / "slack_people.json") as _f:
                 SLACK = {str(k).lower(): v for k, v in json.load(_f).items() if v}
