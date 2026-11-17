@@ -564,12 +564,12 @@ function rHeat(){
   // auto-fit: crop to the hours actually worked (snap to hour bounds, ~1h padding each side)
   let gMin=NH,gMax=-1; list.forEach(x=>{for(let i=0;i<NH;i++)if(x.p[i]>0){if(i<gMin)gMin=i;if(i>gMax)gMax=i;}});
   if(gMax<0){gMin=0;gMax=NH-1;}
-  const c0=Math.max(0,Math.floor(gMin/4)*4-4), c1=Math.min(NH-1,Math.floor(gMax/4)*4+7), h0=Math.floor(c0/4), h1=Math.floor(c1/4);
+  const c0=Math.max(0,Math.floor(gMin/4)*4), c1=Math.min(NH-1,Math.floor(gMax/4)*4+7), h0=Math.floor(c0/4), h1=Math.floor(c1/4);
   const nCells=c1-c0+1, availPx=Math.max(440,(document.body.clientWidth||1500)-700), cw=Math.max(7,Math.min(30,Math.floor(availPx/nCells)));
   const ar=k=>hmSort===k?(hmAsc?' ▴':' ▾'):'';
   const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer;text-align:center"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
   let html='<tr><th style="text-align:center">#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
-  for(let h=h0;h<=h1;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
+  for(let h=h0;h<=h1;h++){const lab=h<24?h:(h-24);const nd=h>=24?' nd':'';const bd=h===24?';border-left:2px solid #3a4150':'';html+='<th colspan="4" class="hrlab'+nd+'" style="text-align:left'+bd+'">'+lab+'</th>';}
   html+=sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
   list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:center">'+(idx+1)+'</td><td class="lbl">'+nameCell(x.u.name,x.u.img)+'</td>';
     const rm=Math.max(1,...x.p);
