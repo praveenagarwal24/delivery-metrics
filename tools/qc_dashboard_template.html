@@ -546,7 +546,7 @@ function rSes(){let l=sesList(sesProd,sesType);
 // ---------- Hourly heatmap ----------
 let hmSort='tot',hmAsc=false;
 function hmProfile(u,prod){const p=Array(144).fill(0);prod=prod||'catalog';
-  if(prod==='catalog'){SEL.forEach(d=>{const a=u.hd[d];if(a)for(let i=0;i<a.length;i++)p[i]+=a[i][0]+a[i][2];});return p;}
+  if(prod==='catalog'){SEL.forEach(d=>{const a=u.hd[d];if(a)for(const q in a)p[q]+=a[q][0]+a[q][2];});return p;}
   const key=prod==='360'?'h3':prod==='video'?'hV':'ha';SEL.forEach(d=>{const a=u[key]&&u[key][d];if(a)a.forEach(r=>{p[r[0]]+=prod==='360'?r[1]+r[2]+r[3]:r[1];});});return p;}
 const hmUnit=()=>({catalog:'imgs','360':'actions',video:'videos',all:'tasks'}[sesProd]);
 function rHeat(){
@@ -587,7 +587,7 @@ function renderDayHeat(u){
   const NH=144;
   const dates=DATA.dates.slice(-15).slice().reverse();
   // Each cell = catalog images + 360 actions (spins QC'd, tool uses, images edited) + videos QC'd; the hover shows the split.
-  const rows=dates.map(function(dt){var a=u.hd[dt];var pc=Array(144).fill(0),p3=Array(144).fill(0),pv=Array(144).fill(0);if(a)for(var i=0;i<a.length;i++)pc[i]=a[i][0]+a[i][2];
+  const rows=dates.map(function(dt){var a=u.hd[dt];var pc=Array(144).fill(0),p3=Array(144).fill(0),pv=Array(144).fill(0);if(a)for(var q in a)pc[q]=a[q][0]+a[q][2];
     var b=u.h3&&u.h3[dt];if(b)b.forEach(function(r){p3[r[0]]+=r[1]+r[2]+r[3];});
     var vb=u.hV&&u.hV[dt];if(vb)vb.forEach(function(r){pv[r[0]]+=r[1];});
     var p=pc.map(function(v,i){return v+p3[i]+pv[i];});
@@ -672,7 +672,7 @@ function openUser(uid){
       ['Reprocess time (spins)',show360?fmtRp(a3.rpS,a3.rpN):'—','','360 spins sent to reprocess: '+n(a3.rpN)+' · actual time qc_start → qc_done, summed']];
     document.getElementById('um_kpis').innerHTML=K.filter(k=>k[0]!=='Reprocess time (spins)'||has360).filter(k=>!['Videos QCed','Verified','Rejected'].includes(k[0])||hasVideo).map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');};
   const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
-  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(let i=0;i<aa.length;i++){const c=aa[i];hr_rev[i]+=Math.max(0,c[0]-c[1]);hr_tool[i]+=c[1];hr_ed[i]+=c[2];}});
+  SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(const q in aa){const c=aa[q];hr_rev[q]+=Math.max(0,c[0]-c[1]);hr_tool[q]+=c[1];hr_ed[q]+=c[2];}});
   const qLabels=Array.from({length:144},(_,i)=>i%4===0?String(Math.floor(i/4)%24):'');
   // 360 + video in the same chart, after catalog: spins QC'd, tool uses (sequencing + placement), images
   // edited, videos QC'd (each a flat count per 15-min bin)

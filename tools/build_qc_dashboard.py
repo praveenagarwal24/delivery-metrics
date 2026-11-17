@@ -516,8 +516,8 @@ def fix_ha(payload):
             bins = [0] * 144
             hd = u.get('hd', {}).get(d)
             if hd:
-                for i, row in enumerate(hd):
-                    bins[i] += (row[0] or 0) + (row[2] or 0)
+                for q, row in hd.items():
+                    bins[int(q)] += (row[0] or 0) + (row[2] or 0)
             for q, spins, edited, tools in u.get('h3', {}).get(d, []):
                 bins[q] += (spins or 0) + (edited or 0) + (tools or 0)
             for q, nn in u.get('hV', {}).get(d, []):
@@ -564,8 +564,10 @@ def build():
         rec.update(sessions=sessions, span=span, prod=prod, idle=idle, b5=b5, mic=mic, longest=longest, tasks=tasks)
     for uid, d, q, qc_img, tool_img, ed_img in q3:
         if d is None: continue
-        hd = U(uid)['hd'].setdefault(d, [[0, 0, 0] for _ in range(144)])
-        hd[int(q)] = [qc_img, tool_img, ed_img]
+        # sparse: only store 15-min bins that have activity (was a dense 144-slot array
+        # per user/day, ~40% of the payload in mostly-zeros -> OOM'd the small container).
+        if qc_img or tool_img or ed_img:
+            U(uid)['hd'].setdefault(d, {})[int(q)] = [qc_img, tool_img, ed_img]
 
     # Abandoned / rework detail rows (last VIN_DAYS), for click-through drill-down.
     # Each row = [enterprise_id, team_id, vin, sku_id, created_on_epoch]. Collect the
@@ -610,6 +612,14 @@ def build():
     for d, h, imgs in hbd:
         if d is None: continue
         hbd_map.setdefault(d, [0]*24)[int(h)] = imgs
+
+    # Free the large raw query results now that they're folded into `users` -- this
+    # container runs on a small (512 MB) task alongside Node, and holding these plus the
+    # ~15 MB payload + the 360/video queries that follow was OOM-killing the build
+    # intermittently (-> stale dashboard). Dropping them before those steps cuts the peak.
+    import gc
+    del q1, q2, q3, hbd, acctday, shiftprof, vins
+    gc.collect()
 
     # Oracle completeness check: the complex window-function queries (q1/q3) very
     # occasionally return a partial result in the container, silently dropping some
