@@ -136,7 +136,7 @@ function mount(app, config, live) {
       res.json({ rows: rows });
     } catch (e) {
       console.error('[images-detail] query failed:', e.message);
-      res.status(502).json({ error: 'Could not load VIN details. Try again shortly.' });
+      res.status(502).json({ error: 'VIN query failed: ' + String(e.message).slice(0, 500) }); // TEMP: surface CH error for diagnosis
     }
   });
 }
