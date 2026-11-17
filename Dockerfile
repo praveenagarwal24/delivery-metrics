@@ -30,8 +30,9 @@ COPY --from=builder /app/vinmig ./vinmig
 COPY --from=builder /app/sql ./sql
 COPY --from=builder /app/tools ./tools
 COPY --from=builder /app/public ./public
-# the hourly build writes public/qc_team_performance.html, so node must own public/
-RUN chown -R node:node /app/public
+# the hourly build writes public/qc_team_performance.html, and the Slack snapshot
+# writes tools/slack_people.json, so node must own both.
+RUN chown -R node:node /app/public /app/tools
 EXPOSE 3000
 USER node
 CMD ["node", "server.js"]
