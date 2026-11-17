@@ -39,16 +39,16 @@ small{color:var(--mut)}
 .scorebar{display:inline-block;height:7px;border-radius:4px;background:var(--acc);vertical-align:middle;margin-left:6px}
 .strip{display:inline-flex;gap:2px;align-items:flex-end;height:26px}
 .strip span{width:6px;background:var(--acc);border-radius:1px;display:inline-block;min-height:1px}
-.hm{border-collapse:collapse;font-size:11px;width:100%}
+.hm{border-collapse:collapse;font-size:11px}
 .hm td{padding:0;height:25px;border:1px solid var(--bg)}
-.hm td.qcell{width:14px;min-width:14px;max-width:14px;padding:0}
+.hm td.qcell{width:12px;padding:0}
 .hm tr.rowhl td{box-shadow:inset 0 1px 0 rgba(1,198,220,.95),inset 0 -1px 0 rgba(1,198,220,.95)}
 .hm td.colhl{box-shadow:inset 1px 0 0 rgba(1,198,220,.95),inset -1px 0 0 rgba(1,198,220,.95)}
 .hm td.xhit{box-shadow:inset 0 0 0 2px #fff !important}
 .hm tr.rowhl td.lbl{color:var(--acc);font-weight:600}
 .hm th{padding:3px 4px;font-size:10px;background:var(--card);position:static;color:var(--mut);cursor:default}
-.hm td.lbl{text-align:left;padding:3px 14px 3px 6px;white-space:nowrap;color:var(--txt);width:1px}
-.hm .hmspacer{width:100%;border:none;background:transparent;padding:0}
+.hm td.lbl{text-align:left;padding:3px 14px 3px 6px;white-space:nowrap;color:var(--txt);width:auto}
+.hm .hmspacer{display:none}
 .hm tbody tr{cursor:pointer}
 .hm tbody tr:hover{background:var(--card2)}
 .hm th[data-hsort].sortk{color:var(--acc)}
@@ -500,6 +500,7 @@ document.getElementById('xmodal').onclick=e=>{if(e.target.id==='xmodal')document
 document.getElementById('x_psearch').oninput=renderExclLists;
 document.getElementById('x_asearch').oninput=renderExclLists;
 document.getElementById('x_reset').onclick=()=>{EXU=new Set(DATA.exclUsers||[]);EXA=new Set(DATA.exclAccts||[]);recalcEXAI();saveExcl();renderExclLists();refresh();};
+let _hmrz;window.addEventListener('resize',function(){clearTimeout(_hmrz);_hmrz=setTimeout(function(){try{rHeat();}catch(e){}},200);});
 document.getElementById('xmodal').addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset&&t.dataset.xu!=null){if(t.checked)EXU.add(t.dataset.xu);else EXU.delete(t.dataset.xu);}
@@ -564,11 +565,12 @@ function rHeat(){
   let gMin=NH,gMax=-1; list.forEach(x=>{for(let i=0;i<NH;i++)if(x.p[i]>0){if(i<gMin)gMin=i;if(i>gMax)gMax=i;}});
   if(gMax<0){gMin=0;gMax=NH-1;}
   const c0=Math.max(0,Math.floor(gMin/4)*4-4), c1=Math.min(NH-1,Math.floor(gMax/4)*4+7), h0=Math.floor(c0/4), h1=Math.floor(c1/4);
+  const nCells=c1-c0+1, availPx=Math.max(440,(document.body.clientWidth||1500)-700), cw=Math.max(7,Math.min(30,Math.floor(availPx/nCells)));
   const ar=k=>hmSort===k?(hmAsc?' ▴':' ▾'):'';
   const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer;text-align:center"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
   let html='<tr><th style="text-align:center">#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
   for(let h=h0;h<=h1;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
-  html+='<th class="hmspacer"></th>'+sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
+  html+=sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
   list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:center">'+(idx+1)+'</td><td class="lbl">'+nameCell(x.u.name,x.u.img)+'</td>';
     const rm=Math.max(1,...x.p);
     for(let h=c0;h<=c1;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
@@ -577,8 +579,8 @@ function rHeat(){
       const bd=h===96?'border-left:2px solid #3a4150;':'';
       const hour=Math.floor(h/4),quarter=h%4,shownHour=hour%24;
       const when=(hour>=24?shownHour+'h +1d':shownHour+'h')+' : '+['00','15','30','45'][quarter]+'–'+['15','30','45','00'][quarter]+'m';
-      html+='<td class="qcell" style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' '+hmUnit()+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
-    html+='<td class="hmspacer"></td><td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
+      html+='<td class="qcell" style="width:'+cw+'px;'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' '+hmUnit()+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
+    html+='<td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
   document.getElementById('heat').innerHTML=html;
 }
 function renderDayHeat(u){
