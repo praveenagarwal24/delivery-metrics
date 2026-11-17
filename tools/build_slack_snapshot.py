@@ -144,7 +144,7 @@ def clean(text, users):
 
 
 def ist(ts):
-    dt = datetime.datetime.utcfromtimestamp(float(ts)) + datetime.timedelta(hours=5, minutes=30)
+    dt = datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
     return dt.strftime("%d %b, %H:%M")
 
 
@@ -205,7 +205,8 @@ def main():
             continue
         out[email] = {"n": len(uniq), "msgs": uniq[:PER_PERSON]}
 
-    json.dump(out, open(OUT, "w"), ensure_ascii=False)
+    with open(OUT, "w") as _f:
+        json.dump(out, _f, ensure_ascii=False)
     print("slack_people.json: %d people, %d channels, %d-day window (issues/escalations only)" % (len(out), len(CHANNELS), DAYS))
 
 
