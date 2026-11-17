@@ -105,6 +105,19 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5 .nm small{display:block;color:var(--muted);font-weight:400;font-size:11.5px;font-variant-numeric:tabular-nums}
 .t5 .imp{color:var(--down);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .t5 .barc{width:26%;min-width:60px}
+.t5-drill:hover td,.t5-drill.is-on td{background:var(--panel-sunk)}
+.t5-drill.is-on .nm{color:var(--teal)}
+.rcard.vd{margin-top:14px;padding-bottom:12px}
+.vd-hd{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--hair)}
+.vd-hd h3{margin:0;font-size:15px}
+.vd-hd small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.vd-hd .btn{padding:6px 12px}
+.vd-msg{padding:28px;text-align:center;color:var(--muted)}
+.vd-scroll{overflow:auto;max-height:480px}
+.vd-t th{position:sticky;top:0;background:var(--panel);white-space:nowrap;z-index:1}
+.vd-t td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.sku-link{color:var(--teal);text-decoration:underline;text-underline-offset:2px}
+.sku-link:hover{opacity:.8}
 .t5 .barc i{display:block;height:8px;border-radius:4px;background:var(--panel-sunk);overflow:hidden}
 .t5 .barc i b{display:block;height:100%;background:var(--down);border-radius:4px}
 .t5-ex{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit}
@@ -1654,7 +1667,7 @@ function entTopHTML(){
         issRows, d.iss.length ? '<span>Top '+d.iss.length+' = <b>'+sum(d.iss).toFixed(2)+'</b> of '+ptsF+' pts lost</span>' : '')+
       card("SLA &lt; "+slaH+" hrs", slaPct, n(d.measured)+' delivered · '+n(d.breached)+' over '+slaH+'h', ptsS?ptsS+' pts below 100%':'', "Enterprise",
         entRows(d.sla,"sla"), d.sla.length ? '<span>Top '+d.sla.length+' = <b>'+sum(d.sla).toFixed(2)+'</b> of '+ptsS+' pts lost</span><span>Without them: <b>'+(sM?((sM-sB)/sM*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
-    '</div>';
+    '</div>'+vinDrillHTML();
 }
 /* ---- Images "Who pulled down" drill-down: click a row -> per-VIN table + CSV (Part 1) ---- */
 const DRILL_COLS = {
@@ -1672,47 +1685,80 @@ function drillFilters(){
   const gran = state.granularity==="week"?"week":(state.granularity==="day"?"day":"month");
   return { per, gran, seg, regions: rk||"", sources: srcs.join("~") };
 }
+/* The VIN list opens inline, right under the three cards (above Delivery incidents),
+   not as a pop-up. state.vinDrill survives re-renders; it is dropped when any filter
+   it was loaded for (period, granularity, segment, region, source) changes. */
+const SKU_ACTIVITY_URL="https://metabase.spyne.ai/question/2556-sku-activity?sku_id=";
+const DRILL_KIND_LABEL={ ful:"Fulfilment · not delivered", iss:"Fulfilment issue · not delivered", sla:"SLA · over 6h" };
+function drillRowKey(ds){ return ds.vindrill+"|"+(ds.vindrill==="iss"?(ds.iss||""):(ds.ent||"")); }
+function drillFilterKey(f){ return [f.gran, f.per||"", f.seg, f.regions, f.sources].join("|"); }
 async function openDrill(ds){
   const kind=ds.vindrill;
   const f=drillFilters();
+  const rowKey=drillRowKey(ds), fKey=drillFilterKey(f);
+  if(state.vinDrill && state.vinDrill.rowKey===rowKey && state.vinDrill.fKey===fKey){ closeDrill(); return; }
   const q=new URLSearchParams({ kind:kind, gran:f.gran, per:f.per||"", segment:f.seg });
   if(kind==="iss") q.set("issue", ds.iss||""); else q.set("ent", ds.ent||"");
   if(f.regions) q.set("regions", f.regions);
   if(f.sources) q.set("sources", f.sources);
   const title = kind==="iss" ? (ds.issname||"Issue") : (ds.entname||"Enterprise");
-  showDrillModal(title, kind, null, true, null);
+  const d = state.vinDrill = { rowKey, fKey, kind, title, per:f.per, rows:null, loading:true, err:null };
+  paintDrill(true);
   try{
     const r=await fetch("/api/images/vins?"+q.toString());
     const j=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
-    showDrillModal(title, kind, j.rows||[], false, null);
-  }catch(e){ showDrillModal(title, kind, null, false, e.message||"Failed to load"); }
+    d.rows=j.rows||[];
+  }catch(e){ d.err=e.message||"Failed to load"; }
+  d.loading=false;
+  if(state.vinDrill===d) paintDrill(false);
 }
-function closeDrill(){ const m=document.getElementById("drillModal"); if(m) m.remove(); }
-function showDrillModal(title, kind, rows, loading, err){
-  let m=document.getElementById("drillModal");
-  if(!m){ m=document.createElement("div"); m.id="drillModal"; document.body.appendChild(m); }
-  const cols=DRILL_COLS[kind]||DRILL_COLS.ful;
+function closeDrill(){ state.vinDrill=null; paintDrill(false); }
+/* Repaint only the panel (no full render), then re-mark the selected row. */
+function paintDrill(scroll){
+  const el=document.getElementById("vinDrill");
+  if(el) el.outerHTML=vinDrillHTML();
+  wireDrill();
+  if(scroll){ const p=document.getElementById("vinDrill"); if(p && p.scrollIntoView) p.scrollIntoView({behavior:"smooth", block:"nearest"}); }
+}
+function wireDrill(){
+  const d=state.vinDrill;
+  document.querySelectorAll("[data-vindrill]").forEach(function(row){
+    const on=!!d && drillRowKey(row.dataset)===d.rowKey;
+    row.classList.toggle("is-on", on);
+    row.setAttribute("aria-expanded", on?"true":"false");
+  });
+  const x=document.getElementById("drillX"); if(x) x.onclick=closeDrill;
+  const cb=document.getElementById("drillCsv"); if(cb && d) cb.onclick=()=>downloadDrillCSV(d.title, d.kind, d.rows);
+}
+function drillCell(key, v){
+  if(v==null || v==="") return "";
+  v=String(v);
+  if(key==="sku_id") return '<a class="sku-link" href="'+SKU_ACTIVITY_URL+encodeURIComponent(v)+'" target="_blank" rel="noopener" title="Open SKU activity in Metabase">'+esc(v)+'</a>';
+  return esc(v);
+}
+function vinDrillHTML(){
+  let d=state.vinDrill;
+  if(d && d.fKey!==drillFilterKey(drillFilters())) d=state.vinDrill=null;
+  if(!d) return '<div id="vinDrill"></div>';
+  const cols=DRILL_COLS[d.kind]||DRILL_COLS.ful;
   let body;
-  if(loading) body='<div style="padding:40px;text-align:center;color:var(--muted)">Loading VINs…</div>';
-  else if(err) body='<div style="padding:30px;text-align:center;color:#c0392b">'+esc(err)+'</div>';
-  else if(!rows||!rows.length) body='<div style="padding:30px;text-align:center;color:var(--muted)">No VINs for this selection.</div>';
-  else body='<div style="overflow:auto;max-height:66vh"><table class="t5" style="width:100%;border-collapse:collapse"><thead><tr>'+
-      cols.map(c=>'<th style="text-align:left;white-space:nowrap;position:sticky;top:0;background:var(--panel,#fff)">'+esc(c[1])+'</th>').join("")+'</tr></thead><tbody>'+
-      rows.map(r=>'<tr>'+cols.map(c=>'<td style="white-space:nowrap">'+esc(r[c[0]]==null?"":String(r[c[0]]))+'</td>').join("")+'</tr>').join("")+
+  if(d.loading) body='<div class="vd-msg">Loading VINs…</div>';
+  else if(d.err) body='<div class="vd-msg" style="color:var(--down)">'+esc(d.err)+'</div>';
+  else if(!d.rows||!d.rows.length) body='<div class="vd-msg">No VINs for this selection.</div>';
+  else body='<div class="vd-scroll"><table class="t5 vd-t"><thead><tr>'+
+      cols.map(c=>'<th>'+esc(c[1])+'</th>').join("")+'</tr></thead><tbody>'+
+      d.rows.map(r=>'<tr>'+cols.map(c=>'<td>'+drillCell(c[0], r[c[0]])+'</td>').join("")+'</tr>').join("")+
       '</tbody></table></div>';
-  const cnt = (rows&&!loading&&!err) ? rows.length : null;
-  m.innerHTML='<div class="drill-bk" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000"></div>'+
-    '<div role="dialog" aria-label="VIN details" style="position:fixed;z-index:1001;top:5vh;left:50%;transform:translateX(-50%);width:min(1120px,95vw);max-height:90vh;overflow:hidden;background:var(--panel,#fff);color:var(--ink,#14171c);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;flex-direction:column">'+
-      '<div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--hair,#e3e6eb)">'+
-        '<b style="font-size:15px">'+esc(title)+'</b>'+(cnt!=null?'<span style="color:var(--muted);font-size:13px">'+cnt.toLocaleString("en-IN")+' VIN'+(cnt===1?"":"s")+'</span>':'')+
-        '<span style="flex:1"></span>'+
-        (cnt?'<button id="drillCsv" class="btn" style="padding:6px 12px">Download CSV</button>':'')+
-        '<button id="drillX" class="btn" style="padding:6px 10px">Close</button></div>'+
-      '<div style="flex:1;min-height:0">'+body+'</div></div>';
-  const bk=m.querySelector(".drill-bk"); if(bk) bk.onclick=closeDrill;
-  const x=m.querySelector("#drillX"); if(x) x.onclick=closeDrill;
-  const cb=m.querySelector("#drillCsv"); if(cb) cb.onclick=()=>downloadDrillCSV(title, kind, rows);
+  const cnt=(d.rows&&!d.loading&&!d.err)?d.rows.length:null;
+  return '<section class="rcard vd" id="vinDrill" aria-label="VIN details">'+
+    '<div class="vd-hd"><div><h3>'+esc(d.title)+'</h3>'+
+      '<small>'+esc(DRILL_KIND_LABEL[d.kind]||"")+(d.per?' · '+esc(periodLabel(d.per)):'')+
+        (cnt!=null?' · '+cnt.toLocaleString("en-IN")+' VIN'+(cnt===1?"":"s"):'')+' · click a SKU ID to open its activity in Metabase</small></div>'+
+      '<span style="flex:1"></span>'+
+      (cnt?'<button id="drillCsv" class="btn" type="button">Download CSV</button>':'')+
+      '<button id="drillX" class="btn" type="button">Close</button></div>'+
+    body+'</section>';
 }
 function downloadDrillCSV(title, kind, rows){
   const cols=DRILL_COLS[kind]||DRILL_COLS.ful;
@@ -3627,7 +3673,7 @@ document.addEventListener("click", e=>{
 });
 document.addEventListener("keydown", e=>{
   if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
-  if(e.key==="Escape" && document.getElementById("drillModal")){ closeDrill(); return; }
+  if(e.key==="Escape" && state.vinDrill){ closeDrill(); return; }
   if(e.key==="Escape" && state.gapModal){ state.gapModal=null; render(); }
 });
 function wire(){
@@ -3639,6 +3685,7 @@ function wire(){
     render();
   };
   document.querySelectorAll("[data-vindrill]").forEach(row=>row.onclick=()=>openDrill(row.dataset));
+  wireDrill();
   document.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{ state.chart=b.dataset.chart; render(); });
   document.querySelectorAll("[data-scale]").forEach(b=>b.onclick=()=>{ state.scale=b.dataset.scale; render(); });
   document.querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>{
