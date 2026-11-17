@@ -1484,7 +1484,17 @@ function top5HTML(){
    picker (the latest period until another is picked) and E2E / Tech switch; follows every filter
    above. The search only redraws the table body, so typing keeps focus. */
 const SLAM_MAX = 300;
-const SLAM_HEAD = ['VIN','spin_sku_id','Enterprise','Team','Region','Status','Start','Processing done','First QC done','Tech (h)','E2E (h)'];
+const SLAM_HEAD = ['VIN','spin_sku_id','Enterprise','Team','Region','Status','created_on','In time','E2E (h)'];
+// SLA Risk cross-reference: sku_ids flagged by 360-qc-pendency (non-repeat SKUs that reached 5h while
+// qc_unassigned). Fetched once; an SLA-missed row is red only when its spin_sku_id is in this set.
+let SLAM_RISK = new Set(), slamRiskLoaded = false;
+function slamLoadRisk(){
+  if (slamRiskLoaded) return; slamRiskLoaded = true;
+  fetch('https://360-qc-pendency.spyne.ai/api/sla-risk-skus')
+    .then(r => r.json()).then(j => { SLAM_RISK = new Set((j.skus || []).map(String));
+      const d = slamData(), b = document.getElementById('slaBody'); if (d && b) b.innerHTML = slamBodyHTML(d); })
+    .catch(() => {});
+}
 function slamData(){
   const prod=curProduct();
   if(!rawOn(prod) || !state.rawRows[prod.id]) return null;
@@ -1499,20 +1509,24 @@ function slamFmt(d){
   const p=n=>String(n).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
 }
+// decimal hours → H:MM (e.g. 9.19 → "9:11")
+const slamHHMM = h => { if (h == null || !isFinite(h)) return ''; const m = Math.round(h * 60); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
 function slamVals(r){
-  return [r.vin, r.sku, r.ent, r.tm, r.region, r.status, slamFmt(r.start), slamFmt(r.pd), slamFmt(r.fq),
-          r.techH!=null ? r.techH.toFixed(2) : '', r.e2eH!=null ? r.e2eH.toFixed(2) : 'open'];
+  return [r.vin, r.sku, r.ent, r.tm, r.region, r.status, slamFmt(r.start),
+          r.e2eH!=null ? slamHHMM(r.e2eH) : 'open',          // In time = E2E hours as H:MM
+          r.e2eH!=null ? r.e2eH.toFixed(2) : 'open'];        // E2E (h)
 }
 function slamFiltered(rows){
   const q=state.slaQuery.trim().toLowerCase();
   return q ? rows.filter(r=>[r.vin,r.sku,r.ent,r.tm].some(v=>(v||'').toLowerCase().indexOf(q)>=0)) : rows;
 }
 function slamBodyHTML(d){
-  const rows=slamFiltered(d.rows), hot=state.slaMetric==='tech'?9:10;
+  const rows=slamFiltered(d.rows), hot=8;   // E2E (h) column
   if(!rows.length) return '<tr><td colspan="'+SLAM_HEAD.length+'" style="text-align:center;color:var(--muted);padding:22px">'+
     (d.rows.length?'No SKUs match the search.':'No SKUs over SLA in this period.')+'</td></tr>';
-  return rows.slice(0,SLAM_MAX).map(r=>'<tr>'+slamVals(r).map((v,i)=>
-    '<td class="'+(i<2?'id':i>=6&&i<=8?'t':i>=9?'r':'')+(i===hot?' hot':'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('');
+  // Red the whole row only when its spin_sku_id is in the SLA Risk sheet (came-late breaches).
+  return rows.slice(0,SLAM_MAX).map(r=>'<tr'+(SLAM_RISK.has(r.sku)?' style="background:rgba(217,47,78,.12)"':'')+'>'+slamVals(r).map((v,i)=>
+    '<td class="'+(i<2?'id':i===6?'t':i>=7?'r':'')+(i===hot?' hot':'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('');
 }
 function slamNote(d){
   const n=slamFiltered(d.rows).length;
@@ -1520,6 +1534,7 @@ function slamNote(d){
                     : 'Slowest first. Times are in your local time (IST).';
 }
 function slaMissedHTML(){
+  slamLoadRisk();
   const d=slamData();
   if(!d) return "";
   const n=v=>v.toLocaleString("en-IN");
@@ -1537,7 +1552,7 @@ function slaMissedHTML(){
       '<input type="search" class="slam-q" id="slaQuery" placeholder="Search VIN, SKU, client, team" value="'+esc(state.slaQuery)+'">'+
       '<button class="slam-dl" id="slaCsv">Download CSV</button>'+
     '</div>'+
-    '<div class="slam-wrap"><table class="slam"><thead><tr>'+SLAM_HEAD.map((h,i)=>'<th'+(i>=9?' class="r"':'')+'>'+esc(h)+'</th>').join("")+
+    '<div class="slam-wrap"><table class="slam"><thead><tr>'+SLAM_HEAD.map((h,i)=>'<th'+(i>=7?' class="r"':'')+'>'+esc(h)+'</th>').join("")+
       '</tr></thead><tbody id="slaBody">'+slamBodyHTML(d)+'</tbody></table></div>'+
     '<div class="slam-note" id="slaNote">'+esc(slamNote(d))+'</div></section>';
 }
