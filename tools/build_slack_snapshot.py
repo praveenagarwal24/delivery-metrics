@@ -22,6 +22,8 @@ CHANNELS = {
     "C0999H4LDA6": "delivery",
     "C0994PA0B0T": "qc",
     "C0996CFREP5": "attendance",
+    "C0BGYLS4QH0": "videoqc",
+    "C099S1M9WKB": "video360",
 }
 DAYS = 14         # how far back to pull
 PER_PERSON = 6    # keep this many latest relevant messages per person
@@ -101,7 +103,13 @@ def load_users():
 def fetch_channel(cid, oldest):
     msgs, cursor = [], ""
     while True:
-        j = api("conversations.history", channel=cid, oldest=str(oldest), limit=200, cursor=cursor)
+        try:
+            j = api("conversations.history", channel=cid, oldest=str(oldest), limit=200, cursor=cursor)
+        except SystemExit as e:
+            # bot not invited / no access -> skip this channel, don't fail the whole snapshot
+            import sys as _sys
+            print("[slack] skip channel %s: %s" % (cid, e), file=_sys.stderr)
+            return msgs
         msgs.extend(j.get("messages", []))
         cursor = (j.get("response_metadata") or {}).get("next_cursor") or ""
         if not cursor or len(msgs) > 2000:
