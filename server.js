@@ -762,6 +762,51 @@ app.use(express.static(path.join(__dirname, 'public'), {
   }
 }));
 
+/* ----- vin-assign: "Reported" lookup (staging page /vin-assign-admin-staging) -----
+ * Body {sku_ids:[...]} (the page's pending SKUs). Returns the ones whose LAST move into qc_unassigned
+ * came from qc_done (old_status = 'qc_done' AND updated_status = 'qc_unassigned'), i.e. QC was done and
+ * the SKU was sent back (reported). One read-only ClickHouse query on sku_activity_log, last 30 days only,
+ * per-SKU cache 5 min. Measured: 400 SKUs ~0.5 GB read, ~80 MB, <0.1 s. Gated with the other /api/vin-assign
+ * routes (either vin-assign page). */
+const REPORTED_TTL = 5 * 60 * 1000;
+const reportedCache = new Map();   // sku_id -> { at, reported }
+app.post('/api/vin-assign/reported', express.json({ limit: '512kb' }), async function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  if (!live.configured(config)) return res.status(503).json({ error: 'ClickHouse not configured' });
+  const ids = Array.isArray(req.body && req.body.sku_ids) ? req.body.sku_ids : [];
+  const clean = [...new Set(ids.map(function (x) { return String(x || '').trim(); }).filter(function (x) { return /^[A-Za-z0-9_-]{6,64}$/.test(x); }))];
+  if (clean.length > 5000) return res.status(400).json({ error: 'Too many SKUs (max 5000).' });
+  const now = Date.now(), out = [], ask = [];
+  clean.forEach(function (id) {
+    const c = reportedCache.get(id);
+    if (c && now - c.at < REPORTED_TTL) { if (c.reported) out.push(id); } else ask.push(id);
+  });
+  if (ask.length) {
+    const sql = "SELECT sku_id FROM eventila.sku_activity_log\n" +
+      "WHERE created_on >= now() - INTERVAL 30 DAY\n" +
+      "  AND sku_id IN (" + ask.map(function (x) { return "'" + x + "'"; }).join(',') + ")\n" +
+      "  AND updated_status = 'qc_unassigned'\n" +
+      "GROUP BY sku_id\n" +
+      "HAVING argMax(old_status, created_on) = 'qc_done'";
+    try {
+      const j = await live.runClickHouse(config, sql);   // single attempt, no retry
+      const hit = new Set((j.data || []).map(function (r) { return String(r[0]); }));
+      ask.forEach(function (id) { reportedCache.set(id, { at: now, reported: hit.has(id) }); if (hit.has(id)) out.push(id); });
+      if (reportedCache.size > 50000) reportedCache.clear();
+    } catch (e) {
+      console.error('[vin-assign] reported lookup failed:', e.message);
+      return res.status(502).json({ error: 'Could not check reported SKUs. Try again shortly.' });
+    }
+  }
+  res.json({ reported: out });
+});
+
+// Staging copy of the admin dashboard (same admin access list: pageForPath maps any /vin-assign-admin* path).
+app.get(['/vin-assign-admin-staging', '/vin-assign-admin-staging/'], function (req, res) {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'vin-assign-staging.html'));
+});
+
 // /vin-assign-admin serves the same page as /vin-assign (express.static already
 // serves /vin-assign -> vin-assign.html); the page switches to the full dashboard
 // from the URL path. Gated to admins by requirePageAccess (pageForPath).

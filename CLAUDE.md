@@ -261,3 +261,13 @@ Spyne Delivery Metrics dashboard.
   behavior); `catalog` is `false` (a missing file denies the page, keeping the
   scoped list closed). `APP_SECRETS.ENFORCE_ACCESS_LIST=false` disables all list
   checks (domain-only everywhere).
+
+## VIN Assign staging: /vin-assign-admin-staging (2026-11-18)
+
+- `public/vin-assign-staging.html` = copy of `vin-assign.html` + STAGING banner + a **Reported** card: pending VINs in
+  `qc_unassigned` whose last move into `qc_unassigned` came from `qc_done` (QC done, then sent back). It's its own
+  segment like Heavy / Instamotion (so those VINs leave the Live count); clicking it filters every section like the
+  other cards. Data: `POST /api/vin-assign/reported` in `server.js` (sku_activity_log, last 30 days, per-SKU 5-min cache;
+  ~0.5 GB / <0.1 s for 400 SKUs). Same admin access list (pageForPath maps /vin-assign-admin*). To promote: copy the
+  card + `segOf` / `loadReported` changes into `vin-assign.html`, without the banner.
+

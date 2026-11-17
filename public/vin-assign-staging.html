@@ -1,0 +1,1883 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>QC Pending (staging) · Spyne Ops</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+:root{--f-display:'Inter',sans-serif;--f-mono:'JetBrains Mono',monospace;}
+[data-theme="dark"]{--bg:#1a1a1a;--panel:#1a1a1a;--card:#252525;--card2:#2e2e2e;--rim:#333333;--rim2:#404040;--t1:#ffffff;--t2:#cccccc;--t3:#888888;--accent:#5c7cfa;--ag:rgba(92,124,250,.12);--ag2:rgba(92,124,250,.06);--red:#f0516e;--amber:#f5a623;--green:#00c896;--purple:#b48fff;--teal:#2dd4cf;--pink:#f472b6;--glow:0 0 0 1px rgba(92,124,250,.3),0 6px 24px rgba(0,0,0,.4);--sh:0 1px 2px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.3);--sh2:0 2px 6px rgba(0,0,0,.6),0 8px 24px rgba(0,0,0,.4);}
+[data-theme="light"]{--bg:#f4f5fa;--panel:#eef0f8;--card:#ffffff;--card2:#f7f8fd;--rim:#dde1f0;--rim2:#c8ceea;--t1:#090c1a;--t2:#1e2545;--t3:#525b85;--accent:#3a5cf0;--ag:rgba(58,92,240,.1);--ag2:rgba(58,92,240,.05);--red:#d92f4e;--amber:#c07a00;--green:#00996d;--purple:#7c3aed;--teal:#0891b2;--pink:#db2777;--glow:0 0 0 1px rgba(58,92,240,.3),0 6px 24px rgba(58,92,240,.12);--sh:0 1px 3px rgba(0,0,0,.08),0 4px 12px rgba(0,0,0,.06);--sh2:0 2px 8px rgba(0,0,0,.1),0 12px 32px rgba(0,0,0,.08);}
+[data-theme="light"] .hcard-n,[data-theme="light"] .stat-card-val,[data-theme="light"] .metric-val{font-weight:900 !important}
+[data-theme="light"] .hcard-pct,[data-theme="light"] .stat-card-sub,[data-theme="light"] .metric-sub,[data-theme="light"] .metric-label,[data-theme="light"] .hcard-range,[data-theme="light"] .stat-card-label{color:var(--t1) !important;font-weight:600 !important}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased;font-size:14px;transition:background .25s,color .25s}
+button{font-family:'Inter',sans-serif;cursor:pointer;border:none;background:none}
+.mono{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;}
+a{color:inherit;text-decoration:none}
+.page{max-width:1540px;margin:0 auto;padding:0 28px 100px;position:relative;z-index:1}
+.hdr{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:20px;padding:22px 0 18px;border-bottom:1px solid var(--rim);margin-bottom:32px;background:var(--bg)}
+.hdr-brand{display:flex;align-items:center;gap:12px}
+.hdr-logo{height:54px;width:auto;flex-shrink:0;object-fit:contain;}
+.hdr-center{display:flex;justify-content:center}
+.live-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 14px;background:var(--card);border:1px solid var(--rim);border-radius:100px;font-size:11px;font-family:var(--f-mono);color:var(--t2)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 2s ease infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+.hdr-actions{display:flex;align-items:center;gap:8px}
+.sync-time{font-size:11px;font-family:var(--f-mono);color:var(--t2)}
+.icon-btn{width:34px;height:34px;border-radius:8px;border:1px solid var(--rim);background:var(--card);color:var(--t2);display:grid;place-items:center;font-size:14px;transition:all .15s}
+.icon-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--ag2)}
+.refresh-btn{display:flex;align-items:center;gap:7px;padding:7px 16px;border-radius:8px;background:var(--accent);color:#fff;font-size:12px;font-weight:600;transition:all .15s}
+.refresh-btn:hover{opacity:.85;transform:translateY(-1px)}
+.refresh-btn svg{transition:transform .3s}
+.refresh-btn:hover svg{transform:rotate(180deg)}
+#loading{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;gap:20px}
+.load-ring{width:48px;height:48px;border-radius:50%;border:2px solid var(--rim);border-top-color:var(--accent);animation:spin .6s linear infinite;box-shadow:0 0 20px rgba(92,124,250,.2)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-label{font-size:11px;font-family:var(--f-mono);color:var(--t3);letter-spacing:1px}
+.sec{margin-bottom:36px}
+.sec-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.sec-label{display:flex;align-items:center;gap:10px}
+.sec-title{font-size:16px;font-weight:700;letter-spacing:-.3px}
+.tag{display:inline-block;font-size:10px;font-family:var(--f-mono);padding:3px 9px;border-radius:4px;letter-spacing:.8px;text-transform:uppercase}
+.tag-blue{background:var(--ag);border:1px solid rgba(92,124,250,.25);color:var(--accent)}
+.tag-red{background:rgba(240,81,110,.1);border:1px solid rgba(240,81,110,.25);color:var(--red)}
+.dl-dropdown{position:relative;display:inline-block}
+.dl-trigger{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:7px;background:var(--card2);border:1px solid var(--rim);color:var(--t2);font-size:11px;font-family:var(--f-mono);font-weight:500;cursor:pointer;transition:all .15s;letter-spacing:.3px;white-space:nowrap}
+.dl-trigger:hover{border-color:var(--accent);color:var(--accent);background:var(--ag2)}
+.dl-trigger svg{transition:transform .2s}
+.dl-dropdown.open .dl-trigger svg{transform:rotate(180deg)}
+.dl-menu{position:absolute;right:0;top:calc(100% + 6px);background:var(--card);border:1px solid var(--rim2);border-radius:10px;padding:4px;min-width:130px;z-index:200;box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;transform:translateY(-6px) scale(.97);pointer-events:none;transition:all .15s cubic-bezier(.4,0,.2,1)}
+.dl-dropdown.open .dl-menu{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.dl-item{display:flex;align-items:center;gap:10px;width:100%;padding:7px 12px;border-radius:7px;font-size:11px;font-family:var(--f-mono);color:var(--t2);cursor:pointer;transition:background .12s;text-align:left;white-space:nowrap}
+.dl-item:hover{background:var(--card2);color:var(--t1)}
+.dl-item-icon{font-size:13px;width:16px;text-align:center}
+.metric-strip{display:contents}
+.metric{background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:16px 15px;position:relative;overflow:hidden;box-shadow:var(--sh);transition:transform .18s,box-shadow .18s;flex:1 1 135px;min-width:0}
+.metric:hover{transform:translateY(-2px);box-shadow:var(--sh2)}
+.metric-icon{font-size:20px;margin-bottom:8px;line-height:1;min-height:20px;display:flex;align-items:center}
+.live-pill{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-family:var(--f-mono);font-weight:700;color:var(--green);letter-spacing:.5px;text-transform:uppercase}
+.metric-val{font-size:32px;font-weight:800;letter-spacing:-1.5px;line-height:1;font-variant-numeric:tabular-nums}
+.metric-label{font-size:11px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.8px;margin-top:6px}
+.metric-sub{font-size:12px;color:var(--t2);margin-top:3px}
+.ov-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.status-cards{display:contents}
+.stat-card{cursor:pointer;background:var(--card);border:1px solid var(--sc-border,var(--rim));border-radius:16px;padding:16px 15px;min-width:0;flex:1 1 135px;transition:transform .18s,box-shadow .18s,border-color .18s,background .18s;box-shadow:var(--sh)}
+.stat-card:hover{transform:translateY(-2px);box-shadow:var(--sh2);border-color:var(--sc)}
+.stat-card.active{border-color:var(--sc);background:var(--sc-bg);box-shadow:0 0 0 2px var(--sc),0 4px 16px rgba(0,0,0,.3)}
+.stat-card-label{font-size:10px;font-family:var(--f-mono);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px;font-weight:600;color:var(--sc)}
+.stat-card-val{font-size:36px;font-weight:800;letter-spacing:-1.5px;line-height:1;font-variant-numeric:tabular-nums;color:var(--sc)}
+.stat-card-sub{font-size:11px;font-family:var(--f-mono);color:var(--t2);margin-top:6px;line-height:1.35}
+.hour-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.hcard{background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:20px 18px;position:relative;overflow:hidden;box-shadow:var(--sh);transition:all .2s;cursor:pointer;user-select:none}
+.hcard:hover{transform:translateY(-2px);box-shadow:var(--sh2);border-color:var(--hc,var(--accent))}
+.hcard.active{border-color:var(--hc,var(--accent));border-width:2px;background:var(--ag2);box-shadow:0 0 0 1px var(--hc,var(--accent)),0 4px 16px rgba(0,0,0,.3)}
+.hcard.active .hcard-n{color:var(--hc,var(--accent))}
+.hcard-bg{position:absolute;bottom:-20px;right:-20px;width:80px;height:80px;border-radius:50%;background:radial-gradient(circle,var(--hc,var(--accent)) 0%,transparent 70%);opacity:.12;pointer-events:none}
+.hcard-range{font-size:11px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.8px;margin-bottom:10px;font-weight:600}
+.hcard-n{font-size:36px;font-weight:800;letter-spacing:-2px;line-height:1;font-variant-numeric:tabular-nums;color:var(--hc,var(--t1))}
+.hcard-pct{font-size:12px;font-family:var(--f-mono);color:var(--t2);margin-top:6px}
+.hcard-bar{position:absolute;bottom:0;left:0;right:0;height:3px;background:var(--rim)}
+.hcard-bar-fill{height:100%;width:0%;background:var(--hc,var(--accent));transition:width 1s cubic-bezier(.4,0,.2,1)}
+.filter-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.fcard{background:var(--card);border:1px solid var(--rim);border-radius:14px;padding:14px 16px;cursor:pointer;user-select:none;transition:all .18s;box-shadow:var(--sh);position:relative;overflow:hidden}
+.fcard::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--fc,var(--accent));border-radius:11px 0 0 11px}
+.fcard:hover{transform:translateY(-2px);box-shadow:var(--sh2);border-color:var(--fc,var(--accent))}
+.fcard.active{border-color:var(--fc,var(--accent));background:var(--ag2);box-shadow:var(--glow)}
+.fcard.active .fc-val{color:var(--fc,var(--accent))}
+.fc-name{font-size:10px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;padding-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-val{font-size:24px;font-weight:800;letter-spacing:-1px;padding-left:6px;font-variant-numeric:tabular-nums}
+.fc-sub{font-size:11px;color:var(--t2);padding-left:6px;margin-top:3px}
+.chart-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.chart-panel{background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:20px 22px;box-shadow:var(--sh)}
+.chart-panel-title{font-size:14px;font-weight:700;margin-bottom:4px;letter-spacing:-.2px}
+.chart-panel-sub{font-size:11px;font-family:var(--f-mono);color:var(--t2);margin-bottom:16px;letter-spacing:.3px}
+.bar-list{display:flex;flex-direction:column;gap:12px}
+.bar-item{display:grid;grid-template-columns:minmax(120px,30%) 1fr 56px;align-items:center;gap:10px;padding:3px 6px;border-radius:6px;transition:background .15s;user-select:none}
+.bar-item:hover{background:var(--card2)}
+.bar-item-active{background:var(--ag2) !important;outline:1px solid var(--accent)}
+.bar-item-active .bar-name{color:var(--accent)}
+.bar-name{font-size:12px;color:var(--t2);white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.bar-track{height:6px;background:var(--rim);border-radius:3px;overflow:hidden}
+.bar-fill{height:100%;border-radius:3px;transition:width .9s cubic-bezier(.34,1.56,.64,1)}
+.bar-count{font-size:12px;font-family:var(--f-mono);color:var(--t2);text-align:right}
+.tbl-shell{background:var(--card);border:1px solid var(--rim);border-radius:16px;overflow:hidden;box-shadow:var(--sh)}
+.tbl-scroll{overflow-y:auto;max-height:440px}
+.tbl-scroll::-webkit-scrollbar{width:3px}
+.tbl-scroll::-webkit-scrollbar-thumb{background:var(--rim2);border-radius:2px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+thead{position:sticky;top:0;z-index:3}
+thead tr{background:var(--card2);border-bottom:1px solid var(--rim2)}
+th{padding:10px 12px;text-align:left;font-family:var(--f-mono);font-size:10px;font-weight:500;color:var(--t2);text-transform:uppercase;letter-spacing:.8px;white-space:nowrap;cursor:pointer;user-select:none;transition:color .15s}
+th:hover{color:var(--t1)}
+th.sort-asc::after{content:' ↑';color:var(--accent)}
+th.sort-desc::after{content:' ↓';color:var(--accent)}
+th:first-child{padding-left:16px}
+th:last-child{padding-right:16px;text-align:right}
+tbody tr{border-bottom:1px solid var(--rim);cursor:pointer;transition:background .1s}
+tbody tr:last-child{border-bottom:none}
+tbody tr:hover{background:var(--card2)}
+td{padding:9px 12px;color:var(--t2);vertical-align:middle}
+td:first-child{padding-left:16px;color:var(--t1);font-weight:500}
+td:last-child{padding-right:16px;text-align:right}
+/* Pending VINs table: fixed column widths (see <colgroup>) so all 12
+   columns fit the card without horizontal scrolling. Every cell truncates
+   to one line with an ellipsis; hover/title still shows the full value. */
+#pending-vins-table{table-layout:fixed}
+#pending-vins-table th{padding:10px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pending-vins-table td{padding:8px 8px}
+#pending-vins-table td>div{display:flex;align-items:center;gap:3px;min-width:0;overflow:hidden}
+#pending-vins-table .pv-ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rnk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;font-family:var(--f-mono);font-size:8px;background:var(--card2);border:1px solid var(--rim);color:var(--t3);margin-right:6px;flex-shrink:0}
+.rnk.gold{background:rgba(245,166,35,.15);border-color:rgba(245,166,35,.3);color:var(--amber)}
+.rnk.silver{background:rgba(176,176,176,.12);border-color:rgba(176,176,176,.25);color:#aaa}
+.rnk.bronze{background:rgba(205,127,50,.12);border-color:rgba(205,127,50,.25);color:#cd7f32}
+.pill-chip{display:inline-block;padding:2px 8px;border-radius:100px;font-family:var(--f-mono);font-size:9px;background:var(--ag);border:1px solid rgba(92,124,250,.2);color:var(--accent);letter-spacing:.3px}
+.mini-progress{display:flex;align-items:center;gap:6px;min-width:80px}
+.mp-track{flex:1;height:3px;background:var(--rim);border-radius:2px;overflow:hidden}
+.mp-fill{height:100%;border-radius:2px;transition:width .6s ease}
+.tbl-foot td{background:var(--card2);font-weight:600;color:var(--t1);cursor:default;border-top:1px solid var(--rim)}
+.ent-stage{font-size:9px;font-family:var(--f-mono);padding:1px 6px;border-radius:3px}
+.stage-live{background:rgba(0,229,160,.1);color:var(--green)}
+.stage-onboard{background:rgba(245,166,35,.1);color:var(--amber)}
+.id-chip{display:inline-block;font-family:var(--f-mono);font-size:9px;color:var(--t2);background:var(--card2);border:1px solid var(--rim);border-radius:3px;padding:1px 5px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.poc-chip{font-size:9px;font-family:var(--f-mono);color:var(--teal);background:rgba(45,212,207,.08);border:1px solid rgba(45,212,207,.2);border-radius:3px;padding:1px 6px;display:inline-block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:var(--card2);border:1px solid var(--rim);color:var(--t3);font-size:10px;cursor:pointer;flex-shrink:0;transition:all .15s;vertical-align:middle;margin-left:3px;line-height:1;font-family:var(--f-mono)}
+.copy-btn:hover{background:var(--ag);border-color:var(--accent);color:var(--accent)}
+.copy-btn.copied{background:rgba(0,200,150,.15);border-color:var(--green);color:var(--green)}
+/* CRM status chip */
+.crm-chip{display:inline-block;font-family:var(--f-mono);font-size:8px;font-weight:600;padding:2px 7px;border-radius:4px;white-space:nowrap;letter-spacing:.3px}
+.crm-unassigned{background:rgba(245,166,35,.15);border:1px solid rgba(245,166,35,.4);color:#f5a623}
+.crm-inprogress{background:rgba(92,124,250,.2);border:1px solid rgba(92,124,250,.5);color:#7da4ff}
+.crm-onhold{background:rgba(240,81,110,.18);border:1px solid rgba(240,81,110,.45);color:#f0516e}
+.crm-assigned{background:rgba(0,200,150,.15);border:1px solid rgba(0,200,150,.4);color:#00c896}
+/* version chip */
+.ver-chip{display:inline-block;font-family:var(--f-mono);font-size:9px;font-weight:700;padding:2px 7px;border-radius:4px;text-transform:uppercase;letter-spacing:.5px}
+.ver-v2{color:var(--accent);border:1px solid rgba(92,124,250,.35);background:rgba(92,124,250,.12)}
+.ver-v1{color:var(--teal);border:1px solid rgba(45,212,207,.35);background:rgba(45,212,207,.12)}
+.link-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:5px;font-size:9px;font-family:var(--f-mono);font-weight:600;border:1px solid;cursor:pointer;transition:all .15s;white-space:nowrap;text-decoration:none;line-height:1.4}
+.link-btn-vdp{color:var(--accent);border-color:rgba(92,124,250,.3);background:var(--ag2)}
+.link-btn-vdp:hover{background:var(--ag);border-color:var(--accent)}
+.link-btn-console{color:var(--green);border-color:rgba(0,200,150,.3);background:rgba(0,200,150,.06)}
+.link-btn-console:hover{background:rgba(0,200,150,.12);border-color:var(--green)}
+.drw-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:300;display:none;backdrop-filter:blur(4px)}
+.drw{position:fixed;right:0;top:0;bottom:0;width:min(1400px,98vw);background:var(--panel);border-left:1px solid var(--rim);z-index:301;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);box-shadow:-12px 0 60px rgba(0,0,0,.5)}
+.drw.open{transform:translateX(0)}
+.drw-body{flex:1;min-height:0;overflow-y:auto}
+.id-chip.sku-click{cursor:pointer;color:var(--accent);border-color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.id-chip.sku-click:hover,.id-chip.sku-click.on{background:var(--ag)}
+.sku-act{margin:14px 0 4px;border:1px solid var(--rim);border-radius:10px;background:var(--card);overflow:hidden}
+.sku-act:empty{display:none}
+.sku-act-hd{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--rim);font-size:13px;color:var(--t1)}
+.sku-act-hd b{font-family:var(--f-mono);font-weight:600}
+.sku-act-hd .sp{flex:1}
+.sku-act-hd a,.sku-act-hd button{font-size:12px;padding:5px 10px;border-radius:6px;border:1px solid var(--rim);background:var(--card2);color:var(--t2);text-decoration:none;cursor:pointer}
+.sku-act-hd a:hover,.sku-act-hd button:hover{border-color:var(--accent);color:var(--accent)}
+.sku-act iframe{display:block;width:100%;height:560px;border:0;background:#fff}
+.drw-hdr{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--rim);flex-shrink:0}
+.drw-back{width:30px;height:30px;border-radius:7px;border:1px solid var(--rim);background:var(--card);color:var(--t2);display:grid;place-items:center;font-size:14px;flex-shrink:0;transition:all .14s}
+.drw-back:hover{border-color:var(--accent);color:var(--accent)}
+.drw-hdr-info{flex:1;min-width:0}
+.drw-title{font-size:17px;font-weight:700;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drw-subtitle{font-size:13px;font-family:var(--f-mono);color:var(--t2);margin-top:1px;letter-spacing:.3px}
+.drw-hdr-actions{display:flex;gap:6px;flex-shrink:0}
+.drw-body{flex:1;overflow-y:auto;padding:20px 22px}
+.drw-body::-webkit-scrollbar{width:3px}
+.drw-body::-webkit-scrollbar-thumb{background:var(--rim2);border-radius:2px}
+.drw-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+.ds{background:var(--card);border:1px solid var(--rim);border-radius:10px;padding:12px 14px}
+.ds-val{font-size:28px;font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.ds-label{font-size:11px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
+.drw-tbl-wrap{background:var(--card);border:1px solid var(--rim);border-radius:10px;overflow:hidden}
+.drw-tbl-wrap table{font-size:13px}
+.drw-tbl-wrap th{font-size:10px;padding:9px 13px}
+.drw-tbl-wrap td{padding:9px 13px}
+.drw-tbl-wrap th:first-child,.drw-tbl-wrap td:first-child{padding-left:16px}
+.thumb-img{width:64px;height:46px;object-fit:cover;border-radius:5px;border:1px solid var(--rim);flex-shrink:0}
+.vin-cell{display:flex;align-items:center;gap:8px}
+.no-data{text-align:center;padding:40px;font-family:var(--f-mono);font-size:10px;color:var(--t3);letter-spacing:.5px}
+#uf{display:none;background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:28px 32px;margin-bottom:28px}
+.uf-title{font-size:15px;font-weight:700;margin-bottom:6px}
+.uf-msg{font-size:12px;color:var(--t2);margin-bottom:18px;line-height:1.6}
+.uf-btns{display:flex;gap:10px;flex-wrap:wrap}
+.uf-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;font-size:12px;font-weight:600}
+.uf-btn-p{background:var(--accent);color:#fff}
+.uf-btn-s{background:var(--card2);border:1px solid var(--rim);color:var(--t2)}
+.refresh-ring{position:relative;width:34px;height:34px;flex-shrink:0}
+.refresh-ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.refresh-ring circle{fill:none;stroke-width:2.5;stroke-linecap:round;transition:stroke-dashoffset .9s linear}
+.refresh-ring-bg{stroke:var(--rim)}
+.refresh-ring-fill{stroke:var(--green)}
+.refresh-ring-label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:7px;font-family:'JetBrains Mono',monospace;color:var(--t3);font-weight:700;letter-spacing:-.5px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+#dash>*{animation:fadeUp .3s ease both}
+#dash>*:nth-child(1){animation-delay:.05s}
+#dash>*:nth-child(2){animation-delay:.1s}
+#dash>*:nth-child(3){animation-delay:.15s}
+#dash>*:nth-child(4){animation-delay:.2s}
+#dash>*:nth-child(5){animation-delay:.25s}
+.skel{background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%);background-size:200% 100%;animation:skel 1.4s infinite;border-radius:8px}
+@keyframes skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media(max-width:1100px){.ov-grid{grid-template-columns:1fr}.status-cards{width:100%}}
+@media(max-width:900px){.chart-pair{grid-template-columns:1fr}.hour-grid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:600px){.page{padding:0 12px 80px}.hdr{grid-template-columns:1fr auto}.hdr-center{display:none}.metric-strip{grid-template-columns:repeat(2,1fr)}.filter-row{grid-template-columns:repeat(2,1fr)}.hcard-n{font-size:28px}.status-cards{gap:8px}.stat-card{padding:14px 12px;min-width:0}.stat-card-val{font-size:26px}.stat-card-label{font-size:9px}.stat-card-sub{font-size:9px;white-space:normal}}
+/* ── Assign-to-me feature ── */
+.assign-btn{font-family:var(--f-mono);font-size:10px;font-weight:600;letter-spacing:.3px;color:#7da4ff;background:rgba(92,124,250,.12);border:1px solid rgba(92,124,250,.4);border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap;transition:all .15s}
+.assign-btn:hover{background:rgba(92,124,250,.25);border-color:rgba(92,124,250,.7)}
+.assign-btn:disabled{opacity:.6;cursor:default}
+.assign-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(2px)}
+.assign-modal{background:var(--bg,#14161c);border:1px solid var(--rim);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.5);width:min(460px,92vw);overflow:hidden}
+.am-title{font-weight:700;font-size:14px;padding:16px 18px;border-bottom:1px solid var(--rim)}
+.am-body{padding:16px 18px}
+.am-actions{display:flex;gap:8px;align-items:center;padding:12px 18px;border-top:1px solid var(--rim)}
+.am-btn{font-size:12px;font-weight:600;border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--rim);background:transparent;color:var(--t1)}
+.am-ghost:hover{background:rgba(255,255,255,.06)}
+.am-primary{background:#5c7cfa;border-color:#5c7cfa;color:#fff}
+.am-primary:hover{background:#4a6af0}
+.assign-toasts{position:fixed;bottom:20px;right:20px;display:flex;flex-direction:column;gap:8px;z-index:10000}
+.assign-toast{font-size:12px;font-weight:500;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:360px;transition:opacity .3s;color:#fff}
+.at-ok{background:#0b7a5a;border:1px solid #00c896}
+.at-err{background:#8b1e2f;border:1px solid #f0516e}
+.assign-sub{font-size:9px;font-family:var(--f-mono);color:var(--t3);margin-top:3px;white-space:nowrap}
+.assign-none{font-size:10px;font-family:var(--f-mono);color:var(--t3)}
+.vl-head{font-size:10px;font-family:var(--f-mono);color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 4px}
+.vl-wrap{max-height:200px;overflow:auto;border:1px solid var(--rim);border-radius:8px;background:var(--card)}
+.vl-row{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--rim);font-size:11px;font-family:var(--f-mono)}
+.vl-row:last-child{border-bottom:none}
+.vl-vin{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vl-sku{color:var(--t3);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vl-stat{font-size:9px;padding:1px 6px;border-radius:4px}
+.vl-ok{color:#00c896;background:rgba(0,200,150,.12)}
+.vl-bad{color:#f0516e;background:rgba(240,81,110,.12)}
+.crmf-group{display:inline-flex;gap:6px;margin-left:10px;flex-wrap:wrap}
+.crmf{font-family:var(--f-mono);font-size:10px;font-weight:500;letter-spacing:.3px;color:var(--t2);background:var(--card);border:1px solid var(--rim);border-radius:6px;padding:3px 9px;cursor:pointer;transition:all .15s}
+.crmf:hover{border-color:rgba(92,124,250,.5);color:var(--t1)}
+.crmf.active{background:rgba(92,124,250,.18);border-color:rgba(92,124,250,.6);color:#7da4ff}
+.crmf .crmf-n{opacity:.7;font-size:9px}
+.crmf-sep{margin-left:4px;padding-left:10px;border-left:1px solid var(--rim2)}
+.mode-toggle{display:inline-flex;border:1px solid var(--rim);border-radius:8px;overflow:hidden}
+.modeb{font-family:var(--f-mono);font-size:11px;font-weight:600;letter-spacing:.3px;color:var(--t2);background:var(--card);border:none;padding:5px 12px;cursor:pointer;transition:all .15s}
+.modeb+.modeb{border-left:1px solid var(--rim)}
+.modeb:hover{color:var(--t1)}
+.modeb.active{background:rgba(92,124,250,.22);color:#7da4ff}
+.fcard-box{background:var(--card);border:1px solid var(--rim);border-radius:16px;padding:22px 20px;box-shadow:var(--sh)}
+.fcard-name{font-size:22px;font-weight:700;margin:0 0 4px}
+.fcard-meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:10px 0 16px;font-size:12px;color:var(--t2)}
+.fcard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:14px 0}
+.fcard-cell{background:var(--card2,rgba(255,255,255,.03));border:1px solid var(--rim);border-radius:10px;padding:8px 10px;text-align:center}
+.fcard-cell .n{font-family:var(--f-mono);font-size:18px;font-weight:700}
+.fcard-cell .l{font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.6px;margin-top:2px}
+.fcard-assign{width:100%;margin-top:6px;font-family:var(--f-mono);font-weight:700;font-size:15px;color:#fff;background:#5c7cfa;border:none;border-radius:10px;padding:14px;cursor:pointer;transition:background .15s}
+.fcard-assign:hover{background:#4a6af0}
+.fcard-assign:disabled{opacity:.6;cursor:default}
+.fcard-progress{font-size:12px;color:var(--t2);text-align:center;margin-top:12px}
+.fcard-done{text-align:center;padding:40px 20px;color:var(--t2)}
+.fcard-done .big{font-size:40px;margin-bottom:8px}
+/* Freeze first column + Subtotal footer row on the breakdown tables */
+.freeze-tbl th:first-child,.freeze-tbl td:first-child{position:sticky;left:0;background:var(--card);z-index:2}
+.freeze-tbl thead th:first-child{z-index:5;background:var(--card2)}
+.freeze-tbl .tbl-foot td{position:sticky;bottom:0;z-index:3}
+.freeze-tbl .tbl-foot td:first-child{left:0;z-index:5}
+</style>
+</head>
+<body>
+<div style="position:sticky;top:0;z-index:400;background:#b45309;color:#fff;text-align:center;font:600 12px/1.6 system-ui,sans-serif;padding:4px 12px">STAGING · new "Reported" card (QC done → sent back to qc_unassigned) · live page: <a href="/vin-assign-admin" style="color:#fff;text-decoration:underline">/vin-assign-admin</a></div>
+<div class="page">
+<header class="hdr">
+  <div class="hdr-brand">
+    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40'%3E%3Crect width='120' height='40' rx='8' fill='%235c7cfa'/%3E%3Ctext x='60' y='26' text-anchor='middle' fill='white' font-family='Inter,sans-serif' font-weight='800' font-size='14'%3ESPYNE%3C/text%3E%3C/svg%3E" alt="Spyne" class="hdr-logo" style="height:36px"/>
+    <div>
+      <div style="font-size:16px;font-weight:700;letter-spacing:-.3px">QC Pendency</div>
+      <div style="font-size:9px;font-family:var(--f-mono);color:var(--t3);letter-spacing:1.5px;margin-top:1px">DASHBOARD</div>
+    </div>
+  </div>
+  <div class="hdr-center">
+    <div class="live-badge"><span class="live-dot"></span><span id="st-text">Loading…</span></div>
+  </div>
+  <div class="hdr-actions">
+    <span class="sync-time" id="sy"></span>
+    <button class="icon-btn" id="tbtn" onclick="toggleTheme()" title="Toggle theme">🌙</button>
+    <div class="refresh-ring" title="Auto-refresh">
+      <svg viewBox="0 0 34 34" width="34" height="34">
+        <circle class="refresh-ring-bg" cx="17" cy="17" r="14"/>
+        <circle class="refresh-ring-fill" id="ring-fill" cx="17" cy="17" r="14" stroke-dasharray="87.96" stroke-dashoffset="0"/>
+      </svg>
+      <div class="refresh-ring-label" id="ring-label">15:00</div>
+    </div>
+    <button class="refresh-btn" onclick="manualRefresh()">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+      Refresh
+    </button>
+  </div>
+</header>
+
+<div id="uf">
+  <div class="uf-title">📂 Connect to Data</div>
+  <div class="uf-msg" id="uf-msg">Live fetch failed. Download the CSV from Metabase and upload it below.</div>
+  <div class="uf-btns">
+    <a class="uf-btn uf-btn-p" href="https://metabase.spyne.ai/public/question/7f434e89-1ab4-43e9-8633-841e7076d2f7.csv" target="_blank">↓ VIN Data CSV</a>
+    <label class="uf-btn uf-btn-s" style="cursor:pointer">📂 Upload VIN CSV<input type="file" accept=".csv" style="display:none" onchange="handleUpload(event)"></label>
+  </div>
+</div>
+
+<div id="loading"><div class="load-ring"></div><div class="load-label">FETCHING QC PENDING DATA</div></div>
+
+<div id="focused-view" style="display:none;max-width:780px;margin:0 auto;padding:18px 16px">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+    <span class="sec-title" style="font-size:16px;margin-right:auto">Assign pending VINs</span>
+    <span class="mode-toggle">
+      <button class="modeb active" id="fmode-qc" onclick="setAssignMode('qc')">QC</button>
+      <button class="modeb" id="fmode-editing" onclick="setAssignMode('editing')">Editing</button>
+    </span>
+    <button class="dl-trigger" id="fident-btn" onclick="openTokenModal()" style="border-color:rgba(92,124,250,.4);color:#7da4ff" title="Set or change your Spyne token">🎫 <span id="fident-txt">Set token</span></button>
+  </div>
+  <div id="focused-card"></div>
+</div>
+
+<div id="dash" style="display:none">
+  <div class="sec">
+    <div class="sec-hd">
+      <div class="sec-label"><span class="sec-title">Overview</span><span class="tag tag-blue" id="ov-tag">QC PENDING</span></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="reset-btn" onclick="resetAllFilters()" style="display:none;align-items:center;gap:6px;padding:5px 12px;border-radius:7px;border:1px solid var(--rim2);background:var(--card2);color:var(--t2);font-size:11px;font-family:var(--f-mono);cursor:pointer;transition:all .15s" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--rim2)';this.style.color='var(--t2)'">✕ Reset Filters</button>
+      </div>
+    </div>
+    <div class="ov-grid">
+      <div class="metric-strip" id="metrics"></div>
+      <div class="status-cards">
+        <div class="stat-card" id="hold-card" onclick="setView('hold')" title="Click to filter by QC Hold" style="--sc:var(--red);--sc-border:rgba(240,81,110,.3);--sc-bg:rgba(240,81,110,.1)">
+          <div class="stat-card-label">QC Hold</div>
+          <div class="stat-card-val" id="hold-card-val">0</div>
+          <div class="stat-card-sub">Total VINs on Hold</div>
+        </div>
+        <div class="stat-card" id="onb-card" onclick="setView('onboarding')" title="Click to filter by Onboarding accounts" style="--sc:var(--amber);--sc-border:rgba(245,166,35,.3);--sc-bg:rgba(245,166,35,.1)">
+          <div class="stat-card-label">Onboarding</div>
+          <div class="stat-card-val" id="onb-card-val">0</div>
+          <div class="stat-card-sub">QC Pending · Onboarding</div>
+        </div>
+        <div class="stat-card" id="heavy-card" onclick="setView('heavy')" title="Click to filter by Heavy Vehicles &amp; Exceptions" style="--sc:var(--purple);--sc-border:rgba(180,143,255,.3);--sc-bg:rgba(180,143,255,.1)">
+          <div class="stat-card-label">Heavy &amp; Exceptions</div>
+          <div class="stat-card-val" id="heavy-card-val">0</div>
+          <div class="stat-card-sub">QC Pending · Heavy Vehicles</div>
+        </div>
+        <div class="stat-card" id="insta-card" onclick="setView('insta')" title="Click to filter by Instamotion &amp; Carvago2" style="--sc:var(--teal);--sc-border:rgba(45,212,207,.3);--sc-bg:rgba(45,212,207,.1)">
+          <div class="stat-card-label">Instamotion &amp; Carvago2</div>
+          <div class="stat-card-val" id="insta-card-val">0</div>
+          <div class="stat-card-sub">QC Pending · 2 accounts</div>
+        </div>
+        <div class="stat-card" id="rep-card" onclick="setView('reported')" title="Click to filter by Reported: QC was done, then the SKU was sent back to qc_unassigned" style="--sc:var(--pink);--sc-border:rgba(244,114,182,.3);--sc-bg:rgba(244,114,182,.1)">
+          <div class="stat-card-label">Reported</div>
+          <div class="stat-card-val" id="rep-card-val">0</div>
+          <div class="stat-card-sub" id="rep-card-sub">QC done → sent back to QC</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd"><div class="sec-label"><span class="sec-title">Hourly Breakdown</span><span class="tag tag-blue" id="hr-tag">PROCESSED AT</span>
+      <span class="crmf-group">
+        <button class="crmf active" id="crmf-all" onclick="setCrmFilter(null)">All <span class="crmf-n"></span></button>
+        <button class="crmf" id="crmf-qc_unassigned" onclick="setCrmFilter('qc_unassigned')">qc_unassigned <span class="crmf-n"></span></button>
+        <button class="crmf" id="crmf-editing_unassigned" onclick="setCrmFilter('editing_unassigned')">editing_unassigned <span class="crmf-n"></span></button>
+      </span>
+      <span class="crmf-group crmf-sep" id="seg-group"></span>
+    </div></div>
+    <div class="hour-grid" id="hcards"></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd"><div class="sec-label"><span class="sec-title">Filter by Type</span><span class="tag tag-blue" id="type-tag">ALL TYPES</span></div></div>
+    <div class="filter-row" id="type-fcards"></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd"><div class="sec-label"><span class="sec-title">Distribution</span><span class="tag tag-blue" id="dist-tag">ACTIVE FILTER</span></div></div>
+    <div class="chart-pair">
+      <div class="chart-panel">
+        <div class="chart-panel-title">By Customer Segment <span id="ch-tt-clear" onclick="_activeCustomerSegment=null;rerender()" style="display:none;font-size:9px;font-family:var(--f-mono);color:var(--accent);cursor:pointer;margin-left:8px">✕ clear</span></div>
+        <div class="chart-panel-sub" id="ch-tt-sub"></div>
+        <div class="bar-list" id="ch-tt"></div>
+      </div>
+      <div class="chart-panel">
+        <div class="chart-panel-title">By Hold Reason <span id="ch-hr-clear" onclick="_activeHoldReason=null;rerender()" style="display:none;font-size:9px;font-family:var(--f-mono);color:var(--accent);cursor:pointer;margin-left:8px">✕ clear</span></div>
+        <div class="chart-panel-sub" id="ch-hr-sub"></div>
+        <div class="bar-list" id="ch-hr"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd">
+      <div class="sec-label"><span class="sec-title">Enterprise Breakdown</span><span class="tag tag-blue" id="ent-tag">ALL</span></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="mode-toggle" title="Choose whether Assign acts on the QC lane (qc_unassigned, qc token) or the Editing lane (editing_unassigned, editor token)">
+          <button class="modeb active" id="mode-qc" onclick="setAssignMode('qc')">QC</button>
+          <button class="modeb" id="mode-editing" onclick="setAssignMode('editing')">Editing</button>
+        </span>
+        <button class="dl-trigger" id="access-req-btn" onclick="openAccessRequests()" style="display:none;border-color:rgba(245,166,35,.4);color:#f5a623" title="Review and approve access requests">👥 Access requests</button>
+        <button class="dl-trigger" id="assign-ident-btn" onclick="openTokenModal()" style="border-color:rgba(92,124,250,.4);color:#7da4ff" title="Set or change the Spyne Studio token used to assign VINs to yourself">🎫 <span id="assign-ident-txt">Set Studio token</span></button>
+        <div class="dl-dropdown" id="dl-ent-all-dd">
+          <button class="dl-trigger" onclick="toggleDl('dl-ent-all-dd')" style="border-color:rgba(0,200,150,.3);color:var(--green)" title="Download all VIN rows">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            All VINs
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dl-menu">
+            <button class="dl-item" onclick="dlAllVins('ent','csv');closeDl('dl-ent-all-dd')"><span class="dl-item-icon">📄</span>CSV</button>
+            <button class="dl-item" onclick="dlAllVins('ent','json');closeDl('dl-ent-all-dd')"><span class="dl-item-icon">{ }</span>JSON</button>
+            <button class="dl-item" onclick="dlAllVins('ent','xlsx');closeDl('dl-ent-all-dd')"><span class="dl-item-icon">📊</span>XLSX</button>
+          </div>
+        </div>
+        <div class="dl-strip" id="dl-ent"></div>
+      </div>
+    </div>
+    <div class="tbl-shell"><div class="tbl-scroll"><table class="freeze-tbl">
+      <thead><tr>
+        <th style="min-width:200px"># Enterprise</th>
+        <th style="min-width:120px">Enterprise ID</th>
+        <th style="min-width:70px">Version</th>
+        <th style="min-width:80px">Stage</th>
+        <th style="min-width:140px">Customer Segment</th>
+        <th style="min-width:160px">POC Email</th>
+        <th>0–2h</th><th>2–4h</th><th>4–5h</th><th>5–6h</th><th>6–12h</th><th>12+h</th>
+        <th>Total</th>
+        <th style="min-width:110px;text-align:center" title="Assign this enterprise's pending VINs to your own Spyne Studio queue">Assign</th>
+      </tr></thead>
+      <tbody id="ent-tbody"></tbody>
+    </table></div></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd">
+      <div class="sec-label"><span class="sec-title">Team Breakdown</span><span class="tag tag-blue" id="team-tag">ALL TEAMS</span></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <div class="dl-dropdown" id="dl-team-all-dd">
+          <button class="dl-trigger" onclick="toggleDl('dl-team-all-dd')" style="border-color:rgba(0,200,150,.3);color:var(--green)" title="Download all VIN rows">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            All VINs
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dl-menu">
+            <button class="dl-item" onclick="dlAllVins('team','csv');closeDl('dl-team-all-dd')"><span class="dl-item-icon">📄</span>CSV</button>
+            <button class="dl-item" onclick="dlAllVins('team','json');closeDl('dl-team-all-dd')"><span class="dl-item-icon">{ }</span>JSON</button>
+            <button class="dl-item" onclick="dlAllVins('team','xlsx');closeDl('dl-team-all-dd')"><span class="dl-item-icon">📊</span>XLSX</button>
+          </div>
+        </div>
+        <div class="dl-strip" id="dl-team"></div>
+      </div>
+    </div>
+    <div class="tbl-shell"><div class="tbl-scroll"><table class="freeze-tbl">
+      <thead><tr>
+        <th style="min-width:200px"># Team</th>
+        <th style="min-width:120px">Team ID</th>
+        <th style="min-width:180px">Enterprise</th>
+        <th style="min-width:70px">Version</th>
+        <th style="min-width:140px">Customer Segment</th>
+        <th style="min-width:160px">POC Email</th>
+        <th>0–2h</th><th>2–4h</th><th>4–5h</th><th>5–6h</th><th>6–12h</th><th>12+h</th>
+        <th>Total</th>
+      </tr></thead>
+      <tbody id="team-tbody"></tbody>
+    </table></div></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-hd">
+      <div class="sec-label"><span class="sec-title">Pending VINs</span><span class="tag tag-blue" id="pending-vins-tag">QC PENDING</span></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <div class="dl-dropdown" id="dl-pending-vins-dd">
+          <button class="dl-trigger" onclick="toggleDl('dl-pending-vins-dd')">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dl-menu">
+            <button class="dl-item" onclick="dlPendingVins('csv');closeDl('dl-pending-vins-dd')"><span class="dl-item-icon">📄</span>CSV</button>
+            <button class="dl-item" onclick="dlPendingVins('json');closeDl('dl-pending-vins-dd')"><span class="dl-item-icon">{ }</span>JSON</button>
+            <button class="dl-item" onclick="dlPendingVins('xlsx');closeDl('dl-pending-vins-dd')"><span class="dl-item-icon">📊</span>XLSX</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tbl-shell"><div class="tbl-scroll" style="max-height:480px;overflow-x:hidden"><table id="pending-vins-table">
+      <colgroup>
+        <col style="width:4%"><col style="width:12%"><col style="width:7%"><col style="width:11%"><col style="width:7%">
+        <col style="width:11%"><col style="width:7%"><col style="width:6%"><col style="width:5%">
+        <col style="width:7%"><col style="width:7%"><col style="width:9%"><col style="width:7%">
+      </colgroup>
+      <thead><tr>
+        <th>#</th>
+        <th onclick="sortPendingVins('vin')">VIN</th>
+        <th onclick="sortPendingVins('skuId')">SKU ID</th>
+        <th onclick="sortPendingVins('entName')">Enterprise</th>
+        <th onclick="sortPendingVins('eid')">Ent ID</th>
+        <th onclick="sortPendingVins('teamName')">Team</th>
+        <th onclick="sortPendingVins('teamId')">Team ID</th>
+        <th onclick="sortPendingVins('type')">Type</th>
+        <th onclick="sortPendingVins('version')">Version</th>
+        <th onclick="sortPendingVins('rb')">RB</th>
+        <th onclick="sortPendingVins('crmStatus')">CRM Status</th>
+        <th>Hold</th>
+        <th onclick="sortPendingVins('hrsRecv')">Processed Hrs</th>
+      </tr></thead>
+      <tbody id="pending-vins-tbody"></tbody>
+    </table></div></div>
+    <div class="sku-act" id="pv-sku-act"></div>
+  </div>
+</div>
+</div>
+
+<div class="drw-overlay" id="ov" onclick="closeDrawer()"></div>
+<div class="drw" id="drw">
+  <div class="drw-hdr">
+    <button class="drw-back" onclick="closeDrawer()">←</button>
+    <div class="drw-hdr-info">
+      <div class="drw-title" id="drw-title">VIN Details</div>
+      <div class="drw-subtitle" id="drw-subtitle"></div>
+    </div>
+    <div class="drw-hdr-actions"><div class="dl-strip" id="drw-dl"></div></div>
+  </div>
+  <div class="drw-body" id="drw-body"></div>
+</div>
+
+<script>
+const API = 'https://vin-tracker-delivery.spyne.ai/api/data';
+const BKTS = [
+  {l:'0–2h',  k:'b0',  min:0,  max:2,  c:'#00c896'},
+  {l:'2–4h',  k:'b2',  min:2,  max:4,  c:'#5c7cfa'},
+  {l:'4–5h',  k:'b4',  min:4,  max:5,  c:'#f5a623'},
+  {l:'5–6h',  k:'b5',  min:5,  max:6,  c:'#ff8c42'},
+  {l:'6–12h', k:'b6',  min:6,  max:12, c:'#f0516e'},
+  {l:'12+h',  k:'b12', min:12, max:9e9,c:'#8b1e2f'},
+];
+// Dark-theme-tuned bin hex → higher-contrast light-theme equivalent
+const BKT_LIGHT = {'#00c896':'#00805f','#5c7cfa':'#3a5cf0','#f5a623':'#b56a00','#ff8c42':'#c2570f','#f0516e':'#c21e3c','#8b1e2f':'#8b1e2f'};
+function bktColor(hex){
+  return document.documentElement.getAttribute('data-theme')==='light' ? (BKT_LIGHT[hex]||hex) : hex;
+}
+const COLORS=['#5c7cfa','#f0516e','#f5a623','#00e5a0','#b48fff','#2dd4cf','#f472b6','#fb923c','#34d399','#60a5fa','#e879f9','#fbbf24'];
+
+let _rows=[], _ents=[], _entMap={}, _activeType=null, _activeBkt=null,
+    _activeCustomerSegment=null, _activeStage=null, _activeHoldReason=null,
+    _activeView=null, _activeCrm=null, _drawerRows=[], _tblData={}, _sortState={};
+
+// ── Segmentation: Onboarding + Heavy Vehicles & Exceptions ──────────────────
+// Heavy vehicle / exception accounts (committed 24–48h TAT). Edit this list to
+// add or remove enterprises. Membership is by enterprise_id.
+const HEAVY_IDS=new Set([
+  '80dbe5fe1', // Seth Wadley Ford of Pauls Valley
+  '0eee6a3c0', // Yoder Family of Companies
+  '29e9aa6d6', // KASS Bladel-Reusel BV
+  'f2e953679', // Altawkilat
+  'a9fcbfff7', // Bush trucks Leasing
+  '0c519f5f2', // SI Vallett Auto Sales
+]);
+// Instamotion + Carvago2 — tracked on their own card (like Heavy). Edit to add/remove.
+const INSTA_IDS=new Set([
+  '00d2aafe9', // Instamotion
+  '8e2f0d75a', // Carvago2
+]);
+function stageOf(r){const ent=_entMap[r.eid]||{};return(ent.stage||r.entStage||'').trim().toLowerCase();}
+function isHeavy(r){return HEAVY_IDS.has((r.eid||'').trim());}
+function isInsta(r){return INSTA_IDS.has((r.eid||'').trim());}
+// Segment of a QC Pending row. Explicit ID lists (heavy, insta) win over onboarding.
+// STAGING: Reported = QC done, then sent back (old_status qc_done -> updated_status qc_unassigned), set by loadReported().
+function segOf(r){if(r.reported)return'reported';if(isHeavy(r))return'heavy';if(isInsta(r))return'insta';if(stageOf(r)==='onboarding')return'onboarding';return'pending';}
+// Base rows for the active view, before the type/bucket/segment/hold-reason sub-filters.
+function viewRows(){
+  const v=_activeView||'pending';
+  if(v==='hold')return _rows.filter(r=>(r.rb||'').trim()==='QC Hold');
+  const pend=_rows.filter(r=>(r.rb||'').trim()==='QC Pending');
+  return pend.filter(r=>segOf(r)===v); // v ∈ pending | onboarding | heavy
+}
+function viewLabel(){const v=_activeView||'pending';return v==='hold'?'QC Hold':v==='onboarding'?'Onboarding':v==='heavy'?'Heavy & Exceptions':v==='insta'?'Instamotion & Carvago2':v==='reported'?'Reported':'QC Pending';}
+
+function mkB(){ const o={total:0}; BKTS.forEach(b=>o[b.k]=0); return o; }
+function addB(o,h){ if(h==null)return; for(const b of BKTS){if(h>=b.min&&(b.max===9e9?true:h<b.max)){o[b.k]++;o.total++;return;}} }
+
+function f(){
+  let rows=viewRows();
+  if(_activeCrm) rows=rows.filter(r=>(r.crmStatus||'').trim().toLowerCase()===_activeCrm);
+  if(_activeType) rows=rows.filter(r=>(r.type||'').trim()===_activeType);
+  if(_activeBkt){const b=BKTS.find(b=>b.k===_activeBkt);if(b)rows=rows.filter(r=>{const h=r.hrsRecv;if(h==null)return false;return h>=b.min&&(b.max===9e9?true:h<b.max);});}
+  if(_activeCustomerSegment) rows=rows.filter(r=>(r.customerSegment||'').trim()===_activeCustomerSegment);
+  if(_activeStage) rows=rows.filter(r=>{const ent=_entMap[r.eid]||{};return(ent.stage||'').trim()===_activeStage;});
+  if(_activeHoldReason) rows=rows.filter(r=>(r.holdReason||'').trim()===_activeHoldReason);
+  return rows;
+}
+function lbl(){
+  const parts=[viewLabel()];
+  if(_activeCrm) parts.push(_activeCrm);
+  if(_activeType) parts.push(_activeType);
+  if(_activeBkt){const b=BKTS.find(b=>b.k===_activeBkt);if(b)parts.push(b.l);}
+  if(_activeCustomerSegment) parts.push(_activeCustomerSegment);
+  if(_activeStage) parts.push(_activeStage);
+  if(_activeHoldReason) parts.push(_activeHoldReason.length>30?_activeHoldReason.slice(0,28)+'…':_activeHoldReason);
+  return parts.join(' · ');
+}
+
+function copyVal(text,btn){
+  navigator.clipboard.writeText(text).then(()=>{
+    btn.classList.add('copied');btn.textContent='✓';
+    setTimeout(()=>{btn.classList.remove('copied');btn.textContent='⎘';},1500);
+  }).catch(()=>{
+    const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);
+    ta.select();document.execCommand('copy');document.body.removeChild(ta);
+    btn.classList.add('copied');btn.textContent='✓';
+    setTimeout(()=>{btn.classList.remove('copied');btn.textContent='⎘';},1500);
+  });
+}
+function cbBtn(val,title='Copy'){
+  const safe=(val||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  return val?`<button class="copy-btn" title="${title}" onclick="event.stopPropagation();copyVal('${safe}',this)">⎘</button>`:'';
+}
+
+// CRM status chip helper
+function crmChip(v){
+  if(!v)return'<span style="color:var(--t3)">—</span>';
+  const cls=v==='qc_assigned'||v.includes('assigned')&&!v.includes('un')?'crm-assigned':v.includes('unassigned')?'crm-unassigned':v.includes('inprogress')||v.includes('in_progress')?'crm-inprogress':v.includes('onhold')||v.includes('on_hold')?'crm-onhold':'crm-unassigned';
+  return`<span class="crm-chip ${cls}">${v}</span>`;
+}
+
+// version chip (v1 / v2)
+function verChip(v){
+  if(!v)return'<span style="color:var(--t3)">—</span>';
+  const cls=String(v).toLowerCase()==='v1'?'ver-v1':'ver-v2';
+  return`<span class="ver-chip ${cls}">${v}</span>`;
+}
+
+function renderMetrics(rows){
+  const total=rows.length,ents=[...new Set(rows.map(r=>r.eid).filter(Boolean))].length,
+        teams=[...new Set(rows.map(r=>r.teamId).filter(Boolean))].length;
+  // Total VINs card shows a "Live" indicator in the default (unfiltered) state,
+  // and the 🔢 emoji once any card/filter is active.
+  const totalIcon=anyFilterActive()?'🔢':'<span class="live-pill"><span class="live-dot"></span>Live</span>';
+  const items=[
+    {icon:totalIcon,val:total,  label:'Total VINs', sub:lbl()||'QC Pending'},
+    {icon:'🏢',val:ents,   label:'Enterprises',sub:'Unique'},
+    {icon:'👥',val:teams,  label:'Teams',      sub:'Assigned'},
+  ];
+  document.getElementById('metrics').innerHTML=items.map(i=>
+    `<div class="metric"><div class="metric-icon">${i.icon}</div>
+     <div class="metric-val">${i.val.toLocaleString()}</div>
+     <div class="metric-label">${i.label}</div>
+     <div class="metric-sub">${i.sub}</div></div>`).join('');
+  renderStatusCards();
+  updateResetBtn();
+}
+
+// QC Hold / Onboarding / Heavy card counts + active state. Counts are independent
+// of the active filters (always computed from the full QC Pending / QC Hold pools).
+function renderStatusCards(){
+  const pend=_rows.filter(r=>(r.rb||'').trim()==='QC Pending');
+  const holdCount=_rows.filter(r=>(r.rb||'').trim()==='QC Hold').length;
+  const onbCount=pend.filter(r=>segOf(r)==='onboarding').length;
+  const heavyCount=pend.filter(r=>segOf(r)==='heavy').length;
+  const instaCount=pend.filter(r=>segOf(r)==='insta').length;
+  const repCount=pend.filter(r=>segOf(r)==='reported').length;
+  const setVal=(id,n)=>{const el=document.getElementById(id);if(el)el.textContent=n.toLocaleString();};
+  setVal('hold-card-val',holdCount);setVal('onb-card-val',onbCount);setVal('heavy-card-val',heavyCount);setVal('insta-card-val',instaCount);setVal('rep-card-val',repCount);
+  const v=_activeView||'pending';
+  document.getElementById('hold-card')?.classList.toggle('active',v==='hold');
+  document.getElementById('onb-card')?.classList.toggle('active',v==='onboarding');
+  document.getElementById('heavy-card')?.classList.toggle('active',v==='heavy');
+  document.getElementById('insta-card')?.classList.toggle('active',v==='insta');
+  document.getElementById('rep-card')?.classList.toggle('active',v==='reported');
+  const tag=document.getElementById('ov-tag');
+  if(tag){tag.textContent=viewLabel().toUpperCase();tag.classList.toggle('tag-red',v==='hold');tag.classList.toggle('tag-blue',v!=='hold');}
+}
+
+function renderHours(rows){
+  const obj=mkB();rows.forEach(r=>addB(obj,r.hrsRecv));
+  const mx=obj.total||1;const el=document.getElementById('hcards');el.innerHTML='';
+  BKTS.forEach(b=>{
+    const n=obj[b.k]||0,p=Math.round(n/mx*100),isActive=_activeBkt===b.k;
+    const d=document.createElement('div');
+    d.className='hcard'+(isActive?' active':'');
+    const col=bktColor(b.c);
+    d.style.setProperty('--hc',col);
+    d.innerHTML=`<div class="hcard-bg"></div><div class="hcard-range">${b.l}</div>
+      <div class="hcard-n">${n.toLocaleString()}</div>
+      <div class="hcard-pct">${p}% of total</div>
+      <div class="hcard-bar"><div class="hcard-bar-fill" style="background:${col}"></div></div>`;
+    setTimeout(()=>d.querySelector('.hcard-bar-fill').style.width=p+'%',100);
+    d.onclick=e=>{e.stopPropagation();_activeBkt=_activeBkt===b.k?null:b.k;rerender();};
+    el.appendChild(d);
+  });
+  const bl=_activeBkt?(BKTS.find(b=>b.k===_activeBkt)?.l||''):'';
+  document.getElementById('hr-tag').textContent='RECEIVED AT'+(bl?' · '+bl:'');
+}
+
+function drawBars(id,subId,entries,sub,onClickFn){
+  document.getElementById(subId).textContent=sub;
+  const el=document.getElementById(id);
+  if(!entries.length){el.innerHTML='<div style="font-size:10px;color:var(--t3);font-family:var(--f-mono)">No data</div>';return;}
+  const mx=entries[0][1]||1,tot=entries.reduce((s,[,n])=>s+n,0);
+  el.innerHTML=entries.slice(0,10).map(([name,n],i)=>{
+    const pw=Math.round(n/mx*100),pt=Math.round(n/tot*100),col=COLORS[i%COLORS.length];
+    const ac=onClickFn?.active===name?' bar-item-active':'';
+    return`<div class="bar-item${ac}" data-name="${name}" style="${onClickFn?'cursor:pointer':''}">
+      <div class="bar-name" title="${name}">${name||'Unknown'}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:0%;background:${col}" data-w="${pw}"></div></div>
+      <div class="bar-count">${n.toLocaleString()} <span style="color:var(--t3);font-size:8px">(${pt}%)</span></div>
+    </div>`;
+  }).join('');
+  setTimeout(()=>el.querySelectorAll('.bar-fill').forEach(e=>e.style.width=e.dataset.w+'%'),100);
+  if(onClickFn) el.querySelectorAll('.bar-item').forEach(item=>item.addEventListener('click',ev=>{ev.stopPropagation();onClickFn(item.dataset.name);}));
+}
+
+function renderTypeCards(){
+  const base=viewRows();
+  const map={};base.forEach(r=>{const t=(r.type||'').trim();if(t)map[t]=(map[t]||0)+1;});
+  const entries=Object.entries(map).sort((a,b)=>b[1]-a[1]);
+  document.getElementById('type-tag').textContent=`${entries.length} TYPES`;
+  const el=document.getElementById('type-fcards');el.innerHTML='';
+  const ac=document.createElement('div');
+  ac.className='fcard'+(_activeType===null?' active':'');
+  ac.style.setProperty('--fc','var(--accent)');
+  ac.innerHTML=`<div class="fc-name">All Types</div><div class="fc-val">${base.length.toLocaleString()}</div><div class="fc-sub">100%</div>`;
+  ac.onclick=e=>{e.stopPropagation();_activeType=null;syncTypeActive();rerender();};
+  el.appendChild(ac);
+  entries.forEach(([name,count],i)=>{
+    const col=COLORS[i%COLORS.length];
+    const d=document.createElement('div');
+    d.className='fcard'+(_activeType===name?' active':'');
+    d.dataset.t=name;d.style.setProperty('--fc',col);
+    d.innerHTML=`<div class="fc-name" title="${name}">${name}</div>
+      <div class="fc-val">${count.toLocaleString()}</div>
+      <div class="fc-sub">${Math.round(count/base.length*100)}%</div>`;
+    d.onclick=e=>{e.stopPropagation();_activeType=name;syncTypeActive();rerender();};
+    el.appendChild(d);
+  });
+}
+function syncTypeActive(){
+  document.querySelectorAll('#type-fcards .fcard').forEach(c=>{
+    c.classList.toggle('active',c.dataset.t?c.dataset.t===_activeType:_activeType===null);
+  });
+}
+
+function renderCharts(rows){
+  document.getElementById('dist-tag').textContent=lbl()||'ALL';
+  let baseRows=(()=>{
+    let r=viewRows();
+    if(_activeType) r=r.filter(x=>(x.type||'').trim()===_activeType);
+    if(_activeBkt){const b=BKTS.find(b=>b.k===_activeBkt);if(b)r=r.filter(x=>{const h=x.hrsRecv;if(h==null)return false;return h>=b.min&&(b.max===9e9?true:h<b.max);});}
+    return r;
+  })();
+  const ttMap={};baseRows.forEach(r=>{const tt=(r.customerSegment||'Unknown').trim();ttMap[tt]=(ttMap[tt]||0)+1;});
+  const ttClick=Object.assign(name=>{_activeCustomerSegment=_activeCustomerSegment===name?null:name;rerender();},{active:_activeCustomerSegment});
+  drawBars('ch-tt','ch-tt-sub',Object.entries(ttMap).sort((a,b)=>b[1]-a[1]),`${baseRows.length} VINs · click to filter`,ttClick);
+  document.getElementById('ch-tt-clear').style.display=_activeCustomerSegment?'inline':'none';
+  const holdRows=_rows.filter(r=>(r.rb||'').trim()==='QC Hold');
+  const hrMap={};holdRows.forEach(r=>{const hr=(r.holdReason||'').trim();if(hr)hrMap[hr]=(hrMap[hr]||0)+1;});
+  const hrEntries=Object.entries(hrMap).sort((a,b)=>b[1]-a[1]);
+  const hrClick=Object.assign(name=>{
+    _activeHoldReason=_activeHoldReason===name?null:name;
+    if(_activeHoldReason&&(_activeView||'pending')!=='hold'){_activeView='hold';_activeType=null;_activeBkt=null;_activeCustomerSegment=null;_activeStage=null;syncTypeActive();}
+    rerender();
+  },{active:_activeHoldReason});
+  drawBars('ch-hr','ch-hr-sub',hrEntries,hrEntries.length?`${holdRows.filter(r=>(r.holdReason||'').trim()).length} QC Hold VINs · click to filter`:'No QC Hold VINs',hrEntries.length?hrClick:null);
+  document.getElementById('ch-hr-clear').style.display=_activeHoldReason?'inline':'none';
+  updateResetBtn();
+}
+
+function sortTableData(data,col,dir){
+  return [...data].sort((a,b)=>{
+    let va=a[col]??(typeof a[col]==='number'?0:''),vb=b[col]??(typeof b[col]==='number'?0:'');
+    if(typeof va==='string'||col==='name'||col==='id'||col==='email'){va=String(va);vb=String(vb);return dir==='asc'?va.localeCompare(vb):vb.localeCompare(va);}
+    return dir==='asc'?va-vb:vb-va;
+  });
+}
+
+function renderEntTbl(data){
+  const tbodyId='ent-tbody';
+  const tbody=document.getElementById(tbodyId);tbody.innerHTML='';
+  if(!data.length){tbody.innerHTML='<tr><td colspan="14" class="no-data">NO DATA</td></tr>';return;}
+  const ss=_sortState[tbodyId]||{col:'total',dir:'desc'};
+  const sorted=sortTableData(data,ss.col,ss.dir);
+  const thead=tbody.closest('table')?.querySelector('thead');
+  if(thead){
+    const colKeys=['name','id','version','stage','customerSegment','email',...BKTS.map(b=>b.k),'total',null];
+    thead.querySelectorAll('th').forEach((th,i)=>{
+      th.classList.remove('sort-asc','sort-desc');
+      const ck=colKeys[i];if(!ck)return;
+      if(ck===ss.col)th.classList.add(ss.dir==='asc'?'sort-asc':'sort-desc');
+      th.onclick=()=>{const cur=_sortState[tbodyId]||{col:'total',dir:'desc'};_sortState[tbodyId]={col:ck,dir:cur.col===ck&&cur.dir==='desc'?'asc':'desc'};renderEntTbl(data);};
+    });
+  }
+  sorted.forEach((row,i)=>{
+    const rnkClass=i===0?'gold':i===1?'silver':i===2?'bronze':'';
+    const ent=_entMap[row.eid]||{};
+    const stage=ent.stage||row._rows[0]?.entStage||'';
+    const stageCls=stage.toLowerCase().includes('live')?'stage-live':stage.toLowerCase().includes('onboard')?'stage-onboard':'';
+    const customerSegments=[...new Set(row._rows.map(r=>r.customerSegment).filter(Boolean))];
+    const pocEmail=ent.email||row._rows[0]?.entEmail||'';
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap">
+        <span class="rnk ${rnkClass}">${i+1}</span>
+        <span style="font-weight:600">${row.name||'—'}</span>
+        ${cbBtn(row.name,'Copy enterprise name')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:4px">
+        <span class="id-chip" title="${row.eid||''}">${row.eid||'—'}</span>
+        ${cbBtn(row.eid,'Copy enterprise ID')}
+      </div></td>
+      <td>${verChip(row.version||row._rows?.[0]?.version||'')}</td>
+      <td>${stage?`<span class="ent-stage ${stageCls}">${stage}</span>`:'<span style="color:var(--t3)">—</span>'}</td>
+      <td><span style="font-size:10px;color:var(--t2)">${customerSegments.join(', ')||'—'}</span></td>
+      <td><div style="display:flex;align-items:center;gap:4px">
+        ${pocEmail?`<span class="poc-chip" title="${pocEmail}">${pocEmail}</span>${cbBtn(pocEmail,'Copy POC email')}`:'<span style="color:var(--t3);font-size:10px">—</span>'}
+      </div></td>
+      ${BKTS.map(b=>{const n=row[b.k]||0,p=row.total>0?n/row.total*100:0;
+        return`<td><div class="mini-progress"><span style="font-family:var(--f-mono);font-size:10px;min-width:20px">${n}</span>
+          <div class="mp-track"><div class="mp-fill" style="width:${p}%;background:${b.c}"></div></div></div></td>`;
+      }).join('')}
+      <td><span class="pill-chip">${(row.total||0).toLocaleString()}</span></td>
+      <td style="text-align:center">${assignCell(row)}</td>`;
+    tr.onclick=e=>{e.stopPropagation();if(row._rows?.length)openDrawer(row.name,row._rows,row);};
+    const _ab=tr.querySelector('.assign-btn');
+    if(_ab)_ab.onclick=e=>{e.stopPropagation();assignEnterprise(row,_ab);};
+    tbody.appendChild(tr);
+  });
+  const tot=mkB();data.forEach(r=>{BKTS.forEach(b=>{tot[b.k]=(tot[b.k]||0)+(r[b.k]||0);});tot.total+=r.total||0;});
+  const tf=document.createElement('tr');tf.className='tbl-foot';tf.style.cursor='default';
+  tf.innerHTML=`<td><strong>Subtotal</strong></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+    ${BKTS.map(b=>`<td style="font-family:var(--f-mono);font-size:10px">${(tot[b.k]||0).toLocaleString()}</td>`).join('')}
+    <td><span class="pill-chip">${tot.total.toLocaleString()}</span></td>
+    <td></td>`;
+  tbody.appendChild(tf);
+}
+
+// ── ASSIGN TO ME ────────────────────────────────────────────────────────────
+// Adds "Assign" buttons to the Enterprise table. Clicking one puts that
+// enterprise's pending (unassigned) VINs into the clicker's OWN Spyne Studio
+// queue via assign-multi-sku-qc. The browser calls Spyne directly with the
+// user's own Studio token (kept only in their localStorage) — this dashboard's
+// server never sees the token and is not involved in the request.
+const ASSIGN_MULTI_URL='https://api.spyne.ai/api/cv1/qcs/assign-multi-sku-qc';          // QC lane
+const ASSIGN_MULTI_EDITOR_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor';   // Editing lane
+const ASSIGN_EDITOR_STATUS_URL='https://api.spyne.ai/api/cv1/editors/assign-multi-sku-editor-status';
+const ASSIGN_CHUNK=30;              // Studio assigns in batches of 30
+const TOKEN_KEY='vin_assign_studio_token';  // legacy single-token key (migrated on load)
+// Per-mode token storage: qc and editor tokens are kept separately, so switching the
+// mode loads the right token. Tokens also persist per-user in RDS (see server sync).
+function tokKey(mode){return 'vin_assign_tok_'+(mode||_assignMode);}
+// Known Spyne Studio userId → email, used only to name the token's owner.
+const STUDIO_USERS={
+  'a4f4d759':'raj.tripathi@spyne.ai',
+  'cf7019aa':'ajay.dev@spyne.ai',
+};
+function getToken(mode){try{return localStorage.getItem(tokKey(mode))||'';}catch(e){return '';}}
+function setToken(t,mode){
+  const k=tokKey(mode);
+  try{t?localStorage.setItem(k,t):localStorage.removeItem(k);}catch(e){}
+  if(t)saveTokenToServer(mode||_assignMode,t);   // persist per-user in RDS
+  refreshIdentBtn();
+  if(FOCUSED&&_rows.length)renderFocused();
+}
+// Persist a token to RDS for this signed-in user (server keys by session email).
+function saveTokenToServer(mode,token){
+  try{fetch('/api/vin-assign/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:mode==='editing'?'editor':'qc',token})}).catch(()=>{});}catch(e){}
+}
+// On sign-in, load saved tokens from RDS into localStorage so the user needn't re-paste.
+async function loadTokensFromServer(){
+  try{
+    const r=await fetch('/api/vin-assign/tokens');if(!r.ok)return;
+    const j=await r.json();if(!j||!j.configured)return;
+    try{if(j.qc_token)localStorage.setItem('vin_assign_tok_qc',j.qc_token);}catch(e){}
+    try{if(j.editor_token)localStorage.setItem('vin_assign_tok_editing',j.editor_token);}catch(e){}
+    refreshIdentBtn();if(FOCUSED&&_rows.length)renderFocused();
+  }catch(e){}
+}
+// Assign mode: QC (qc_unassigned, qc role) or Editing (editing_unassigned, editor role).
+// Focused user flow (/vin-assign) vs full admin dashboard (/vin-assign-admin).
+const ADMIN_VIEW=/vin-assign-admin/.test(location.pathname);
+const FOCUSED=!ADMIN_VIEW;
+const MODE_KEY='vin_assign_mode';
+function getMode(){try{return localStorage.getItem(MODE_KEY)==='editing'?'editing':'qc';}catch(e){return 'qc';}}
+let _assignMode=getMode();
+function modeStatus(){return _assignMode==='editing'?'editing_unassigned':'qc_unassigned';}
+function modeTarget(){return _assignMode==='editing'?'editing_assigned':'qc_assigned';}
+function modeRole(){return _assignMode==='editing'?'editor':'qc';}
+function modeLabel(){return _assignMode==='editing'?'Editing':'QC';}
+function setAssignMode(m){_assignMode=(m==='editing'?'editing':'qc');try{localStorage.setItem(MODE_KEY,_assignMode);}catch(e){}syncModeUI();rerender();}
+function syncModeUI(){
+  document.getElementById('mode-qc')?.classList.toggle('active',_assignMode==='qc');
+  document.getElementById('mode-editing')?.classList.toggle('active',_assignMode==='editing');
+  document.getElementById('fmode-qc')?.classList.toggle('active',_assignMode==='qc');
+  document.getElementById('fmode-editing')?.classList.toggle('active',_assignMode==='editing');
+  refreshIdentBtn();
+  if(FOCUSED&&_rows.length)renderFocused();   // mode change re-picks the top enterprise
+}
+// ── Admin: access requests (admin dashboard only) ──────────────────────────────
+function openAccessRequests(){
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal" style="width:min(620px,94vw)"><div class="am-title">Access requests</div>
+    <div class="am-body" id="ar-body" style="max-height:60vh;overflow:auto">Loading…</div>
+    <div class="am-actions"><span style="flex:1"></span><button class="am-btn am-ghost" onclick="closeOverlay()">Close</button></div></div>`;
+  loadAccessRequests();
+}
+async function loadAccessRequests(){
+  const el=document.getElementById('ar-body');if(!el)return;
+  try{
+    const r=await fetch('/api/vin-assign/access-requests');const j=await r.json();
+    if(!j.configured){el.innerHTML='<div style="color:var(--t3)">Request store not configured (RDS unavailable).</div>';return;}
+    const rows=j.rows||[];
+    if(!rows.length){el.innerHTML='<div style="color:var(--t3);padding:8px">No requests yet.</div>';return;}
+    const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    el.innerHTML=rows.map(x=>{
+      const badge=x.status==='approved'?'<span class="vl-stat vl-ok">approved</span>':x.status==='denied'?'<span class="vl-stat vl-bad">denied</span>':'<span class="vl-stat" style="color:#f5a623;background:rgba(245,166,35,.12)">pending</span>';
+      const acts=x.status==='approved'
+        ? `<button class="am-btn am-ghost" onclick="decideAccess('${esc(x.email)}','denied')">Revoke</button>`
+        : `<button class="am-btn am-primary" onclick="decideAccess('${esc(x.email)}','approved')">Approve</button> <button class="am-btn am-ghost" onclick="decideAccess('${esc(x.email)}','denied')">Deny</button>`;
+      return `<div class="vl-row" style="gap:10px"><span class="vl-vin" title="${esc(x.email)}">${esc(x.email)}${x.name?' · '+esc(x.name):''}</span>${badge}<span style="display:flex;gap:6px">${acts}</span></div>`;
+    }).join('');
+  }catch(e){el.innerHTML='<div style="color:var(--red)">Failed to load: '+(e.message||e)+'</div>';}
+}
+async function decideAccess(email,decision){
+  try{
+    const r=await fetch('/api/vin-assign/access-requests/decide',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,decision})});
+    const j=await r.json();if(!j.ok)throw new Error(j.error||'failed');
+    toast((decision==='approved'?'Approved ':'Updated ')+email,'ok');
+    loadAccessRequests();
+  }catch(e){toast('Failed: '+(e.message||e),'err');}
+}
+
+// First-run flow: after sign-in, if no token is set yet, ask QC vs Editing, then
+// prompt for that lane's token. Skipped once a token exists (already onboarded).
+function onboardIfNeeded(){
+  if(getToken())return;
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal">
+    <div class="am-title">What are you assigning?</div>
+    <div class="am-body">
+      <p style="margin:0 0 12px;color:var(--t2);font-size:12px;line-height:1.5">You're signed in. Pick the lane you'll assign in — then paste the matching Spyne token. You can switch lanes any time from the QC | Editing toggle.</p>
+      <div style="display:flex;gap:10px">
+        <button class="am-btn am-primary" id="ob-qc" style="flex:1;padding:14px 10px;text-align:left">QC<br><span style="font-weight:400;font-size:11px;opacity:.85">qc_unassigned → qc_assigned · needs a <b>qc</b> token</span></button>
+        <button class="am-btn am-primary" id="ob-ed" style="flex:1;padding:14px 10px;text-align:left">Editing<br><span style="font-weight:400;font-size:11px;opacity:.85">editing_unassigned → editing_assigned · needs an <b>editor</b> token</span></button>
+      </div>
+    </div>
+    <div class="am-actions"><span style="flex:1"></span><button class="am-btn am-ghost" onclick="closeOverlay()">Later</button></div></div>`;
+  ov.querySelector('#ob-qc').onclick=()=>{closeOverlay();setAssignMode('qc');openTokenModal();};
+  ov.querySelector('#ob-ed').onclick=()=>{closeOverlay();setAssignMode('editing');openTokenModal();};
+}
+// Studio tokens are base64-encoded JSON {userId, enterpriseId, crmRole, flowKey}
+// (unsigned). Decode so we can name the owner and check the role before assigning.
+function tokenPayload(tok){
+  tok=tok==null?getToken():tok;if(!tok)return{};
+  try{
+    const b=tok.replace(/-/g,'+').replace(/_/g,'/');
+    const j=JSON.parse(decodeURIComponent(atob(b).split('').map(c=>'%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')));
+    if(j&&typeof j==='object')return j;
+  }catch(e){}
+  try{ // fall back to JWT payload
+    const p=tok.split('.')[1];if(p){const j=JSON.parse(decodeURIComponent(atob(p.replace(/-/g,'+').replace(/_/g,'/')).split('').map(c=>'%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')));if(j&&typeof j==='object')return j;}
+  }catch(e){}
+  return{};
+}
+function tokenOwner(tok){
+  const p=tokenPayload(tok);const id=p.userId?String(p.userId):'';
+  if(!id)return{id:'',label:'',role:(p.crmRole||'')};
+  return{id,label:STUDIO_USERS[id]||('user '+id),role:(p.crmRole||'')};
+}
+function refreshIdentBtn(){
+  const tok=getToken();
+  const o=tok?tokenOwner(tok):null;const ok=o&&(o.role||'').toLowerCase()===modeRole();
+  const label=!tok?('Set '+modeLabel()+' token'):((o.label||'token')+' · '+(o.role||'?')+(ok?'':' ⚠ need '+modeRole()));
+  const col=!tok?'#7da4ff':(ok?'#00c896':'#f5a623');
+  [['assign-ident-txt','assign-ident-btn'],['fident-txt','fident-btn']].forEach(([t,b])=>{
+    const te=document.getElementById(t),be=document.getElementById(b);
+    if(te)te.textContent=label; if(be)be.style.color=col;
+  });
+}
+// ONLY qc_unassigned VINs are assignable (assignment moves qc_unassigned ->
+// qc_assigned). Anything already assigned / in-progress / on hold / other is
+// never touched. A blank/unknown status is NOT assumed unassigned.
+function isHold(r){return (r.rb||'').trim()==='QC Hold'||(r.crmStatus||'').toLowerCase().includes('hold');}
+// Assignable = crm_status exactly matches the current mode's unassigned status
+// (qc_unassigned in QC mode, editing_unassigned in Editing mode), has a SKU id,
+// and is not on QC-Hold. Nothing else is ever touched.
+function isAssignableStatus(r){return (r.crmStatus||'').trim().toLowerCase()===modeStatus();}
+function assignableRows(entRow){
+  return (entRow._rows||[]).filter(r=>isAssignableStatus(r)&&!isHold(r)&&!!r.skuId);
+}
+// Full crm_status breakdown for an enterprise row (both QC and editing lanes).
+function statusBreakdown(entRow){
+  const b={unassigned:0,assigned:0,inprogress:0,done:0,hold:0,edunassigned:0,edother:0,other:0};
+  (entRow._rows||[]).forEach(r=>{
+    const cs=(r.crmStatus||'').trim().toLowerCase();
+    if(isHold(r))b.hold++;
+    else if(cs==='qc_unassigned')b.unassigned++;
+    else if(cs==='qc_assigned')b.assigned++;
+    else if(cs.includes('inprogress')||cs.includes('in_progress'))b.inprogress++;
+    else if(cs==='editing_unassigned')b.edunassigned++;
+    else if(cs.indexOf('editing')===0)b.edother++;      // editing_assigned, editing_started
+    else if(cs.includes('done'))b.done++;
+    else b.other++;
+  });
+  return b;
+}
+function breakdownTitle(b){
+  return `qc_unassigned ${b.unassigned} · qc_assigned ${b.assigned} · qc_inprogress ${b.inprogress} · editing_unassigned ${b.edunassigned} · editing ${b.edother}`
+    +(b.done?` · done ${b.done}`:'')+(b.hold?` · hold ${b.hold}`:'')+(b.other?` · other ${b.other}`:'');
+}
+function assignCell(entRow){
+  const b=statusBreakdown(entRow);const n=assignableRows(entRow).length;
+  const title=breakdownTitle(b);
+  const sub=_assignMode==='editing'
+    ? `${b.edunassigned} ed-un · ${b.edother} ed${b.hold?' · '+b.hold+' hold':''}`
+    : `${b.unassigned} un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}`;
+  const subHtml=`<div class="assign-sub" title="${title}">${sub}</div>`;
+  if(!n)return `<span class="assign-none" title="${title}">0 ${modeStatus()}</span>${subHtml}`;
+  return `<button class="assign-btn" title="Assign ${n} ${modeStatus()} VIN${n>1?'s':''} to your own Studio queue · ${title}">Assign ${n}</button>${subHtml}`;
+}
+function openTokenModal(){
+  const cur=getToken();const o=cur?tokenOwner(cur):null;
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal">
+    <div class="am-title">Spyne Studio token — ${modeLabel()} mode</div>
+    <div class="am-body">
+      <p style="margin:0 0 8px;color:var(--t2);font-size:12px;line-height:1.5">You're in <b>${modeLabel()}</b> mode, which needs a <b>${modeRole()}</b>-role token. Assigning uses <b>your own</b> token — VINs go to whoever it belongs to. It's stored only in this browser and sent straight to Spyne; this dashboard's server never sees it.</p>
+      ${o?`<p style="margin:0 0 8px;font-size:12px">Current: <b>${o.label||'unknown user'}</b>${o.role?` · role <b>${o.role}</b>`:''}${o.role&&o.role.toLowerCase()!==modeRole()?` <span style="color:var(--red)">(not a ${modeRole()} token — Spyne will assign as "${o.role}", not ${modeRole()})</span>`:''}</p>`:''}
+      <textarea id="am-token" placeholder="Paste Studio token…" style="width:100%;height:84px;box-sizing:border-box;background:var(--card);border:1px solid var(--rim);border-radius:8px;color:var(--t1);font-family:var(--f-mono);font-size:11px;padding:8px"></textarea>
+    </div>
+    <div class="am-actions">
+      ${cur?'<button class="am-btn am-ghost" onclick="setToken(\'\');closeOverlay()">Remove token</button>':''}
+      <span style="flex:1"></span>
+      <button class="am-btn am-ghost" onclick="closeOverlay()">Cancel</button>
+      <button class="am-btn am-primary" onclick="saveTokenFromModal()">Save</button>
+    </div></div>`;
+}
+function saveTokenFromModal(){
+  const t=(document.getElementById('am-token')?.value||'').trim();
+  if(!t){toast('Paste a token first','err');return;}
+  if(!tokenOwner(t).id){toast('That doesn’t look like a Studio token (can’t read a user id from it)','err');return;}
+  setToken(t);closeOverlay();const o=tokenOwner(t);
+  toast('Token saved'+(o.label?' — assigning as '+o.label:''),'ok');
+}
+// assign-multi-sku-qc is ASYNChronous. A real 200 looks like:
+//   {"isError":false,"data":{"multiSkuAssignId":123,"status":"PENDING","role":"qc"},
+//    "isExistingSkuPresent":true,"message":"assigning is progress","code":""}
+// It returns no per-SKU count and the same 200+PENDING even for a bad SKU, so we
+// report the batch as *queued* (accepted), not "assigned", and never claim a
+// count Spyne didn't give. Returns {accepted, status, jobId, existing, message}.
+function parseAssignResp(body){
+  const accepted = !!body && body.isError===false;
+  const d = (body&&body.data)||{};
+  return {accepted, status:d.status||'', jobId:d.multiSkuAssignId||'',
+          existing: !!(body&&body.isExistingSkuPresent), message:(body&&body.message)||''};
+}
+async function assignEnterprise(entRow,btn){
+  const items=assignableRows(entRow);
+  if(!items.length){toast('No '+modeStatus()+' VINs for this enterprise','err');return;}
+  const tok=getToken();
+  if(!tok){toast('Set a '+modeRole()+'-role token for '+modeLabel()+' mode first','err');openTokenModal();return;}
+  const o=tokenOwner(tok);
+  if((o.role||'').toLowerCase()!==modeRole()){toast('You are in '+modeLabel()+' mode, which needs a '+modeRole()+'-role token. Your token is "'+(o.role||'unknown')+'" — Spyne would assign as "'+(o.role||'?')+'", not '+modeRole()+'. Set the correct token.','err',8000);openTokenModal();return;}
+  const who=o.label||('user '+o.id);
+  // longest-waiting first, so a partial count grabs the most overdue VINs
+  const ordered=items.slice().sort((a,b)=>((b.hrsRecv==null?-1:b.hrsRecv)-(a.hrsRecv==null?-1:a.hrsRecv)));
+  const count=await confirmAssign(entRow,ordered,who);
+  if(!count)return;
+  const chosen=ordered.slice(0,Math.min(count,ordered.length));
+  const eid=entRow.eid||entRow._rows?.[0]?.eid||'';
+  const ids=chosen.map(r=>r.skuId);
+  const idToVin={};chosen.forEach(r=>{idToVin[r.skuId]=r.vin||'';});
+  btn.disabled=true;const orig=btn.textContent;btn.textContent='Assigning…';
+  const sinceMs=Date.now()-10000;   // for the confirmed-result lookup (multi_sku_assign)
+  const isEd=_assignMode==='editing';
+  const url=isEd?ASSIGN_MULTI_EDITOR_URL:ASSIGN_MULTI_URL;
+  const uid=tokenPayload(tok).userId||o.id;
+  let reqTot=0,okTot=0,existingSeen=false,msg='';const perSku=[];const batches=[];
+  for(let i=0;i<ids.length;i+=ASSIGN_CHUNK){
+    const chunk=ids.slice(i,i+ASSIGN_CHUNK);reqTot+=chunk.length;
+    let raw='',body=null,httpOk=false,status=0,err='';
+    // Editing and QC use different endpoints and payload shapes (captured from Studio).
+    const payload=isEd
+      ? {auth_key:'no need',crmRole:'editor',isSpyneAssured:false,userId:uid,selectedEnterpriseId:eid,columnFilters:'[]',noOfSkuAssigned:chunk.length,skuId:chunk}
+      : {auth_key:'no need',crmRole:'qc',selectedEnterpriseId:eid,isSpyneAssured:false,useUserAssignmentFilters:true,columnFilters:[],onlyMySkus:false,noOfSkuAssigned:chunk.length,skuId:chunk};
+    try{
+      const resp=await fetch(url,{method:'POST',
+        headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Accept':'application/json'},
+        body:JSON.stringify(payload)});
+      status=resp.status;httpOk=resp.ok;
+      try{raw=await resp.text();}catch(e){}
+      try{body=JSON.parse(raw);}catch(e){}
+      if(!httpOk)err='HTTP '+status+(raw?' — '+raw.slice(0,200):'');
+    }catch(e){err=(e&&e.message)||String(e);}
+    const p=httpOk?parseAssignResp(body):{accepted:false,status:'',jobId:'',existing:false,message:''};
+    const accepted=httpOk&&p.accepted;
+    if(accepted)okTot+=chunk.length; // queued (not a confirmed assignment count)
+    if(p.existing)existingSeen=true;
+    if(p.message&&!msg)msg=p.message;
+    batches.push({n:chunk.length,httpOk,status,accepted,jobId:p.jobId,jobStatus:p.status,existing:p.existing,message:p.message,err,raw:raw.slice(0,500)});
+    chunk.forEach(id=>perSku.push({skuId:id,vin:idToVin[id]||'',ok:accepted,reason:accepted?'':(err||p.message||'not accepted')}));
+    btn.textContent='Queuing… '+Math.min(i+ASSIGN_CHUNK,ids.length)+'/'+ids.length;
+  }
+  // Editing: Studio fires a status call right after assigning — mirror it (best-effort).
+  if(isEd&&okTot){try{await fetch(ASSIGN_EDITOR_STATUS_URL,{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({auth_key:'no need',crmRole:'editor',selectedEnterpriseId:eid})});}catch(e){}}
+  btn.disabled=false;btn.textContent=orig;
+  const anyFail=batches.some(b=>!b.accepted);
+  if(!anyFail)toast(okTot+' VIN'+(okTot!==1?'s':'')+' queued for '+who+' (Spyne is assigning in the background) — verify in Studio','ok',6500);
+  else if(okTot)toast(okTot+' of '+reqTot+' queued for '+who+' · some batches rejected — see details','err',7000);
+  else toast('Assign rejected by Spyne — see details','err',7000);
+  showAssignResults(entRow.name,who,{reqTot,okTot,batches,perSku,existingSeen});
+  // (confirmed-count lookup requires the /api/vin-assign/result endpoint, not deployed in this build)
+  // Auto-refresh so the table's statuses/counts update (subject to the live
+  // data source's own refresh interval; assignment is async so allow a minute).
+  try{await loadData(true);}catch(e){}
+}
+function confirmAssign(entRow,items,who){
+  const b=statusBreakdown(entRow);const n=items.length;
+  // items are pre-sorted longest-waiting first; the list shows that order.
+  const rowHtml=r=>`<div class="vl-row"><span class="vl-vin">${r.vin||'(no VIN)'}</span><span class="vl-sku">${r.skuId}</span><span class="vl-stat" style="color:var(--t3)">${r.hrsRecv!=null?Math.round(r.hrsRecv)+'h':''}</span></div>`;
+  return new Promise(res=>{
+    const ov=mkOverlay();
+    ov.innerHTML=`<div class="assign-modal">
+      <div class="am-title">${modeLabel()} · assign ${modeStatus()} VINs to yourself</div>
+      <div class="am-body">
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.6">Assign <b>${modeStatus()}</b> VINs of <b>${entRow.name||'this enterprise'}</b> to <b>${who}</b>.<br><span style="color:var(--t2);font-size:12px">They move <b>${modeStatus()} → ${modeTarget()}</b> in your Spyne ${modeLabel()} queue. Other statuses are <b>not</b> touched. This changes production data.</span></p>
+        <div style="display:flex;align-items:center;gap:10px;margin:0 0 10px">
+          <label for="ca-count" style="font-size:13px">How many?</label>
+          <input id="ca-count" type="number" min="1" max="${n}" value="${n}" style="width:90px;background:var(--card);border:1px solid var(--rim);border-radius:8px;color:var(--t1);font-family:var(--f-mono);font-size:13px;padding:6px 8px">
+          <span style="font-size:12px;color:var(--t2)">of <b>${n}</b> available${n>1?' · takes the longest-waiting first':''}</span>
+        </div>
+        <div class="vl-head">Available ${modeStatus()} VINs (oldest first)${n>200?' — showing first 200':''}</div>
+        <div class="vl-wrap">${items.slice(0,200).map(rowHtml).join('')}</div>
+      </div>
+      <div class="am-actions"><span style="flex:1"></span>
+        <button class="am-btn am-ghost" id="ca-no">Cancel</button>
+        <button class="am-btn am-primary" id="ca-yes">Assign ${n}</button></div></div>`;
+    const inp=ov.querySelector('#ca-count'),yes=ov.querySelector('#ca-yes');
+    const clamp=()=>{let v=parseInt(inp.value,10);if(!Number.isFinite(v)||v<1)v=1;if(v>n)v=n;return v;};
+    const sync=()=>{yes.textContent='Assign '+clamp();};
+    inp.oninput=sync;inp.onchange=()=>{inp.value=clamp();sync();};
+    ov.querySelector('#ca-no').onclick=()=>{closeOverlay();res(0);};
+    yes.onclick=()=>{const v=clamp();closeOverlay();res(v);};
+  });
+}
+function showAssignResults(name,who,r){
+  const okRows=r.perSku.filter(s=>s.ok),badRows=r.perSku.filter(s=>!s.ok);
+  const rowHtml=s=>`<div class="vl-row"><span class="vl-vin">${s.vin||'(no VIN)'}</span><span class="vl-sku">${s.skuId}</span><span class="vl-stat ${s.ok?'vl-ok':'vl-bad'}">${s.ok?'queued':'rejected'}</span></div>`;
+  const bad=badRows.length?`<div class="vl-head" style="color:var(--red)">${badRows.length} rejected</div><div class="vl-wrap">${badRows.map(rowHtml).join('')}</div>
+      <div style="font-size:11px;color:var(--t2);margin:6px 0 0">Reason: ${(r.batches.find(b=>!b.accepted)||{}).err||(r.batches.find(b=>!b.accepted)||{}).message||'—'}</div>`:'';
+  const ovRaw=r.batches.map((b,i)=>`#${i+1} (${b.n}): HTTP ${b.status||'—'} ${b.accepted?('accepted · job '+b.jobId+' · '+(b.jobStatus||'')):'REJECTED'}${b.raw?'\n'+b.raw:''}`).join('\n\n');
+  const existWarn='';  // isExistingSkuPresent is noise — assignments succeed with it true, so no warning.
+  window._lastAssign={perSku:r.perSku,name:name||'result'};
+  const ov=mkOverlay();
+  ov.innerHTML=`<div class="assign-modal" style="width:min(560px,94vw)">
+    <div class="am-title">Assignment result — ${name||''}</div>
+    <div class="am-body">
+      <p style="margin:0 0 8px;font-size:13px;line-height:1.6">Requested <b>${r.reqTot}</b> · <b>${r.okTot}</b> accepted for <b>${who}</b>.</p>
+      <div style="font-size:12px;line-height:1.5;background:rgba(92,124,250,.08);border:1px solid rgba(92,124,250,.25);border-radius:8px;padding:8px 10px;margin:0 0 10px;color:var(--t2)">This Spyne API is asynchronous and returns no per-SKU count — "accepted" means Spyne took the request. Spyne only assigns VINs still <b>${modeStatus()}</b> at that moment, so you may get fewer than requested. Verify in Studio.</div>
+      ${existWarn}
+      ${bad}
+      <div class="vl-head">${okRows.length} queued</div><div class="vl-wrap">${okRows.map(rowHtml).join('')||'<div style="color:var(--t3);font-size:11px;padding:6px">none</div>'}</div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:11px;color:var(--t2)">Raw Spyne response (per batch)</summary><pre style="white-space:pre-wrap;font-family:var(--f-mono);font-size:10px;color:var(--t2);max-height:160px;overflow:auto;margin:6px 0 0">${ovRaw.replace(/</g,'&lt;')}</pre></details>
+    </div>
+    <div class="am-actions">
+      <button class="am-btn am-ghost" onclick="downloadAssignCsv()">Download CSV</button>
+      <span style="flex:1"></span>
+      <button class="am-btn am-primary" onclick="closeOverlay()">Close</button></div></div>`;
+}
+// After assigning, read the TRUE result from eventila.multi_sku_assign via this
+// app's /api/vin-assign/result endpoint (the async Spyne call itself returns no
+// count). Polls briefly since the row is written a moment after the call.
+async function pollAssignResult(userId,sinceMs,eid,who){
+  const el=()=>document.getElementById('assign-live-result');
+  for(let i=0;i<8;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    let rows=[];
+    try{
+      const resp=await fetch('/api/vin-assign/result?assignedTo='+encodeURIComponent(userId)+'&sinceMs='+sinceMs);
+      if(resp.ok)rows=((await resp.json()).rows)||[];
+    }catch(e){}
+    const mine=rows.filter(x=>x.enterprise_id===eid);
+    if(mine.length){
+      const asg=mine.reduce((s,x)=>s+(+x.assigned_sku||0),0);
+      const req=mine.reduce((s,x)=>s+(+x.requsted_sku||0),0);
+      const reason=(mine.find(x=>x.failed_reason)||{}).failed_reason;
+      const e=el();if(!e)return;
+      if(asg>=req&&asg>0){e.innerHTML='✅ <b>Confirmed: '+asg+' of '+req+' assigned</b> to '+who+'.';e.style.color='#00c896';e.style.borderColor='rgba(0,200,150,.4)';e.style.background='rgba(0,200,150,.1)';}
+      else if(asg>0){e.innerHTML='⚠️ <b>'+asg+' of '+req+' assigned</b> to '+who+(reason?(' — '+(req-asg)+' not assignable ('+reason+')'):' — the rest were no longer available')+'.';e.style.color='#f5a623';e.style.borderColor='rgba(245,166,35,.4)';e.style.background='rgba(245,166,35,.1)';}
+      else{e.innerHTML='❌ <b>0 of '+req+' assigned</b>'+(reason?(' — '+reason):' — none were still available (the list was stale)')+'.';e.style.color='#f0516e';e.style.borderColor='rgba(240,81,110,.4)';e.style.background='rgba(240,81,110,.1)';}
+      return;
+    }
+  }
+  const e=el();if(e){e.innerHTML='Could not confirm from Spyne yet — it may still be processing. Re-open shortly or verify in Studio.';}
+}
+function downloadAssignCsv(){
+  const d=window._lastAssign||{perSku:[],name:'result'};const rows=d.perSku||[];const name=d.name||'result';
+  const head='vin,sku_id,result,reason\n';
+  const body=rows.map(s=>[s.vin||'',s.skuId||'',s.ok?'queued':'rejected',(s.reason||'').replace(/[\r\n,]+/g,' ')].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const blob=new Blob([head+body],{type:'text/csv'});const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='assign-'+(name||'result').replace(/[^a-z0-9]+/gi,'_')+'.csv';a.click();
+}
+function mkOverlay(){
+  closeOverlay();
+  const ov=document.createElement('div');ov.id='assign-overlay';ov.className='assign-overlay';
+  ov.onclick=e=>{if(e.target===ov)closeOverlay();};
+  document.body.appendChild(ov);return ov;
+}
+function closeOverlay(){const ov=document.getElementById('assign-overlay');if(ov)ov.remove();}
+function toast(msg,kind,ms){
+  let wrap=document.getElementById('assign-toasts');
+  if(!wrap){wrap=document.createElement('div');wrap.id='assign-toasts';wrap.className='assign-toasts';document.body.appendChild(wrap);}
+  const t=document.createElement('div');t.className='assign-toast '+(kind==='err'?'at-err':'at-ok');t.textContent=msg;
+  wrap.appendChild(t);setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),300);},ms||3500);
+}
+
+function renderTeamTbl(data){
+  const tbodyId='team-tbody';
+  const tbody=document.getElementById(tbodyId);tbody.innerHTML='';
+  if(!data.length){tbody.innerHTML='<tr><td colspan="13" class="no-data">NO DATA</td></tr>';return;}
+  const ss=_sortState[tbodyId]||{col:'total',dir:'desc'};
+  const sorted=sortTableData(data,ss.col,ss.dir);
+  const thead=tbody.closest('table')?.querySelector('thead');
+  if(thead){
+    const colKeys=['name','id','entName','version','customerSegment','email',...BKTS.map(b=>b.k),'total'];
+    thead.querySelectorAll('th').forEach((th,i)=>{
+      th.classList.remove('sort-asc','sort-desc');
+      const ck=colKeys[i];if(!ck)return;
+      if(ck===ss.col)th.classList.add(ss.dir==='asc'?'sort-asc':'sort-desc');
+      th.onclick=()=>{const cur=_sortState[tbodyId]||{col:'total',dir:'desc'};_sortState[tbodyId]={col:ck,dir:cur.col===ck&&cur.dir==='desc'?'asc':'desc'};renderTeamTbl(data);};
+    });
+  }
+  sorted.forEach((row,i)=>{
+    const rnkClass=i===0?'gold':i===1?'silver':i===2?'bronze':'';
+    const pocEmail=row._rows?.[0]?.entEmail||'';
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap">
+        <span class="rnk ${rnkClass}">${i+1}</span>
+        <span style="font-weight:600">${row.name||'—'}</span>
+        ${cbBtn(row.name,'Copy team name')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:4px">
+        <span class="id-chip" title="${row.teamId||''}">${row.teamId||'—'}</span>
+        ${cbBtn(row.teamId,'Copy team ID')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:4px;flex-wrap:nowrap">
+        <span style="font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px" title="${row.entName||''}">${row.entName||'—'}</span>
+        ${cbBtn(row.entName,'Copy enterprise name')}
+      </div></td>
+      <td>${verChip(row.version||'')}</td>
+      <td><span style="font-size:10px;color:var(--t2)">${row.customerSegment||'—'}</span></td>
+      <td><div style="display:flex;align-items:center;gap:4px">
+        ${pocEmail?`<span class="poc-chip" title="${pocEmail}">${pocEmail}</span>${cbBtn(pocEmail,'Copy POC email')}`:'<span style="color:var(--t3);font-size:10px">—</span>'}
+      </div></td>
+      ${BKTS.map(b=>{const n=row[b.k]||0,p=row.total>0?n/row.total*100:0;
+        return`<td><div class="mini-progress"><span style="font-family:var(--f-mono);font-size:10px;min-width:20px">${n}</span>
+          <div class="mp-track"><div class="mp-fill" style="width:${p}%;background:${b.c}"></div></div></div></td>`;
+      }).join('')}
+      <td><span class="pill-chip">${(row.total||0).toLocaleString()}</span></td>`;
+    tr.onclick=e=>{e.stopPropagation();if(row._rows?.length)openDrawer(row.name,row._rows,row);};
+    tbody.appendChild(tr);
+  });
+  const tot=mkB();data.forEach(r=>{BKTS.forEach(b=>{tot[b.k]=(tot[b.k]||0)+(r[b.k]||0);});tot.total+=r.total||0;});
+  const tf=document.createElement('tr');tf.className='tbl-foot';tf.style.cursor='default';
+  tf.innerHTML=`<td><strong>Subtotal</strong></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+    ${BKTS.map(b=>`<td style="font-family:var(--f-mono);font-size:10px">${(tot[b.k]||0).toLocaleString()}</td>`).join('')}
+    <td><span class="pill-chip">${tot.total.toLocaleString()}</span></td>`;
+  tbody.appendChild(tf);
+}
+
+// ── DRAWER ──────────────────────────────────────────────────────
+function openDrawer(title,rows,rowData){
+  _drawerRows=rows;
+  document.getElementById('drw-title').textContent=title;
+  document.getElementById('drw-subtitle').textContent=`${rows.length} VINs`;
+  document.getElementById('drw-dl').innerHTML=`
+    <div class="dl-dropdown" id="drw-dl-dd">
+      <button class="dl-trigger" onclick="toggleDl('drw-dl-dd')">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="dl-menu">
+        <button class="dl-item" onclick="dlDrawer('csv');closeDl('drw-dl-dd')"><span class="dl-item-icon">📄</span>CSV</button>
+        <button class="dl-item" onclick="dlDrawer('json');closeDl('drw-dl-dd')"><span class="dl-item-icon">{ }</span>JSON</button>
+        <button class="dl-item" onclick="dlDrawer('xlsx');closeDl('drw-dl-dd')"><span class="dl-item-icon">📊</span>XLSX</button>
+      </div>
+    </div>`;
+  const over24=rows.filter(r=>r.hrsRecv!=null&&r.hrsRecv>24).length;
+  const avgHrs=rows.filter(r=>r.hrsRecv!=null).reduce((s,r)=>s+r.hrsRecv,0)/(rows.filter(r=>r.hrsRecv!=null).length||1);
+  document.getElementById('drw-body').innerHTML=`
+    <div class="drw-stats">
+      <div class="ds"><div class="ds-val">${rows.length}</div><div class="ds-label">VINs</div></div>
+      <div class="ds"><div class="ds-val" style="color:var(--red)">${over24}</div><div class="ds-label">Over 24h</div></div>
+      <div class="ds"><div class="ds-val">${isFinite(avgHrs)?avgHrs.toFixed(1)+'h':'—'}</div><div class="ds-label">Avg Wait</div></div>
+    </div>
+    <div class="drw-tbl-wrap">
+      <div class="tbl-scroll" style="max-height:calc(100vh - 290px)">
+        <table>
+          <thead><tr>
+            <th onclick="sortDrawer('vin')">VIN</th>
+            <th onclick="sortDrawer('skuId')">SKU ID</th>
+            <th onclick="sortDrawer('entName')">Enterprise</th>
+            <th onclick="sortDrawer('eid')">Ent ID</th>
+            <th onclick="sortDrawer('teamName')">Team</th>
+            <th onclick="sortDrawer('teamId')">Team ID</th>
+            <th onclick="sortDrawer('type')">Type</th>
+            <th onclick="sortDrawer('version')">Version</th>
+            <th onclick="sortDrawer('rb')">RB</th>
+            <th onclick="sortDrawer('crmStatus')">CRM Status</th>
+            <th>Hold</th>
+            <th onclick="sortDrawer('hrsRecv')">Processed Hrs</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="sku-act" id="drw-sku-act"></div>`;
+  setTimeout(()=>renderDrawerRows(),0);
+  document.getElementById('drw').classList.add('open');
+  document.getElementById('ov').style.display='block';
+}
+/* Click a SKU ID -> its SKU activity (public Metabase question) opens just below the table, same tab.
+   Click the same SKU again (or Close) to hide it. */
+const SKU_ACT_URL='https://metabase.spyne.ai/public/question/8e106c89-0979-4f0a-a84c-48ad6dc2ad63?sku_id=';
+function showSkuAct(boxId,sku){
+  const box=document.getElementById(boxId);if(!box||!sku)return;
+  const scroll=box.previousElementSibling&&box.previousElementSibling.querySelector('.tbl-scroll');
+  const mark=()=>document.querySelectorAll('.id-chip.sku-click').forEach(c=>c.classList.toggle('on',box.dataset.sku&&c.dataset.sku===box.dataset.sku));
+  if(box.dataset.sku===sku){box.innerHTML='';box.dataset.sku='';if(scroll&&boxId==='drw-sku-act')scroll.style.maxHeight='calc(100vh - 290px)';mark();return;}
+  const url=SKU_ACT_URL+encodeURIComponent(sku);
+  const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  box.dataset.sku=sku;
+  box.innerHTML='<div class="sku-act-hd"><span>SKU activity</span><b>'+esc(sku)+'</b><span class="sp"></span>'+
+    '<a href="'+esc(url)+'" target="_blank" rel="noopener">Open in Metabase ↗</a>'+
+    '<button type="button" onclick="showSkuAct(\''+boxId+'\',this.closest(\'.sku-act\').dataset.sku)">Close</button></div>'+
+    '<iframe src="'+esc(url)+'" title="SKU activity '+esc(sku)+'" loading="lazy"></iframe>';
+  if(scroll&&boxId==='drw-sku-act')scroll.style.maxHeight='38vh';   // keep the table and the activity both in view
+  mark();
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function closeDrawer(){
+  document.getElementById('drw').classList.remove('open');
+  document.getElementById('ov').style.display='none';
+}
+let _drawerSortCol='hrsRecv',_drawerSortDir='desc';
+function sortDrawer(col){
+  if(_drawerSortCol===col)_drawerSortDir=_drawerSortDir==='asc'?'desc':'asc';
+  else{_drawerSortCol=col;_drawerSortDir='desc';}
+  renderDrawerRows();
+}
+function renderDrawerRows(){
+  const rows=[..._drawerRows].sort((a,b)=>{
+    let va=a[_drawerSortCol],vb=b[_drawerSortCol];
+    if(va==null&&vb==null)return 0;if(va==null)return 1;if(vb==null)return -1;
+    if(typeof va==='string')return _drawerSortDir==='asc'?va.localeCompare(vb):vb.localeCompare(va);
+    return _drawerSortDir==='asc'?va-vb:vb-va;
+  });
+  document.querySelectorAll('.drw-tbl-wrap thead th').forEach(th=>{
+    th.classList.remove('sort-asc','sort-desc');
+    const col=th.getAttribute('onclick')?.match(/sortDrawer\('(.+)'\)/)?.[1];
+    if(col===_drawerSortCol)th.classList.add(_drawerSortDir==='asc'?'sort-asc':'sort-desc');
+  });
+  const tbody=document.querySelector('.drw-tbl-wrap tbody');if(!tbody)return;
+  tbody.innerHTML=rows.map(r=>{
+    const ent=_entMap[r.eid]||{};
+    const stage=ent.stage||r.entStage||'';
+    const stageCls=stage.toLowerCase().includes('live')?'stage-live':stage.toLowerCase().includes('onboard')?'stage-onboard':'';
+    const vinVal=r.vin||'',entVal=r.entName||r.eid||'',teamVal=r.teamName||'';
+    return`<tr>
+      <td><div class="vin-cell">
+        <span style="font-family:var(--f-mono);font-size:12px;color:var(--t1)">${vinVal||'—'}</span>
+        ${cbBtn(vinVal,'Copy VIN')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:3px">
+        <span class="id-chip${r.skuId?' sku-click':''}" title="${r.skuId?'Open SKU activity below · '+r.skuId:''}" data-sku="${r.skuId||''}" onclick="showSkuAct('drw-sku-act',this.dataset.sku)">${r.skuId||'—'}</span>
+        ${cbBtn(r.skuId,'Copy SKU ID')}
+      </div></td>
+      <td style="font-size:13px;color:var(--t1)"><div style="display:flex;align-items:center;gap:3px;flex-wrap:wrap">
+        <span style="font-weight:500">${entVal||'—'}</span>
+        ${stage?`<span class="ent-stage ${stageCls}">${stage}</span>`:''}
+        ${cbBtn(entVal,'Copy enterprise')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:3px">
+        <span class="id-chip" title="${r.eid||''}">${r.eid||'—'}</span>
+        ${cbBtn(r.eid,'Copy enterprise ID')}
+      </div></td>
+      <td style="font-size:13px;color:var(--t1)"><div style="display:flex;align-items:center;gap:3px">
+        <span style="font-weight:500">${teamVal||'—'}</span>${cbBtn(teamVal,'Copy team name')}
+      </div></td>
+      <td><div style="display:flex;align-items:center;gap:3px">
+        <span class="id-chip" title="${r.teamId||''}">${r.teamId||'—'}</span>
+        ${cbBtn(r.teamId,'Copy team ID')}
+      </div></td>
+      <td style="font-size:13px;color:var(--t1);font-weight:500">${r.type||'—'}</td>
+      <td>${verChip(r.version||'')}</td>
+      <td style="font-size:13px;color:var(--t1)">${r.rb||'—'}</td>
+      <td>${crmChip(r.crmStatus)}</td>
+      <td style="font-size:12px;color:var(--amber)">${r.holdReason||'—'}</td>
+      <td style="font-family:var(--f-mono);font-size:13px;color:var(--t1)">${r.hrsRecv!=null?r.hrsRecv.toFixed(1)+'h':'—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// Standalone "Pending VINs" table below Team Breakdown — always mirrors the
+// currently active card/filter (same `rows` the Enterprise/Team tables and
+// metrics use), so by default it's QC Pending excluding Onboarding/Heavy/
+// Instamotion & Carvago2, and switches to that segment's own VINs the moment
+// someone clicks a different Overview card — same behavior as the other
+// tables, just flattened to VIN-level rows instead of grouped by ent/team.
+let _pendingVinRows=[], _pendingVinSortCol='hrsRecv', _pendingVinSortDir='desc';
+function sortPendingVins(col){
+  if(_pendingVinSortCol===col)_pendingVinSortDir=_pendingVinSortDir==='asc'?'desc':'asc';
+  else{_pendingVinSortCol=col;_pendingVinSortDir='desc';}
+  renderPendingVinsRows();
+}
+function renderPendingVinsTbl(rows,label){
+  _pendingVinRows=rows;
+  const tag=document.getElementById('pending-vins-tag');
+  if(tag)tag.textContent=`${label||'QC PENDING'} · ${rows.length} VINs`;
+  renderPendingVinsRows();
+}
+function renderPendingVinsRows(){
+  const rows=[..._pendingVinRows].sort((a,b)=>{
+    let va=a[_pendingVinSortCol],vb=b[_pendingVinSortCol];
+    if(va==null&&vb==null)return 0;if(va==null)return 1;if(vb==null)return -1;
+    if(typeof va==='string')return _pendingVinSortDir==='asc'?va.localeCompare(vb):vb.localeCompare(va);
+    return _pendingVinSortDir==='asc'?va-vb:vb-va;
+  });
+  const theadEl=document.querySelector('#pending-vins-tbody')?.closest('table')?.querySelector('thead');
+  if(theadEl){
+    theadEl.querySelectorAll('th').forEach(th=>{
+      th.classList.remove('sort-asc','sort-desc');
+      const col=th.getAttribute('onclick')?.match(/sortPendingVins\('(.+)'\)/)?.[1];
+      if(col===_pendingVinSortCol)th.classList.add(_pendingVinSortDir==='asc'?'sort-asc':'sort-desc');
+    });
+  }
+  const tbody=document.getElementById('pending-vins-tbody');if(!tbody)return;
+  if(!rows.length){tbody.innerHTML='<tr><td colspan="13" class="no-data">NO DATA</td></tr>';return;}
+  tbody.innerHTML=rows.map((r,i)=>{
+    const ent=_entMap[r.eid]||{};
+    const stage=ent.stage||r.entStage||'';
+    const stageCls=stage.toLowerCase().includes('live')?'stage-live':stage.toLowerCase().includes('onboard')?'stage-onboard':'';
+    const vinVal=r.vin||'',entVal=r.entName||r.eid||'',teamVal=r.teamName||'';
+    return`<tr>
+      <td style="font-family:var(--f-mono);font-size:11px;color:var(--t2)">${i+1}</td>
+      <td><div>
+        <span class="pv-ell" style="font-family:var(--f-mono);font-size:12px;color:var(--t1)" title="${vinVal}">${vinVal||'—'}</span>
+        ${cbBtn(vinVal,'Copy VIN')}
+      </div></td>
+      <td><div>
+        <span class="id-chip${r.skuId?' sku-click':''}" title="${r.skuId?'Open SKU activity below · '+r.skuId:''}" data-sku="${r.skuId||''}" onclick="showSkuAct('pv-sku-act',this.dataset.sku)">${r.skuId||'—'}</span>
+        ${cbBtn(r.skuId,'Copy SKU ID')}
+      </div></td>
+      <td style="font-size:12px;color:var(--t1)"><div>
+        <span class="pv-ell" style="font-weight:500" title="${entVal}">${entVal||'—'}</span>
+        ${stage?`<span class="ent-stage ${stageCls}" style="flex-shrink:0">${stage}</span>`:''}
+        ${cbBtn(entVal,'Copy enterprise')}
+      </div></td>
+      <td><div>
+        <span class="id-chip" title="${r.eid||''}">${r.eid||'—'}</span>
+        ${cbBtn(r.eid,'Copy enterprise ID')}
+      </div></td>
+      <td style="font-size:12px;color:var(--t1)"><div>
+        <span class="pv-ell" style="font-weight:500" title="${teamVal}">${teamVal||'—'}</span>${cbBtn(teamVal,'Copy team name')}
+      </div></td>
+      <td><div>
+        <span class="id-chip" title="${r.teamId||''}">${r.teamId||'—'}</span>
+        ${cbBtn(r.teamId,'Copy team ID')}
+      </div></td>
+      <td class="pv-ell" style="font-size:12px;color:var(--t1);font-weight:500" title="${r.type||''}">${r.type||'—'}</td>
+      <td>${verChip(r.version||'')}</td>
+      <td class="pv-ell" style="font-size:12px;color:var(--t1)" title="${r.rb||''}">${r.rb||'—'}</td>
+      <td>${crmChip(r.crmStatus)}</td>
+      <td class="pv-ell" style="font-size:11px;color:var(--amber)" title="${r.holdReason||''}">${r.holdReason||'—'}</td>
+      <td style="font-family:var(--f-mono);font-size:12px;color:var(--t1)">${r.hrsRecv!=null?r.hrsRecv.toFixed(1)+'h':'—'}</td>
+    </tr>`;
+  }).join('');
+}
+function dlPendingVins(fmt){
+  if(!_pendingVinRows.length)return;
+  if(fmt==='csv'){const c=[DL_LABELS.join(','),..._pendingVinRows.map(r=>DL_KEYS.map(k=>{const v=String(r[k]??'');return/[,"]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;}).join(','))].join('\n');dl(new Blob([c],{type:'text/csv'}),'pending-vins.csv');}
+  else if(fmt==='json'){dl(new Blob([JSON.stringify(_pendingVinRows.map(r=>Object.fromEntries(DL_KEYS.map((k,i)=>[DL_LABELS[i],r[k]??'']))),null,2)],{type:'application/json'}),'pending-vins.json');}
+  else{const h=`<table><tr>${DL_LABELS.map(l=>`<th>${l}</th>`).join('')}</tr>${_pendingVinRows.map(r=>`<tr>${DL_KEYS.map(k=>`<td>${r[k]??''}</td>`).join('')}</tr>`).join('')}</table>`;dl(new Blob([`<html><body>${h}</body></html>`],{type:'application/vnd.ms-excel'}),'pending-vins.xls');}
+}
+
+// Switch the active card view ('hold' | 'onboarding' | 'heavy'). Re-clicking the
+// active card returns to the default QC Pending pendency view.
+function setView(v){
+  _activeView=(_activeView||'pending')===v?null:v;
+  _activeType=null;_activeBkt=null;_activeCustomerSegment=null;_activeStage=null;_activeHoldReason=null;
+  syncTypeActive();rerender();
+}
+function resetAllFilters(){
+  _activeView=null;_activeType=null;_activeBkt=null;
+  _activeCustomerSegment=null;_activeStage=null;_activeHoldReason=null;_activeCrm=null;
+  syncTypeActive();rerender();
+}
+function anyFilterActive(){return!!(_activeView||_activeType||_activeBkt||_activeCustomerSegment||_activeStage||_activeHoldReason||_activeCrm);}
+// crm_status filter buttons (near the Hourly Breakdown header).
+function setCrmFilter(v){_activeCrm=_activeCrm===v?null:(v||null);rerender();}
+// customer-segment filter buttons (built dynamically from the data).
+function setSegFilter(v){_activeCustomerSegment=_activeCustomerSegment===v?null:(v||null);rerender();}
+function renderSegButtons(){
+  const host=document.getElementById('seg-group');if(!host)return;
+  const base=viewRows();
+  const segs={};base.forEach(r=>{const s=(r.customerSegment||'').trim();if(s)segs[s]=(segs[s]||0)+1;});
+  const ordered=Object.entries(segs).sort((a,b)=>b[1]-a[1]);
+  host.innerHTML='';
+  const mk=(label,val,n,active)=>{
+    const b=document.createElement('button');b.className='crmf'+(active?' active':'');
+    b.appendChild(document.createTextNode(label+' '));
+    const c=document.createElement('span');c.className='crmf-n';c.textContent=n;b.appendChild(c);
+    b.onclick=()=>setSegFilter(val);host.appendChild(b);
+  };
+  mk('All seg',null,base.length,!_activeCustomerSegment);
+  ordered.forEach(([s,n])=>mk(s,s,n,_activeCustomerSegment===s));
+}
+function syncCrmButtons(){
+  const base=viewRows();
+  const cnt=s=>base.filter(r=>(r.crmStatus||'').trim().toLowerCase()===s).length;
+  const defs=[['all',null,base.length],['qc_unassigned','qc_unassigned',cnt('qc_unassigned')],['editing_unassigned','editing_unassigned',cnt('editing_unassigned')]];
+  defs.forEach(([id,val,n])=>{
+    const b=document.getElementById('crmf-'+id);if(!b)return;
+    b.classList.toggle('active',(_activeCrm||null)===(val||null));
+    const c=b.querySelector('.crmf-n');if(c)c.textContent=n;
+  });
+}
+function updateResetBtn(){const b=document.getElementById('reset-btn');if(b)b.style.display=anyFilterActive()?'inline-flex':'none';}
+
+function dl(blob,n){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+const DL_KEYS=['vin','skuId','eid','entName','teamId','teamName','type','version','customerSegment','crmStatus','rb','holdReason','hrsRecv','processedAt','entEmail'];
+const DL_LABELS=['VIN','SKU ID','Enterprise ID','Enterprise','Team ID','Team','Type','Version','Customer Segment','CRM Status','Reason Bucket','Hold Reason','Hrs(ProcessedAt)','Processed At','POC Email'];
+function dlDrawer(fmt){
+  if(!_drawerRows.length)return;
+  if(fmt==='csv'){const c=[DL_LABELS.join(','),..._drawerRows.map(r=>DL_KEYS.map(k=>{const v=String(r[k]??'');return/[,"]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;}).join(','))].join('\n');dl(new Blob([c],{type:'text/csv'}),'qc-vins.csv');}
+  else if(fmt==='json'){dl(new Blob([JSON.stringify(_drawerRows.map(r=>Object.fromEntries(DL_KEYS.map((k,i)=>[DL_LABELS[i],r[k]??'']))),null,2)],{type:'application/json'}),'qc-vins.json');}
+  else{const h=`<table><tr>${DL_LABELS.map(l=>`<th>${l}</th>`).join('')}</tr>${_drawerRows.map(r=>`<tr>${DL_KEYS.map(k=>`<td>${r[k]??''}</td>`).join('')}</tr>`).join('')}</table>`;dl(new Blob([`<html><body>${h}</body></html>`],{type:'application/vnd.ms-excel'}),'qc-vins.xls');}
+}
+function tblCSV(d,extraKeys,extraLabels){
+  const allK=['name',...(extraKeys||[]),...BKTS.map(b=>b.k),'total'];
+  const allL=['Name',...(extraLabels||[]),...BKTS.map(b=>b.l),'Total'];
+  return[allL.join(','),...d.map(r=>allK.map(k=>r[k]??'').join(','))].join('\n');
+}
+function mkDl(id,pre){
+  document.getElementById(id).innerHTML=`
+    <div class="dl-dropdown" id="${id}-dd">
+      <button class="dl-trigger" onclick="toggleDl('${id}-dd')">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="dl-menu">
+        <button class="dl-item" onclick="dlTbl('${id}','csv','${pre}');closeDl('${id}-dd')"><span class="dl-item-icon">📄</span>CSV</button>
+        <button class="dl-item" onclick="dlTbl('${id}','json','${pre}');closeDl('${id}-dd')"><span class="dl-item-icon">{ }</span>JSON</button>
+        <button class="dl-item" onclick="dlTbl('${id}','xlsx','${pre}');closeDl('${id}-dd')"><span class="dl-item-icon">📊</span>XLSX</button>
+      </div>
+    </div>`;
+}
+function dlTbl(id,fmt,pre){
+  const d=_tblData[id];if(!d?.length)return;
+  const isEnt=id==='dl-ent';
+  const extraK=isEnt?['eid','version','stage','customerSegment','email']:['teamId','entName','version','customerSegment','email'];
+  const extraL=isEnt?['Enterprise ID','Version','Stage','Customer Segment','POC Email']:['Team ID','Enterprise','Version','Customer Segment','POC Email'];
+  if(fmt==='csv')dl(new Blob([tblCSV(d,extraK,extraL)],{type:'text/csv'}),`${pre}.csv`);
+  else if(fmt==='json')dl(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}),`${pre}.json`);
+  else{
+    const allK=['name',...extraK,...BKTS.map(b=>b.k),'total'];
+    const allL=['Name',...extraL,...BKTS.map(b=>b.l),'Total'];
+    const h=`<table><tr>${allL.map(l=>`<th>${l}</th>`).join('')}</tr>${d.map(r=>`<tr>${allK.map(k=>`<td>${r[k]??''}</td>`).join('')}</tr>`).join('')}</table>`;
+    dl(new Blob([`<html><body>${h}</body></html>`],{type:'application/vnd.ms-excel'}),`${pre}.xls`);
+  }
+}
+
+function dlAllVins(src,fmt){
+  // Collect all VIN rows from all enterprises or teams in current filtered view
+  const tblKey = src==='ent'?'dl-ent':'dl-team';
+  const tblData = _tblData[tblKey];
+  if(!tblData?.length) return;
+  const allRows = tblData.flatMap(t=>t._rows||[]);
+  if(!allRows.length) return;
+  const label = src==='ent'?'all-enterprise-vins':'all-team-vins';
+  const keys = DL_KEYS;
+  const labels = DL_LABELS;
+  if(fmt==='csv'){
+    const c=[labels.join(','),...allRows.map(r=>keys.map(k=>{const v=String(r[k]??'');return/[,"]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;}).join(','))].join('\n');
+    dl(new Blob([c],{type:'text/csv'}),`${label}.csv`);
+  } else if(fmt==='json'){
+    dl(new Blob([JSON.stringify(allRows.map(r=>Object.fromEntries(keys.map((k,i)=>[labels[i],r[k]??'']))),null,2)],{type:'application/json'}),`${label}.json`);
+  } else {
+    const h=`<table><tr>${labels.map(l=>`<th>${l}</th>`).join('')}</tr>${allRows.map(r=>`<tr>${keys.map(k=>`<td>${r[k]??''}</td>`).join('')}</tr>`).join('')}</table>`;
+    dl(new Blob([`<html><body>${h}</body></html>`],{type:'application/vnd.ms-excel'}),`${label}.xls`);
+  }
+}
+function rerender(){
+  const rows=f(),l=lbl();
+  const eMap={};
+  rows.forEach(r=>{
+    const e=r.entName||r.eid||'Unknown';
+    if(!eMap[e])eMap[e]={name:e,eid:r.eid,version:r.version||'',email:r.entEmail||'',customerSegment:r.customerSegment||'',...mkB(),_rows:[]};
+    addB(eMap[e],r.hrsRecv);eMap[e]._rows.push(r);
+    if(!eMap[e].email&&r.entEmail)eMap[e].email=r.entEmail;
+    if(!eMap[e].customerSegment&&r.customerSegment)eMap[e].customerSegment=r.customerSegment;
+  });
+  const eData=Object.values(eMap).sort((a,b)=>b.total-a.total);
+  if(FOCUSED){ // user flow: show only the top enterprise to assign
+    const dash=document.getElementById('dash');if(dash)dash.style.display='none';
+    const fv=document.getElementById('focused-view');if(fv)fv.style.display='block';
+    renderFocused(eData);
+    return;
+  }
+  renderMetrics(rows);renderHours(rows);renderCharts(rows);renderTypeCards();syncCrmButtons();renderSegButtons();
+  _tblData['dl-ent']=eData;mkDl('dl-ent',`enterprises-${(l||'all').toLowerCase()}`);
+  document.getElementById('ent-tag').textContent=`${eData.length} ENTERPRISES · ${rows.length} VINs`;
+  renderEntTbl(eData);
+  const tMap={};
+  rows.forEach(r=>{
+    const t=r.teamName||r.teamId||'Unknown';
+    if(!tMap[t])tMap[t]={name:r.teamName||r.teamId||'Unknown',teamId:r.teamId,entName:r.entName||'',version:r.version||'',customerSegment:r.customerSegment||'—',email:r.entEmail||'',...mkB(),_rows:[]};
+    addB(tMap[t],r.hrsRecv);tMap[t]._rows.push(r);
+    if(!tMap[t].email&&r.entEmail)tMap[t].email=r.entEmail;
+  });
+  const tData=Object.values(tMap).sort((a,b)=>b.total-a.total);
+  _tblData['dl-team']=tData;mkDl('dl-team',`teams-${(l||'all').toLowerCase()}`);
+  document.getElementById('team-tag').textContent=`${tData.length} TEAMS · ${rows.length} VINs`;
+  renderTeamTbl(tData);
+  renderPendingVinsTbl(rows,l);
+  document.getElementById('st-text').textContent=`${rows.length.toLocaleString()} ${l}`;
+  updateResetBtn();
+}
+
+// Focused flow: pick the top enterprise to assign (most assignable in the chosen
+// mode; tie-break = oldest-waiting), show its details + an Assign button. After an
+// assign, rerender()→renderFocused() runs again, auto-advancing to the next one.
+function oldestHrs(entRow){const a=assignableRows(entRow);let m=-1;a.forEach(r=>{if(r.hrsRecv!=null&&r.hrsRecv>m)m=r.hrsRecv;});return m;}
+function renderFocused(eData){
+  const host=document.getElementById('focused-card');if(!host)return;
+  const pend=(eData||[]).map(e=>({e,n:assignableRows(e).length,old:oldestHrs(e)})).filter(x=>x.n>0);
+  pend.sort((a,b)=> b.n-a.n || b.old-a.old );   // most assignable, then oldest-waiting
+  if(!getToken()){host.innerHTML=`<div class="fcard-done"><div class="big">🎫</div>Set your <b>${modeRole()}</b> token to start — click "Set token" above.</div>`;return;}
+  if(!pend.length){host.innerHTML=`<div class="fcard-done"><div class="big">🎉</div><b>All caught up.</b><br>No <b>${modeStatus()}</b> VINs to assign right now.<div style="margin-top:14px"><button class="assign-btn" onclick="loadData(true)">Refresh</button></div></div>`;return;}
+  const top=pend[0].e, b=statusBreakdown(top), n=pend[0].n;
+  const stage=(_entMap[top.eid]||{}).stage||top._rows[0]?.entStage||'';
+  const seg=[...new Set(top._rows.map(r=>r.customerSegment).filter(Boolean))].join(', ')||'—';
+  const poc=(_entMap[top.eid]||{}).email||top._rows[0]?.entEmail||'';
+  const bkt=BKTS.map(x=>`<div class="fcard-cell"><div class="n" style="color:${bktColor(x.c)}">${top[x.k]||0}</div><div class="l">${x.l}</div></div>`).join('');
+  host.innerHTML=`<div class="fcard-box">
+    <div class="fcard-name">${top.name||'—'}</div>
+    <div class="fcard-meta">
+      <span>${verChip(top.version||top._rows?.[0]?.version||'')}</span>
+      ${stage?`<span class="ent-stage ${stage.toLowerCase().includes('live')?'stage-live':stage.toLowerCase().includes('onboard')?'stage-onboard':''}">${stage}</span>`:''}
+      <span>Segment: <b>${seg}</b></span>
+      <span>ID: <span class="id-chip">${top.eid||'—'}</span></span>
+      ${poc?`<span>POC: <span class="poc-chip">${poc}</span></span>`:''}
+    </div>
+    <div class="fcard-grid">${bkt}<div class="fcard-cell"><div class="n">${(top.total||0).toLocaleString()}</div><div class="l">Total</div></div></div>
+    <div style="font-size:12px;color:var(--t2);margin:2px 0 10px"><b style="color:var(--t1)">${n}</b> ${modeStatus()} VIN${n>1?'s':''} ready to assign · <span title="${breakdownTitle(b)}">${b.unassigned} qc-un · ${b.edunassigned} ed-un · ${b.assigned} as · ${b.inprogress} ip${b.hold?' · '+b.hold+' hold':''}</span></div>
+    <button class="fcard-assign" id="fcard-assign-btn">Assign ${n} to ${(tokenOwner(getToken()).label)||'me'}</button>
+    <div class="fcard-progress">${pend.length} enterprise${pend.length>1?'s':''} with pending ${modeStatus()} VINs · assigning highest-pendency first</div>
+  </div>`;
+  const btn=host.querySelector('#fcard-assign-btn');
+  if(btn)btn.onclick=()=>assignEnterprise(top,btn);
+}
+
+function processData(rows,ents){
+  _rows=rows;_ents=ents||[];_entMap={};
+  _ents.forEach(e=>{if(e.id)_entMap[e.id]=e;});
+  rows.forEach(r=>{
+    if(r.eid&&!_entMap[r.eid])_entMap[r.eid]={name:r.entName,type:r.entType,stage:r.entStage,email:r.entEmail||''};
+    else if(r.eid&&_entMap[r.eid]&&!_entMap[r.eid].email&&r.entEmail)_entMap[r.eid].email=r.entEmail;
+  });
+  _activeType=null;_activeView=null;
+  renderTypeCards();rerender();
+  loadReported();
+}
+/* STAGING: mark Reported rows. Asks the server which of the pending qc_unassigned SKUs last came into
+   qc_unassigned from qc_done (sku_activity_log, last 30 days), then re-renders. Other cards are unchanged. */
+let _repSeq=0;
+async function loadReported(){
+  const seq=++_repSeq;
+  const sub=document.getElementById('rep-card-sub');
+  const cand=_rows.filter(r=>r.skuId&&(r.crmStatus||'').trim().toLowerCase()==='qc_unassigned');
+  if(!cand.length)return;
+  if(sub)sub.textContent='Checking…';
+  try{
+    const resp=await fetch('/api/vin-assign/reported',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sku_ids:cand.map(r=>r.skuId)})});
+    const j=await resp.json().catch(()=>({}));
+    if(seq!==_repSeq)return;
+    if(!resp.ok)throw new Error(j.error||('HTTP '+resp.status));
+    const hit=new Set(j.reported||[]);
+    _rows.forEach(r=>{r.reported=hit.has(r.skuId)&&(r.crmStatus||'').trim().toLowerCase()==='qc_unassigned';});
+    if(sub)sub.textContent='QC done → sent back to QC';
+    rerender();
+  }catch(e){ if(sub)sub.textContent='Could not check ('+(e.message||'error')+')'; }
+}
+
+function toggleTheme(){
+  const n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
+  document.documentElement.setAttribute('data-theme',n);
+  document.getElementById('tbtn').textContent=n==='dark'?'🌙':'☀️';
+  localStorage.setItem('qc-theme',n);
+}
+(()=>{const s=localStorage.getItem('qc-theme');if(s){document.documentElement.setAttribute('data-theme',s);document.getElementById('tbtn').textContent=s==='dark'?'🌙':'☀️';}})();
+
+const AUTO_MS=15*60*1000;let _refreshStart=Date.now(),_refreshTimer=null,_pausedAt=null;
+const RING_CIRC=87.96;
+function startAutoRefresh(){
+  clearInterval(_refreshTimer);_refreshStart=Date.now();_pausedAt=null;updateRing();
+  _refreshTimer=setInterval(()=>{
+    if(document.hidden)return; // don't tick or refresh while tab is backgrounded
+    updateRing();if(Date.now()-_refreshStart>=AUTO_MS)loadData();
+  },1000);
+}
+function updateRing(){
+  const elapsed=Date.now()-_refreshStart,progress=Math.min(elapsed/AUTO_MS,1),remaining=Math.max(AUTO_MS-elapsed,0);
+  const ring=document.getElementById('ring-fill'),label=document.getElementById('ring-label');
+  if(!ring||!label)return;
+  ring.style.strokeDashoffset=(RING_CIRC*progress).toFixed(2);
+  const ts=Math.ceil(remaining/1000);
+  label.textContent=String(Math.floor(ts/60)).padStart(2,'0')+':'+String(ts%60).padStart(2,'0');
+  ring.style.stroke=remaining<60000?'var(--red)':'var(--green)';
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    _pausedAt=Date.now();
+  }else if(_pausedAt){
+    _refreshStart += (Date.now()-_pausedAt);
+    _pausedAt=null;
+    updateRing();
+  }
+});
+function manualRefresh(){clearInterval(_refreshTimer);loadData(true);}
+function showSkeleton(){
+  const el=document.getElementById('metrics');
+  if(el)el.innerHTML=Array(4).fill('<div class="metric skel" style="height:100px"></div>').join('');
+}
+
+function parseCSVLine(line){
+  const fields=[];let cur='',inQ=false,i=0;
+  while(i<line.length){
+    const c=line[i];
+    if(inQ){if(c==='"'&&line[i+1]==='"'){cur+='"';i+=2;}else if(c==='"'){inQ=false;i++;}else{cur+=c;i++;}}
+    else{if(c==='"'){inQ=true;i++;}else if(c===','){fields.push(cur.trim());cur='';i++;}else{cur+=c;i++;}}
+  }
+  fields.push(cur.trim());return fields;
+}
+function parseCSV(text){
+  const rows=[];let cur='',inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(inQ){if(c==='"'&&text[i+1]==='"'){cur+='"';i++;}else if(c==='"')inQ=false;else cur+=c;}
+    else{if(c==='"')inQ=true;else if(c==='\r'&&text[i+1]==='\n'){rows.push(cur);cur='';i++;}else if(c==='\n'){rows.push(cur);cur='';}else cur+=c;}
+  }
+  if(cur.trim())rows.push(cur);
+  return rows.map(parseCSVLine);
+}
+
+function handleUpload(evt){
+  const file=evt.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    const parsed=parseCSV(e.target.result);
+    if(parsed.length<2){alert('CSV appears empty');return;}
+    const hdrs=parsed[0].map(h=>h.replace(/^"|"$/g,'').trim());
+    const pk=(r,...ns)=>{for(const n of ns){const v=r[n];if(v?.trim())return v.trim();}return '';};
+    const now=Date.now();
+    const hoursAgo=ts=>{if(!ts)return null;const d=new Date(ts);if(isNaN(d))return null;const h=(now-d)/3600000;return h>=0?h:null;};
+    const rows=parsed.slice(1).filter(vals=>vals.some(v=>v.trim())).map(vals=>{
+      const r={};hdrs.forEach((h,i)=>r[h]=vals[i]??'');
+      return{
+        vin:pk(r,'vinName'),skuId:pk(r,'sd.sku_id','sku_id','skuId'),eid:pk(r,'enterpriseId'),
+        entName:pk(r,'enterprise_name')||pk(r,'enterpriseId'),
+        teamId:pk(r,'teamId'),teamName:pk(r,'team_name','teamName'),
+        customerSegment:pk(r,'customer_segment'),
+        crmStatus:pk(r,'crm_status'),
+        type:pk(r,'type','platform'),
+        rb:pk(r,'reason_bucket'),holdReason:pk(r,'hold_reason'),
+        processedAt:pk(r,'processedAt','processed_at'),
+        entEmail:pk(r,'email_id','poc_email'),
+        entStage:pk(r,'stage'),entType:pk(r,'type'),version:pk(r,'version'),
+        hrsRecv:hoursAgo(pk(r,'processedAt','processed_at','receivedAt')),
+      };
+    });
+    document.getElementById('uf').style.display='none';
+    document.getElementById('loading').style.display='flex';
+    setTimeout(()=>{document.getElementById('loading').style.display='none';document.getElementById('dash').style.display='block';processData(rows,[]);},200);
+  };
+  reader.readAsText(file);
+}
+
+async function loadData(bustCache){
+  const dashEl=document.getElementById('dash');
+  if(dashEl.style.display!=='none')showSkeleton();
+  else{document.getElementById('loading').style.display='flex';dashEl.style.display='none';}
+  document.getElementById('uf').style.display='none';
+  document.getElementById('st-text').textContent='Loading…';
+  try{
+    const url=bustCache?API+'?_t='+Date.now():API;
+    const r=await fetch(url);
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const j=await r.json();
+    if(j.error)throw new Error(j.error);
+    if(!j.rows?.length)throw new Error('0 rows');
+    if(j.lastSynced)document.getElementById('sy').textContent='Synced '+new Date(j.lastSynced).toLocaleTimeString();
+    const _now=Date.now();
+    const _ha=ts=>{if(!ts)return null;const d=new Date(ts);if(isNaN(d))return null;const h=(_now-d)/3600000;return h>=0?h:null;};
+    const normRows=j.rows.map(r=>({
+      vin:r.vin||r.vinName||'',
+      skuId:r.skuId||r['sd.sku_id']||r.sku_id||'',
+      eid:r.eid||r.enterpriseId||'',
+      entName:r.enterprise_name||r.entName||r.enterpriseId||'',
+      teamId:r.teamId||'',
+      teamName:r.team_name||r.teamName||'',
+      customerSegment:(r.customerSegment||r.customer_segment||'').trim(),
+      crmStatus:(r.crmStatus||r.crm_status||'').trim(),
+      type:r.type||r.platform||'',
+      rb:r.rb||r.reason_bucket||'',
+      holdReason:r.holdReason||r.hold_reason||'',
+      processedAt:r.processedAt||r.processed_at||'',
+      entEmail:r.entEmail||r.email_id||r.poc_email||'',
+      entStage:r.entStage||r.stage||'',
+      entType:r.entType||'',
+      version:r.version||'',
+      hrsRecv:r.hrsRecv!=null?r.hrsRecv:_ha(r.processedAt||r.receivedAt),
+    }));
+    document.getElementById('loading').style.display='none';
+    dashEl.style.display='block';
+    processData(normRows,j.ents||[]);
+    startAutoRefresh();
+  }catch(err){
+    document.getElementById('loading').style.display='none';
+    document.getElementById('uf').style.display='block';
+    document.getElementById('uf-msg').textContent=`Fetch failed: ${err.message}`;
+  }
+}
+
+function toggleDl(id){
+  const dd=document.getElementById(id);if(!dd)return;
+  const isOpen=dd.classList.contains('open');
+  document.querySelectorAll('.dl-dropdown.open').forEach(d=>d.classList.remove('open'));
+  if(!isOpen)dd.classList.add('open');
+}
+function closeDl(id){const dd=document.getElementById(id);if(dd)dd.classList.remove('open');}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.dl-dropdown'))document.querySelectorAll('.dl-dropdown.open').forEach(d=>d.classList.remove('open'));
+});
+
+// Migrate a legacy single token into the per-mode slot matching its role.
+(function(){try{
+  const old=localStorage.getItem(TOKEN_KEY);
+  if(old){const role=(tokenOwner(old).role||'').toLowerCase();
+    const k=role==='editor'?'vin_assign_tok_editing':'vin_assign_tok_qc';
+    if(!localStorage.getItem(k))localStorage.setItem(k,old);
+    localStorage.removeItem(TOKEN_KEY);}
+}catch(e){}})();
+if(ADMIN_VIEW){const b=document.getElementById('access-req-btn');if(b)b.style.display='';}
+loadData();
+syncModeUI();
+// Load any saved tokens from RDS first, then prompt only if still missing.
+loadTokensFromServer().then(()=>{syncModeUI();onboardIfNeeded();});
+</script>
+</body>
+</html>
