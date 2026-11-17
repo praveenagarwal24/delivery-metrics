@@ -435,8 +435,9 @@ const PRODUCTS = [
       { num:"total_out", den:"total_in", numLabel:"Delivered", denLabel:"Total" }),
     quality:{ sheet:"image_qs", title:"Quality Chart" },
     incidents:{ sheet:"Image_ff", title:"What affected delivery" },
-    /* Stage-by-stage TAT, last 4 complete weeks (card 13272 -> images_pipeline): one row per
-       period (L4W, W-1..W-4) x segment x region_set. Stages add up to End-to-End per SKU. */
+    /* Stage-by-stage TAT (sql/images_pipeline.sql, from card 13272): one row per period (W-n complete weeks,
+       MTD/M-n, Day-n; same window and labels as images_vin) x segment x region_set. Follows the main
+       Daily / Weekly / Monthly switch. Stages add up to End-to-End per SKU. */
     pipeline:{ sheet:"images_pipeline", slaHrs:6 },
     /* "Who pulled Fulfilment & SLA down": per-enterprise counts (sql/images_ent.sql, live only) */
     entTop:{ sheet:"images_ent", slaHrs:6 },
@@ -553,7 +554,7 @@ const state = {
   sortCol:null, sortDir:-1,
   data:{}, loading:false, error:null, synced:null, user:null, access:null, denied:false, loginLog:null,
   cost:null, costError:null, costLatest:null, extras:{}, programs:null, qualities:{},
-  pipes:{}, pipePeriod:"L4W",
+  pipes:{}, pipePeriod:{},
   gapModal:null, /* {sheet,label,title,count,period,periodType} of the reason bar clicked open; see gapModalHTML() */
   gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
   gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
@@ -3031,7 +3032,7 @@ async function loadPipe(sheet){
     const o={};
     labels.forEach((l,i)=>{ const c=r.c&&r.c[i]; o[l]=c&&c.v!=null&&c.v!=="" ? c.v : null; });
     return o;
-  }).filter(o=>o.period);
+  }).filter(o=>o.period).map(o=>{ o.period=String(o.period).replace(/^Day-(\d+)$/i,"D-$1"); return o; });   /* lanes say D-1 */
 }
 /* Rows for the current segment and region chips; all regions = the widest region_set. */
 function pipeRows(){
@@ -3041,27 +3042,23 @@ function pipeRows(){
   const n=r=>r.region_set?String(r.region_set).split(",").length:0, max=Math.max.apply(null,rows.map(n));
   return rows.filter(r=>n(r)===max);
 }
-/* Monday-start weeks, W-1 = last complete week (same as the cards). */
-function pipeRange(per){
-  const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7));
-  const f=x=>x.toLocaleDateString("en-IN",{day:"2-digit",month:"short"});
-  const k=per==="L4W"?4:parseInt(String(per).slice(2),10);
-  const a=new Date(d); a.setDate(a.getDate()-7*k);
-  const b=new Date(d); b.setDate(b.getDate()-(per==="L4W"?1:7*(k-1)+1));
-  return f(a)+" – "+f(b);
-}
 function pipeHTML(){
   const prod=curProduct(); if(!prod.pipeline) return "";
   const sla=prod.pipeline.slaHrs;
-  const head='<div class="sec"><h2>Pipeline breakdown</h2><div class="seg">'+
-    ["W-4","W-3","W-2","W-1","L4W"].map(p=>'<button data-pp="'+p+'" aria-pressed="'+(state.pipePeriod===p)+'">'+
-      (p==="L4W"?"Last 4 weeks":p)+'</button>').join("")+'</div>'+
-    '<span class="note">'+esc(pipeRange(state.pipePeriod))+' · complete weeks · follows the segment and region filters</span></div>';
+  /* Periods follow the main Daily / Weekly / Monthly switch (same list as the cards); own picker, latest by default. */
+  const ps=periodsOf();
+  let per=ps.length?ps[ps.length-1]:null;
+  if(ps.indexOf(state.pipePeriod[prod.id])>=0) per=state.pipePeriod[prod.id];
+  const head='<div class="sec"><h2>Pipeline breakdown</h2>'+
+    '<select class="sec-sel" id="pipePeriod" aria-label="Period for pipeline breakdown">'+
+      ps.slice().reverse().map(x=>'<option value="'+esc(x)+'"'+(x===per?' selected':'')+'>'+esc(periodLabel(x))+'</option>').join("")+
+    '</select>'+
+    '<span class="note">Follows every filter above (daily / weekly / monthly, segment, region) · weeks are complete weeks, days complete days</span></div>';
   const data=state.pipes[state.product];
   if(data===null || (data && !data.length))
     return head+'<div class="state"><p>The <code>'+esc(prod.pipeline.sheet)+'</code> tab couldn’t be read.</p></div>';
   if(!data) return "";
-  const rows=pipeRows(), r=rows.find(x=>x.period===state.pipePeriod);
+  const rows=pipeRows(), r=rows.find(x=>x.period===per);
   if(!r || !r.e2e_n) return head+'<div class="state"><p>No delivered SKUs for this selection.</p></div>';
   const h=v=>v==null?"—":(+v).toFixed(2)+"h", n=v=>(v==null?0:+v).toLocaleString("en-IN");
   const pc=v=>v==null?"—":(+v).toFixed(1)+"%";
@@ -3096,8 +3093,8 @@ function pipeHTML(){
     ["At QC done, pushed before QC",early,"Feed push was logged before QC finished, so the SKU counts as delivered at QC done"]]
     .map(m=>'<span'+(m[2]?' title="'+esc(m[2])+'"':'')+'>'+m[0]+' <b class="num">'+n(m[1])+'</b> ('+(100*(+m[1]||0)/tot).toFixed(1)+'%)</span>').join("");
 
-  /* P95 by stage, week by week */
-  const weeks=["W-4","W-3","W-2","W-1"], wk=weeks.map(w=>rows.find(x=>x.period===w)||{});
+  /* P95 by stage over the last 4 periods up to the picked one (oldest first) */
+  const pi=ps.indexOf(per), weeks=ps.slice(Math.max(0,pi-3), pi+1), wk=weeks.map(w=>rows.find(x=>x.period===w)||{});
   const trows=PIPE_STAGES.filter(s=>s.id!=="other").concat([{id:"e2e",label:"End-to-End"}]).map(s=>{
     const vals=wk.map(x=>x[s.id+"_p95_hrs"]), mx=Math.max.apply(null,vals.map(v=>v==null?-1:+v));
     return '<tr'+(s.id==="e2e"?' class="tot"':'')+'><td>'+esc(s.label)+'</td>'+vals.map(v=>
@@ -3113,9 +3110,9 @@ function pipeHTML(){
       '<div class="pipe-mix"><span>Delivered by</span>'+mix+'</div>'+
       '<p class="note" style="font-size:11.5px;color:var(--muted);margin:6px 0 8px">Each SKU’s stages add up to its End-to-End TAT (processing start → delivery). '+
       'QC stages cover QC’d SKUs, Publishing covers pushed SKUs; values over '+sla+'h are red.</p></section>'+
-    (state.pipePeriod==="L4W" ? '<section class="rcard"><div class="rcard-hd"><h3>P95 by stage, week by week</h3></div>'+
-      '<div class="rcard-sub"><span>Bold = the worst week for that stage</span><span>hours</span></div>'+
-      '<div class="pipe-scroll"><table class="ptab"><tr><th>Stage</th>'+weeks.map(w=>'<th>'+w+'<br><span style="text-transform:none;letter-spacing:0">'+esc(pipeRange(w))+'</span></th>').join("")+'</tr>'+trows+'</table></div>'+
+    (weeks.length>1 ? '<section class="rcard"><div class="rcard-hd"><h3>P95 by stage, period by period</h3></div>'+
+      '<div class="rcard-sub"><span>Bold = the worst period for that stage</span><span>hours</span></div>'+
+      '<div class="pipe-scroll"><table class="ptab"><tr><th>Stage</th>'+weeks.map(w=>'<th>'+esc(periodLabel(w))+'</th>').join("")+'</tr>'+trows+'</table></div>'+
       '<div style="height:8px"></div></section>' : '')+
     '</div>';
 }
@@ -3695,7 +3692,8 @@ function wire(){
   });
   document.querySelectorAll("[data-gran]").forEach(b=>b.onclick=()=>{ state.granularity=b.dataset.gran; render(); });
   document.querySelectorAll("[data-seg]").forEach(b=>b.onclick=()=>{ state.segment=b.dataset.seg; render(); });
-  document.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{ state.pipePeriod=b.dataset.pp; render(); });
+  const pp=document.getElementById("pipePeriod");
+  if(pp) pp.onchange=()=>{ state.pipePeriod[state.product]=pp.value; render(); };
   /* 360 Validation Failed mode: switch to the other set of lane sheets, loading them the first time. */
   document.querySelectorAll("[data-vf]").forEach(b=>b.onclick=()=>{
     state.includeVF = b.dataset.vf==="1";

@@ -64,6 +64,10 @@ Spyne Delivery Metrics dashboard.
   (reused, never a 3rd copy) with a per-SKU final SELECT, filtered to the clicked enterprise/issue + the active
   period/region/source/segment; single enterprise + period, `LIMIT 5000`, 5-min cache, single attempt (no retry).
   Add `images_detail.js` to the Dockerfile runner COPY list (modules are copied by name, not `COPY . .`).
+- **Pipeline breakdown / "Where the time goes"** (`pipeHTML()`, tab `images_pipeline`): since 2026-11-17 the SQL makes
+  the same periods as `images_vin` (complete weeks W-n, MTD/M-1..M-4, Day-1..Day-7, 4-month window; ~3.4 GB, ~20 s), and
+  the block follows the main Daily/Weekly/Monthly switch with its own period picker; the P95 table shows the 4 periods up
+  to the picked one. Metabase card 13272 still has only W-1..W-4 + L4W.
 - The SQL differs from the cards in one way: SKUs still inside their 6 h window
   and not yet delivered are left out until they're delivered or the 6 h are up.
   **If one of those Metabase cards changes, update its `sql/` file too.**

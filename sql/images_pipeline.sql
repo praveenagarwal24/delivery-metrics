@@ -1,6 +1,7 @@
--- images_pipeline: SQL of Metabase card 13272 (unchanged). If the card changes, update this file too.
--- Image delivery PIPELINE BREAKDOWN (VIN/SKU level), last 4 COMPLETE weeks: W-1..W-4 and 'L4W' (all 4 weeks together).
--- Plus last 7 complete days: Day-1 (yesterday) .. Day-7, by SKU created date (same logic, same population).
+-- images_pipeline: from Metabase card 13272. 2026-11-17: periods widened here to match images_vin (weeks, months, days over
+-- the same 4-month window) so the dashboard block follows the Daily/Weekly/Monthly switch; the card still has W-1..W-4 + L4W.
+-- Image delivery PIPELINE BREAKDOWN (VIN/SKU level), same periods as images_vin (2026-11-17, was last 4 weeks + L4W):
+-- every complete week W-n, MTD + M-1..M-4, and the last 7 complete days Day-1 (yesterday) .. Day-7 (same logic, same population).
 -- Same population and clock as card 12998: every measured SKU is exactly one of 12998's TAT SKUs
 -- (Live enterprise + rooftop, has input, delivered, no input-wait / QC hold). e2e_n / e2e P95 / P99 = 12998 tat_measured / P95 / P99.
 -- Per SKU the six stages add up to End-to-End TAT exactly:
@@ -16,7 +17,7 @@
 SELECT * FROM (
 WITH
 toDateTime64('1970-01-01 00:00:00', 6) AS epoch,
-toStartOfWeek(today(), 1) - INTERVAL 4 WEEK AS window_start,
+toStartOfMonth(today() - INTERVAL 4 MONTH) AS window_start,   -- same window as images_vin (MTD + M-1..M-4, every complete week in it, Day-1..Day-7)
 
 ent AS (
     SELECT enterprise_id, version, customer_segment, quality_check
@@ -352,7 +353,10 @@ apld_ent AS (
 pipe AS (
     SELECT
         concat('W-', toString(dateDiff('week', toStartOfWeek(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at)), 1), toStartOfWeek(today(), 1)))) AS week_label,
-        (if(t.version = 'v2', t.cycle_start, t.sku_created_at) < toStartOfWeek(today(), 1)) AS in_complete_week,     -- weeks/L4W: complete weeks only (same as before)
+        (if(t.version = 'v2', t.cycle_start, t.sku_created_at) < toStartOfWeek(today(), 1)
+         AND toStartOfWeek(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at)), 1) >= window_start) AS in_complete_week,     -- weeks: complete weeks only, and only weeks wholly inside the window
+        if(toStartOfMonth(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))) = toStartOfMonth(today()), 'MTD',
+           concat('M-', toString(dateDiff('month', toStartOfMonth(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))), toStartOfMonth(today()))))) AS month_label,   -- same labels as images_vin
         if(toDate(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))) >= today() - 7,
            concat('Day-', toString(dateDiff('day', toDate(if(t.version = 'v2', assumeNotNull(t.cycle_start), assumeNotNull(t.sku_created_at))), today()))), '') AS day_label,   -- Day-1 = yesterday .. Day-7
         t.customer_segment AS customer_segment,
@@ -381,7 +385,7 @@ pipe AS (
     LEFT JOIN apld_ent AS ae ON ae.enterprise_id = t.enterprise_id
     WHERE NOT t.had_input_wait_or_hold                                   -- 12998 base filter
       AND t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start -- 12998 is_delivered (delivered implies has_input)
-      AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) >= toStartOfWeek(today(), 1) - INTERVAL 4 WEEK    -- V2: clock start, V1: SKU created
+      AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) >= window_start    -- V2: clock start, V1: SKU created (was the last 4 weeks)
       AND if(t.version = 'v2', t.cycle_start, t.sku_created_at) <  today()                                    -- complete days (weeks gated by in_complete_week)
 ),
 
@@ -423,8 +427,9 @@ by_region AS (
         quantilesExactState(0.9, 0.95, 0.99)(if(delivery_channel LIKE 'API webhook%', sec_pub / 3600.0, NULL)) AS q_pub_api
     FROM pipe
     -- was: ARRAY JOIN [week_label, 'L4W'] AS period
+    -- 2026-11-17: follows the dashboard's Daily / Weekly / Monthly switch (was W-1..W-4 + 'L4W' + days)
     ARRAY JOIN arrayFilter(x -> x != '', [if(in_complete_week, week_label, ''),
-                                          if(in_complete_week, 'L4W', ''),
+                                          month_label,
                                           day_label]) AS period
     ARRAY JOIN if(customer_segment IN ('Ent', 'Mid', 'Resellers', 'SMB'), ['All', customer_segment], ['All']) AS segment
     GROUP BY period, segment, region
@@ -447,7 +452,7 @@ grouped AS (
     GROUP BY period, segment, set_key
 )
 SELECT
-    if(period = 'L4W', 0, 1) AS sort_group, period, segment, region_set,
+    multiIf(period LIKE 'W-%', 0, period LIKE 'Day-%', 2, 1) AS sort_group, period, segment, region_set,
     e2e_n, delivered_ftp_n, delivered_api_n, delivered_qc_done_n,
     round(a_pq[1], 2) AS proc_queue_p90_hrs, round(a_pq[2], 2) AS proc_queue_p95_hrs, round(a_pq[3], 2) AS proc_queue_p99_hrs,
     round(t_pq / 3600.0 / nullIf(e2e_n, 0), 2) AS proc_queue_avg_hrs, round(100.0 * t_pq / nullIf(t_e2e, 0), 1) AS proc_queue_share_pct,
