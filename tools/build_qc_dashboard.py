@@ -95,6 +95,17 @@ try:
 except Exception as _e:
     pass
 
+# Per-person recent Slack messages (from/mentioning them across the delivery, QC and
+# attendance channels), keyed by email. Built by tools/build_slack_snapshot.py and
+# committed; the drill-down shows each person's latest messages. Snapshot (refresh
+# periodically); the 15-min dashboard build has no Slack access so it reads this file.
+SLACK = {}
+try:
+    with open(HERE / "slack_people.json") as _f:
+        SLACK = {str(k).lower(): v for k, v in json.load(_f).items() if v}
+except Exception as _e:
+    pass
+
 # Default exclusions, applied for everyone (viewers can re-include any of them from the
 # Exclude panel on the page; their choice is remembered in their own browser). Put the
 # user_ids / enterprise_ids of test or internal entities here to drop them from the metrics.
@@ -549,7 +560,8 @@ def build():
             mgr = names.get(mg, 'Unassigned') if mg and mg != 'NONE' else 'Unassigned'
             users[uid] = dict(uid=uid, name=names.get(uid, uid), ut=ut.get(uid, 'qc'),
                               mgr=mgr, dept=dept, days={}, hd={}, shift=sp.get(uid), ad=[], vd={},
-                              img=AVATARS.get(emails.get(uid, ''), None))
+                              img=AVATARS.get(emails.get(uid, ''), None),
+                              sl=SLACK.get(emails.get(uid, ''), None))
         return users[uid]
 
     for r in q1:
