@@ -12,8 +12,8 @@ schedule (hourly snapshot); it needs Slack creds:
                              keys SLACK_MCP_XOXC_TOKEN / SLACK_MCP_XOXD_TOKEN in
                              ~/.claude.json for local runs)
 """
-import os, json, time, re, pathlib, datetime
-import requests
+import os, json, time, re, pathlib, datetime, ssl
+import urllib.request, urllib.parse, urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE / "slack_people.json"
@@ -44,26 +44,39 @@ def creds():
     raise SystemExit("No Slack creds (SLACK_XOXC/SLACK_XOXD)")
 
 
-SESS = requests.Session()
 BOT = os.environ.get("SLACK_QC_BOT_TOKEN") or os.environ.get("SLACK_XOXB") or ""
-HEADERS = {}
 if BOT:
     HEADERS = {"Authorization": "Bearer " + BOT}          # bot token (xoxb-), preferred
+    XOXC = None
 else:
     XOXC, XOXD = creds()                                   # local fallback: browser session
-    SESS.cookies.set("d", XOXD, domain=".slack.com")
+    HEADERS = {"Cookie": "d=" + XOXD}
+_SSL = ssl.create_default_context()
+try:
+    import certifi
+    _SSL.load_verify_locations(certifi.where())
+except Exception:
+    pass
 
 
 def api(method, **params):
     if not BOT:
         params["token"] = XOXC
+    data = urllib.parse.urlencode(params).encode()
     for attempt in range(4):
-        r = SESS.post("https://slack.com/api/" + method, data=params, headers=HEADERS, timeout=30)
-        j = r.json()
+        req = urllib.request.Request("https://slack.com/api/" + method, data=data, headers=HEADERS)
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=_SSL) as r:
+                j = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                time.sleep(int(e.headers.get("Retry-After", "3")) + 1)
+                continue
+            raise SystemExit("Slack %s HTTP %s" % (method, e.code))
         if j.get("ok"):
             return j
         if j.get("error") == "ratelimited":
-            time.sleep(int(r.headers.get("Retry-After", "3")) + 1)
+            time.sleep(3)
             continue
         raise SystemExit("Slack %s failed: %s" % (method, j.get("error")))
     raise SystemExit("Slack %s ratelimited" % method)
