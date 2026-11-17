@@ -1570,9 +1570,9 @@ function entTopHTML(){
 }
 /* ---- Images "Who pulled down" drill-down: click a row -> per-VIN table + CSV (Part 1) ---- */
 const DRILL_COLS = {
-  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start"],["delivered_at","Delivered at"],["tat_hrs","TAT (h)"]],
-  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start"],["issue","Issue"]],
-  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start"],["issue","Issue"]]
+  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
+  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["issue","Issue"]],
+  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["issue","Issue"]]
 };
 function drillFilters(){
   const prod=curProduct(), ps=periodsOf();

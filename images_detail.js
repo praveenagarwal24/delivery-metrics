@@ -44,6 +44,21 @@ function baseCTEs() {
 function sqlStr(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }         // escape a string literal
 function inList(arr) { return '(' + arr.map(sqlStr).join(', ') + ')'; }
 
+// A tight lower bound for the base scan, just below the clicked period (+1-period buffer for the
+// v2 cycle_start vs created edge). Replaces images_ent's fixed 4-month window so one-period
+// drill-downs don't rescan 4 months. Must stay <= the period start or the VIN list would under-count.
+function windowStartExpr(gran, per) {
+  if (gran === 'month') {
+    if (per === 'MTD') return 'addMonths(toStartOfMonth(today()), -1)';
+    const m = /^M-(\d+)$/.exec(per); if (m) return 'addMonths(toStartOfMonth(today()), -' + (Number(m[1]) + 1) + ')';
+  } else if (gran === 'week') {
+    const m = /^W-(\d+)$/.exec(per); if (m) return 'toStartOfWeek(today(), 1) - INTERVAL ' + (Number(m[1]) + 1) + ' WEEK';
+  } else if (gran === 'day') {
+    const m = /^D-(\d+)$/.exec(per); if (m) return 'today() - ' + (Number(m[1]) + 2);
+  }
+  throw new Error('bad period/granularity');
+}
+
 // Build the CH filter for the clicked period, matching images_ent's created_week/month/day bucketing.
 function periodFilter(gran, per) {
   if (gran === 'month') {
@@ -87,7 +102,14 @@ function buildSQL(q) {
 
   const order = kind === 'sla' ? 'tat_hrs DESC' : 'cycle_start ASC';
 
-  return baseCTEs() + `
+  // Narrow the base scan to just the clicked period (big speedup vs the fixed 4-month window).
+  const ws = windowStartExpr(gran, String(q.per || ''));
+  let cte = baseCTEs();
+  const WS_SRC = 'toStartOfMonth(today() - INTERVAL 4 MONTH)';
+  if (cte.indexOf(WS_SRC) < 0) throw new Error('images_detail: window_start marker not found');
+  cte = cte.replace(WS_SRC, '(' + ws + ')');
+
+  return cte + `
 ent_name AS (
   SELECT enterprise_id, any(name) AS enterprise
   FROM eventila.enterprise_details FINAL
@@ -101,8 +123,8 @@ SELECT
   b.region                               AS region,
   b.source                               AS source,
   ifNull(b.customer_segment, 'Unknown')  AS segment,
-  formatDateTime(b.received_at, '%Y-%m-%d %H:%M') AS cycle_start,
-  if(b.sentAt IS NULL, '', formatDateTime(b.sentAt, '%Y-%m-%d %H:%M')) AS delivered_at,
+  formatDateTime(b.received_at, '%Y-%m-%d %H:%i', 'Asia/Kolkata') AS cycle_start,
+  if(b.sentAt IS NULL, '', formatDateTime(b.sentAt, '%Y-%m-%d %H:%i', 'Asia/Kolkata')) AS delivered_at,
   b.is_delivered                         AS delivered,
   if(b.tat_hrs IS NULL, NULL, round(b.tat_hrs, 2)) AS tat_hrs,
   b.issue                                AS issue
@@ -141,7 +163,7 @@ function mount(app, config, live) {
       res.json({ rows: rows });
     } catch (e) {
       console.error('[images-detail] query failed:', e.message);
-      res.status(502).json({ error: 'VIN query failed: ' + String(e.message).slice(0, 500) }); // TEMP: surface CH error for diagnosis
+      res.status(502).json({ error: 'Could not load VIN details. Try again shortly.' });
     }
   });
 }
