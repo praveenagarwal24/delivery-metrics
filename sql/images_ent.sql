@@ -364,6 +364,7 @@ base AS (
            toDate(if(t.version = 'v2', t.cycle_start, t.sku_created_at)), toDate('1970-01-01')) AS created_day,
         t.cycle_start                                AS received_at,     -- processing start
         t.delivered_at                               AS sentAt,          -- delivery per the agreed channel rules
+        t.qc_done_at                                 AS qc_done_at,      -- first qc_done after the clock start (VIN drill-down only; not aggregated)
         -- one population for fulfilment, SLA and TAT: received for delivery = any evidence of input
         -- (frames recorded, processing started or finished, or delivered). total_frames_no is blank on some
         -- delivered SKUs, and some SKUs with frames never finished processing; each rule alone missed one group.

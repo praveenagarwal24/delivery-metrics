@@ -124,6 +124,7 @@ SELECT
   b.source                               AS source,
   ifNull(b.customer_segment, 'Unknown')  AS segment,
   formatDateTime(b.received_at, '%Y-%m-%d %H:%i', 'Asia/Kolkata') AS cycle_start,
+  if(b.qc_done_at IS NULL, '', formatDateTime(b.qc_done_at, '%Y-%m-%d %H:%i', 'Asia/Kolkata')) AS qc_done_at,
   if(b.sentAt IS NULL, '', formatDateTime(b.sentAt, '%Y-%m-%d %H:%i', 'Asia/Kolkata')) AS delivered_at,
   b.is_delivered                         AS delivered,
   if(b.tat_hrs IS NULL, NULL, round(b.tat_hrs, 2)) AS tat_hrs,
