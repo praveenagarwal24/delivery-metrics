@@ -680,6 +680,21 @@ def write(template, out, payload):
           (out, len(payload["users"]), len(payload["dates"]), len(html)/1048576))
 
 def main():
+    # If a Slack bot token is present, refresh the per-person Slack snapshot in-process
+    # each build (so the drill-down stays fresh without a separate scheduled job). Runs
+    # as a subprocess so a Slack hiccup can never break the dashboard build; on success we
+    # reload the SLACK map before building. No token -> uses the committed snapshot as-is.
+    if os.environ.get("SLACK_BOT_TOKEN") or os.environ.get("SLACK_XOXB"):
+        try:
+            import subprocess
+            subprocess.run([sys.executable, str(HERE / "build_slack_snapshot.py")],
+                           timeout=120, check=True)
+            global SLACK
+            with open(HERE / "slack_people.json") as _f:
+                SLACK = {str(k).lower(): v for k, v in json.load(_f).items() if v}
+            print("[slack] snapshot refreshed: %d people" % len(SLACK))
+        except Exception as e:
+            print("[slack] snapshot refresh skipped: %s" % e)
     payload, ctx = build()
     # Completeness guard: shift detection can be non-deterministic when many rows
     # share a timestamp (NULL start_time -> batched created_on), so an occasional

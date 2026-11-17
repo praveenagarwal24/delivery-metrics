@@ -43,15 +43,21 @@ def creds():
     raise SystemExit("No Slack creds (SLACK_XOXC/SLACK_XOXD)")
 
 
-XOXC, XOXD = creds()
 SESS = requests.Session()
-SESS.cookies.set("d", XOXD, domain=".slack.com")
+BOT = os.environ.get("SLACK_BOT_TOKEN") or os.environ.get("SLACK_XOXB") or ""
+HEADERS = {}
+if BOT:
+    HEADERS = {"Authorization": "Bearer " + BOT}          # bot token (xoxb-), preferred
+else:
+    XOXC, XOXD = creds()                                   # local fallback: browser session
+    SESS.cookies.set("d", XOXD, domain=".slack.com")
 
 
 def api(method, **params):
-    params["token"] = XOXC
+    if not BOT:
+        params["token"] = XOXC
     for attempt in range(4):
-        r = SESS.post("https://slack.com/api/" + method, data=params, timeout=30)
+        r = SESS.post("https://slack.com/api/" + method, data=params, headers=HEADERS, timeout=30)
         j = r.json()
         if j.get("ok"):
             return j
@@ -93,6 +99,27 @@ MENTION = re.compile(r"<@([A-Z0-9]+)>")
 CHANREF = re.compile(r"<#[A-Z0-9]+\|([^>]+)>")
 URLREF = re.compile(r"<(https?://[^|>]+)(\|[^>]+)?>")
 
+# Keep only messages that look like an issue / escalation (not general chit-chat).
+# Hinglish + English signals; the attendance channel also keeps leave/absence notices.
+ISSUE_KW = ["issue", "problem", "error", "galat", "wrong", "mistake", "galti", "nahi ho",
+            "nahi chal", "not work", "notwork", "stuck", "fail", "reject", "kharab",
+            "defect", "escalat", "urgent", "asap", "immediat", "critical", "complaint",
+            "pending", "delay", "missing", "incorrect", "sequenc", "quality", "compromise",
+            "dhyan", "careful", "re-edit", "reedit", "rework", "redo", "dobara",
+            "sahi nahi", "theek nahi", "slow", "repeat", "warning", "bohot", "bahut"]
+ATT_KW = ["leave", "absent", "nahi aa", "not come", "fever", "sick", "unwell", "half day",
+          "halfday", "wfh", "work from home", "chutti", "on leave", "off today", "late",
+          "emergency", "resign"]
+
+
+def is_issue(text, channel):
+    t = (text or "").lower()
+    if any(k in t for k in ISSUE_KW):
+        return True
+    if channel == "attendance" and any(k in t for k in ATT_KW):
+        return True
+    return False
+
 
 def clean(text, users):
     text = MENTION.sub(lambda m: "@" + (users.get(m.group(1), {}).get("name") or "user"), text or "")
@@ -108,47 +135,61 @@ def ist(ts):
 
 
 def main():
+    team_url = (api("auth.test").get("url") or "").rstrip("/")   # e.g. https://spyne.slack.com
     users = load_users()
-    by_email = {u["email"]: uid for uid, u in users.items() if u["email"]}
     oldest = int(time.time()) - DAYS * 86400
-    # person_uid -> list of (ts_float, record)
-    acc = {}
+    acc = {}   # person_uid -> list of (ts, record)
     for cid, label in CHANNELS.items():
         for m in fetch_channel(cid, oldest):
             if m.get("type") != "message" or m.get("subtype"):
                 continue
             author = m.get("user")
             txt = m.get("text") or ""
-            if not txt.strip() and not m.get("files"):
+            nimg = len(m.get("files", []) or [])
+            if not txt.strip() and not nimg:
                 continue
-            targets = set()
-            if author:
-                targets.add(author)
-            for uid in MENTION.findall(txt):
-                targets.add(uid)
-            if not targets:
-                continue
+            issue = is_issue(txt, label)
+            has_q = "?" in txt
+            ts = float(m["ts"])
+            link = team_url + "/archives/" + cid + "/p" + m["ts"].replace(".", "")
             rec = {
                 "ch": label,
                 "from": (users.get(author, {}).get("name") or "?") if author else "?",
-                "text": clean(txt, users) or ("[" + str(len(m.get("files", []))) + " image(s)]" if m.get("files") else ""),
+                "text": clean(txt, users),
+                "img": nimg,
+                "link": link,
                 "t": ist(m["ts"]),
-                "ts": float(m["ts"]),
             }
-            for uid in targets:
-                acc.setdefault(uid, []).append((float(m["ts"]), rec))
+            mentions = set(MENTION.findall(txt))
+            for uid in ([author] if author else []) + list(mentions):
+                if not uid:
+                    continue
+                is_author = (uid == author)
+                # keep an issue the person RAISED (their issue-worded msg), or something
+                # flagged AT them (mentioned with an image or a question), or any issue text.
+                keep = issue or (not is_author and (nimg or has_q))
+                if keep:
+                    acc.setdefault(uid, []).append((ts, rec))
 
     out = {}
     for uid, items in acc.items():
         email = users.get(uid, {}).get("email")
         if not email:
             continue
-        items.sort(key=lambda x: x[0], reverse=True)
-        msgs = [r for _, r in items[:PER_PERSON]]
-        out[email] = {"n": len(items), "msgs": [{k: r[k] for k in ("ch", "from", "text", "t")} for r in msgs]}
+        # de-dup same message appearing via author+mention, newest first
+        seen, uniq = set(), []
+        for ts, r in sorted(items, key=lambda x: x[0], reverse=True):
+            key = (r["ch"], r["t"], r["text"][:40])
+            if key in seen:
+                continue
+            seen.add(key)
+            uniq.append(r)
+        if not uniq:
+            continue
+        out[email] = {"n": len(uniq), "msgs": uniq[:PER_PERSON]}
 
     json.dump(out, open(OUT, "w"), ensure_ascii=False)
-    print("slack_people.json: %d people, %d channels, %d-day window" % (len(out), len(CHANNELS), DAYS))
+    print("slack_people.json: %d people, %d channels, %d-day window (issues/escalations only)" % (len(out), len(CHANNELS), DAYS))
 
 
 if __name__ == "__main__":

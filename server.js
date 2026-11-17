@@ -43,7 +43,8 @@ function buildQcDashboard(cfg) {
   const env = Object.assign({}, process.env, {
     CLICKHOUSE_URL: cfg.CLICKHOUSE_URL || '',
     CLICKHOUSE_USER: cfg.CLICKHOUSE_USER || '',
-    CLICKHOUSE_PASSWORD: cfg.CLICKHOUSE_PASSWORD || ''
+    CLICKHOUSE_PASSWORD: cfg.CLICKHOUSE_PASSWORD || '',
+    SLACK_BOT_TOKEN: cfg.SLACK_BOT_TOKEN || ''   // optional: refresh per-person Slack snapshot each build
   });
   if (!env.CLICKHOUSE_URL) { console.log('[qc] CLICKHOUSE_* not configured; skip dashboard build'); return; }
   execFile('python3', [path.join(__dirname, 'tools', 'build_qc_dashboard.py')],

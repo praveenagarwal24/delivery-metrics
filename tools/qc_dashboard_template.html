@@ -67,7 +67,8 @@ small{color:var(--mut)}
 .dp-s360{background:rgba(0,196,136,.12);color:#4fd6a0;border-color:rgba(0,196,136,.3)}
 .dp-vid{background:rgba(255,119,0,.12);color:#f0a04b;border-color:rgba(255,119,0,.3)}
 .dp-na{background:var(--card2);color:var(--mut);border-color:var(--line)}
-.slmsg{padding:7px 2px;border-bottom:1px solid var(--line);line-height:1.5}
+.slmsg{display:block;padding:7px 8px;border-bottom:1px solid var(--line);line-height:1.5;color:var(--txt);text-decoration:none;border-radius:6px}
+a.slmsg:hover{background:rgba(255,255,255,.05)}
 .slch{font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:5px;text-transform:uppercase;letter-spacing:.03em}
 .slch.qc{background:rgba(1,198,220,.15);color:#5fd8e6}
 .slch.delivery{background:rgba(0,196,136,.15);color:#4fd6a0}
@@ -243,7 +244,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
       <span id="um_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
     <div id="um_sub" class="sub" style="margin-bottom:12px"></div>
     <div class="kpis" id="um_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
-    <div class="card" id="um_slackcard" style="background:var(--card2);display:none"><h2>Recent Slack — delivery · QC · attendance (latest first)</h2><div id="um_slack" style="max-height:230px;overflow:auto;font-size:12.5px"></div></div>
+    <div class="card" id="um_slackcard" style="background:var(--card2);display:none"><h2>Recent Slack issues/escalations — delivery · QC · attendance (latest first · click to open)</h2><div id="um_slack" style="max-height:230px;overflow:auto;font-size:12.5px"></div></div>
     <div class="card" style="background:var(--card2)"><h2>15-minute pattern (IST) — catalog (images) · QC review · tool-edit · editor + 360 (hover for spins / tool uses / images)</h2><canvas id="um_hour" height="80"></canvas></div>
     <div class="row">
       <div class="card" style="background:var(--card2)"><h2>Time spent / day (h, actual) — QC review · tool-edit · editor + 360 (hover for QC / reprocess)</h2><canvas id="um_daily" height="130"></canvas></div>
@@ -680,7 +681,7 @@ function openUser(uid){
     document.getElementById('um_kpis').innerHTML=K.filter(k=>k[0]!=='Reprocess time (spins)'||has360).filter(k=>!['Videos QCed','Verified','Rejected'].includes(k[0])||hasVideo).map(k=>'<div class="kpi"'+(k[3]?' title="'+k[3]+'"':'')+'><div class="v '+k[2]+'">'+k[1]+'</div><div class="l">'+k[0]+'</div></div>').join('');
     var _sl=(u.sl&&u.sl.msgs)||[];
     document.getElementById('um_slackcard').style.display=_sl.length?'':'none';
-    document.getElementById('um_slack').innerHTML=_sl.map(function(m){return '<div class="slmsg"><span class="slch '+m.ch+'">'+m.ch+'</span> <b>'+escHtml(m.from)+'</b> <span style="color:var(--mut);font-size:11px">'+escHtml(m.t)+'</span><div style="margin-top:2px">'+escHtml(m.text)+'</div></div>';}).join('')||'<div style="color:var(--mut)">No recent messages.</div>';};
+    document.getElementById('um_slack').innerHTML=_sl.map(function(m){var im=m.img?' <span style="color:#8ab4ff">🖼 '+m.img+' image'+(m.img>1?'s':'')+'</span>':'';var body=escHtml(m.text)||'<span style="color:var(--mut)">(image / attachment)</span>';return '<a class="slmsg" href="'+escHtml(m.link||'#')+'" target="_blank" rel="noopener"><span class="slch '+m.ch+'">'+m.ch+'</span> <b>'+escHtml(m.from)+'</b> <span style="color:var(--mut);font-size:11px">'+escHtml(m.t)+'</span>'+im+'<div style="margin-top:2px">'+body+'</div></a>';}).join('')||'<div style="color:var(--mut)">No recent issues/escalations.</div>';};
   const hr_rev=Array(144).fill(0),hr_tool=Array(144).fill(0),hr_ed=Array(144).fill(0);
   SEL.forEach(d=>{const aa=u.hd[d];if(aa)for(const q in aa){const c=aa[q];hr_rev[q]+=Math.max(0,c[0]-c[1]);hr_tool[q]+=c[1];hr_ed[q]+=c[2];}});
   const qLabels=Array.from({length:144},(_,i)=>i%4===0?String(Math.floor(i/4)%24):'');
