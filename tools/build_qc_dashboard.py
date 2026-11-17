@@ -633,7 +633,7 @@ def build():
                    exclUsers=EXCL_USERS, exclAccts=EXCL_ACCTS,
                    entById=ent_name_map, teamById=team_name_map, vinDays=VIN_DAYS,
                    hourByDate=hbd_map, method="shift-start-date",
-                   generated=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+                   generated=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d %H:%M IST"))
     return payload, dict(U=U, users=users, ents=ents, names=names, hier=hier, emails=emails)
 
 def _active_set(payload, date):
