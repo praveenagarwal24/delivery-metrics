@@ -576,7 +576,7 @@ function rHeat(){
     for(let h=c0;h<=c1;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
       if(v>0){const a=norm?v/rm:v/gmax;bg='rgba(1,198,220,'+(0.12+a*0.88).toFixed(3)+')';}
       else if(inWin){bg='rgba(231,76,60,0.45)';}else{bg='#14171d';}
-      const bd=h===96?'border-left:2px solid #3a4150;':'';
+      const bd=h===96?'border-left:2px solid #3a4150;':(h%4===0?'border-left:1px solid rgba(255,255,255,.13);':'');
       const hour=Math.floor(h/4),quarter=h%4,shownHour=hour%24;
       const when=(hour>=24?shownHour+'h +1d':shownHour+'h')+' : '+['00','15','30','45'][quarter]+'–'+['15','30','45','00'][quarter]+'m';
       html+='<td class="qcell" style="width:'+cw+'px;'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' '+hmUnit()+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
