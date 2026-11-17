@@ -41,13 +41,14 @@ small{color:var(--mut)}
 .strip span{width:6px;background:var(--acc);border-radius:1px;display:inline-block;min-height:1px}
 .hm{border-collapse:collapse;font-size:11px;width:100%}
 .hm td{padding:0;height:25px;border:1px solid var(--bg)}
-.hm td.qcell{min-width:7px;padding:0}
+.hm td.qcell{width:14px;min-width:14px;max-width:14px;padding:0}
 .hm tr.rowhl td{box-shadow:inset 0 1px 0 rgba(1,198,220,.95),inset 0 -1px 0 rgba(1,198,220,.95)}
 .hm td.colhl{box-shadow:inset 1px 0 0 rgba(1,198,220,.95),inset -1px 0 0 rgba(1,198,220,.95)}
 .hm td.xhit{box-shadow:inset 0 0 0 2px #fff !important}
 .hm tr.rowhl td.lbl{color:var(--acc);font-weight:600}
 .hm th{padding:3px 4px;font-size:10px;background:var(--card);position:static;color:var(--mut);cursor:default}
-.hm td.lbl{text-align:left;padding:3px 14px 3px 6px;white-space:nowrap;color:var(--txt);width:auto}
+.hm td.lbl{text-align:left;padding:3px 14px 3px 6px;white-space:nowrap;color:var(--txt);width:1px}
+.hm .hmspacer{width:100%;border:none;background:transparent;padding:0}
 .hm tbody tr{cursor:pointer}
 .hm tbody tr:hover{background:var(--card2)}
 .hm th[data-hsort].sortk{color:var(--acc)}
@@ -567,7 +568,7 @@ function rHeat(){
   const sh=(k,lbl)=>'<th data-hsort="'+k+'" style="cursor:pointer;text-align:center"'+(hmSort===k?' class="sortk"':'')+'>'+lbl+ar(k)+'</th>';
   let html='<tr><th style="text-align:center">#</th><th data-hsort="name" class="lbl'+(hmSort==='name'?' sortk':'')+'" style="cursor:pointer">Person'+ar('name')+'</th>';
   for(let h=h0;h<=h1;h++){const lab=h<24?h:(h-24);const cl=h>=24?' class="nd"':'';const bd=h===24?' style="border-left:2px solid #3a4150"':'';html+='<th colspan="4"'+cl+bd+'>'+lab+'</th>';}
-  html+=sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
+  html+='<th class="hmspacer"></th>'+sh('tot',{catalog:'Images','360':'Actions',all:'Tasks'}[sesProd])+sh('peak','Peak')+sh('span','Span')+sh('dur','Dur')+sh('act','Active')+'</tr>';
   list.forEach((x,idx)=>{html+='<tr data-uid="'+x.u.uid+'"><td style="color:var(--mut);text-align:center">'+(idx+1)+'</td><td class="lbl">'+nameCell(x.u.name,x.u.img)+'</td>';
     const rm=Math.max(1,...x.p);
     for(let h=c0;h<=c1;h++){const v=x.p[h]||0;const inWin=h>=x.ws&&h<=x.we;let bg;
@@ -577,7 +578,7 @@ function rHeat(){
       const hour=Math.floor(h/4),quarter=h%4,shownHour=hour%24;
       const when=(hour>=24?shownHour+'h +1d':shownHour+'h')+' : '+['00','15','30','45'][quarter]+'–'+['15','30','45','00'][quarter]+'m';
       html+='<td class="qcell" style="'+bd+'background:'+bg+'" title="'+x.u.name+' — '+when+': '+n(v)+' '+hmUnit()+(v===0&&inWin?' (idle in shift)':'')+'"></td>';}
-    html+='<td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
+    html+='<td class="hmspacer"></td><td style="padding:0 8px;text-align:center">'+n(x.tot)+'</td><td style="text-align:center">'+(x.peak>=0?(Math.floor(x.peak/4)%24)+'h':'—')+'</td><td style="text-align:center">'+x.span+'</td><td style="text-align:center">'+x.dur.toFixed(1)+'</td><td style="text-align:center">'+x.actn+'</td></tr>';});
   document.getElementById('heat').innerHTML=html;
 }
 function renderDayHeat(u){
