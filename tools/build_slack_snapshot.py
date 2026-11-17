@@ -182,9 +182,10 @@ def main():
                 "imgs": imgs[:3],
                 "t": ist(m["ts"]),
             }
-            mentions = set(MENTION.findall(txt))
-            for uid in ([author] if author else []) + list(mentions):
-                if uid:
+            # Attribute only to people MENTIONED by someone else (issues/escalations raised
+            # ABOUT them). A person's own messages are ignored.
+            for uid in set(MENTION.findall(txt)):
+                if uid and uid != author:
                     acc.setdefault(uid, []).append((ts, rec))
 
     out = {}
