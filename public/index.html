@@ -1471,6 +1471,16 @@ function top5HTML(){
    above. The search only redraws the table body, so typing keeps focus. */
 const SLAM_MAX = 300;
 const SLAM_HEAD = ['VIN','spin_sku_id','Enterprise','Team','Region','Status','created_on','In time','E2E (h)'];
+// SLA Risk cross-reference: sku_ids flagged by 360-qc-pendency (non-repeat SKUs that reached 5h while
+// qc_unassigned). Fetched once; an SLA-missed row is red only when its spin_sku_id is in this set.
+let SLAM_RISK = new Set(), slamRiskLoaded = false;
+function slamLoadRisk(){
+  if (slamRiskLoaded) return; slamRiskLoaded = true;
+  fetch('https://360-qc-pendency.spyne.ai/api/sla-risk-skus')
+    .then(r => r.json()).then(j => { SLAM_RISK = new Set((j.skus || []).map(String));
+      const d = slamData(), b = document.getElementById('slaBody'); if (d && b) b.innerHTML = slamBodyHTML(d); })
+    .catch(() => {});
+}
 function slamData(){
   const prod=curProduct();
   if(!rawOn(prod) || !state.rawRows[prod.id]) return null;
@@ -1500,8 +1510,8 @@ function slamBodyHTML(d){
   const rows=slamFiltered(d.rows), hot=8;   // E2E (h) column
   if(!rows.length) return '<tr><td colspan="'+SLAM_HEAD.length+'" style="text-align:center;color:var(--muted);padding:22px">'+
     (d.rows.length?'No SKUs match the search.':'No SKUs over SLA in this period.')+'</td></tr>';
-  // Every row here is an SLA breach → tint the whole row red.
-  return rows.slice(0,SLAM_MAX).map(r=>'<tr style="background:rgba(217,47,78,.12)">'+slamVals(r).map((v,i)=>
+  // Red the whole row only when its spin_sku_id is in the SLA Risk sheet (came-late breaches).
+  return rows.slice(0,SLAM_MAX).map(r=>'<tr'+(SLAM_RISK.has(r.sku)?' style="background:rgba(217,47,78,.12)"':'')+'>'+slamVals(r).map((v,i)=>
     '<td class="'+(i<2?'id':i===6?'t':i>=7?'r':'')+(i===hot?' hot':'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('');
 }
 function slamNote(d){
@@ -1510,6 +1520,7 @@ function slamNote(d){
                     : 'Slowest first. Times are in your local time (IST).';
 }
 function slaMissedHTML(){
+  slamLoadRisk();
   const d=slamData();
   if(!d) return "";
   const n=v=>v.toLocaleString("en-IN");
