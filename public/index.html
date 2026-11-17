@@ -112,6 +112,24 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5-foot{margin:8px 0 6px;padding-top:9px;border-top:1px dashed var(--hair-strong);font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between}
 .t5-foot b{color:var(--ink);font-variant-numeric:tabular-nums}
 
+/* SLA missed - SKUs (360, last section): the Reports tab's list */
+.slam-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.slam-sub{flex:1;min-width:260px;font-size:12.5px;color:var(--muted)}
+.slam-sub b{color:var(--ink);font-variant-numeric:tabular-nums}
+.slam-q{height:32px;border:1px solid var(--hair-strong);border-radius:7px;padding:0 9px;font:inherit;font-size:12.5px;background:var(--panel);color:var(--ink);min-width:220px}
+.slam-dl{height:32px;border:1px solid var(--hair-strong);background:var(--panel);border-radius:var(--r-pill);padding:0 14px;font-size:12.5px;color:var(--ink-2)}
+.slam-dl:hover{border-color:var(--teal);color:var(--teal)}
+.slam-wrap{overflow-x:auto}
+.slam{width:100%;border-collapse:collapse;font-size:12.5px;min-width:1080px}
+.slam th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--hair);white-space:nowrap}
+.slam td{padding:8px;border-bottom:1px solid var(--hair);white-space:nowrap;font-variant-numeric:tabular-nums;text-align:left}
+.slam tr:last-child td{border-bottom:0}
+.slam th.r,.slam td.r{text-align:right}
+.slam .t{color:var(--muted)}
+.slam .id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.slam .hot{color:var(--down);font-weight:600}
+.slam-note{margin:8px 0 4px;font-size:12px;color:var(--muted)}
+@media (max-width:640px){.slam-q{min-width:0;flex:1}}
 /* ---------- Gap Reasons drill-down: enterprise breakdown for one reason bar ---------- */
 .rsn--clickable{cursor:pointer;border-radius:6px;margin:0 -6px;padding-left:6px;padding-right:6px;transition:background .1s}
 .rsn--clickable:hover{background:var(--panel-sunk)}
@@ -527,7 +545,7 @@ const state = {
   gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
   gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
   dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
-  rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{},
+  rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{}, slaPeriod:{}, slaMetric:"e2e", slaQuery:"",
   entRows:{}, entUpdated:{}, entPeriod:{},   /* Images "Who pulled" block: images_ent rows, refresh time, picked period */
   rawExcl:{}, exOpen:false, exQuery:"",   /* 360 Exclude enterprise: per product, the enterprises left out */
   rawExclIss:{}, exiOpen:false, exiQuery:"",   /* 360 Exclude issue: per product, the issue keys left out */
@@ -1447,6 +1465,76 @@ function top5HTML(){
         rowsHTML(d.ful,"ful"), d.ful.length ? '<span>Top '+d.ful.length+' = <b>'+sum(d.ful).toFixed(2)+'</b> of '+(100-fulPct).toFixed(2)+' pts lost</span><span>Without them: <b>'+(fRT?(fRD/fRT*100).toFixed(2)+'%':'\u2014')+'</b></span>' : '')+
       issCard+
     '</div>';
+}
+/* 360: SLA missed - SKUs, the 360 Tracker Reports tab's list (Engine360.slaMissed). Its own period
+   picker (the latest period until another is picked) and E2E / Tech switch; follows every filter
+   above. The search only redraws the table body, so typing keeps focus. */
+const SLAM_MAX = 300;
+const SLAM_HEAD = ['VIN','spin_sku_id','Enterprise','Team','Region','Status','Start','Processing done','First QC done','Tech (h)','E2E (h)'];
+function slamData(){
+  const prod=curProduct();
+  if(!rawOn(prod) || !state.rawRows[prod.id]) return null;
+  const ps=periodsOf();
+  let per=ps.length?ps[ps.length-1]:null;
+  if(ps.indexOf(state.slaPeriod[prod.id])>=0) per=state.slaPeriod[prod.id];
+  const d=per ? Engine360.slaMissed(state.rawRows[prod.id], rawFilters(), per, state.granularity, state.segment, state.slaMetric) : null;
+  return d ? Object.assign(d, { per, ps }) : null;
+}
+function slamFmt(d){
+  if(!d) return '';
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
+function slamVals(r){
+  return [r.vin, r.sku, r.ent, r.tm, r.region, r.status, slamFmt(r.start), slamFmt(r.pd), slamFmt(r.fq),
+          r.techH!=null ? r.techH.toFixed(2) : '', r.e2eH!=null ? r.e2eH.toFixed(2) : 'open'];
+}
+function slamFiltered(rows){
+  const q=state.slaQuery.trim().toLowerCase();
+  return q ? rows.filter(r=>[r.vin,r.sku,r.ent,r.tm].some(v=>(v||'').toLowerCase().indexOf(q)>=0)) : rows;
+}
+function slamBodyHTML(d){
+  const rows=slamFiltered(d.rows), hot=state.slaMetric==='tech'?9:10;
+  if(!rows.length) return '<tr><td colspan="'+SLAM_HEAD.length+'" style="text-align:center;color:var(--muted);padding:22px">'+
+    (d.rows.length?'No SKUs match the search.':'No SKUs over SLA in this period.')+'</td></tr>';
+  return rows.slice(0,SLAM_MAX).map(r=>'<tr>'+slamVals(r).map((v,i)=>
+    '<td class="'+(i<2?'id':i>=6&&i<=8?'t':i>=9?'r':'')+(i===hot?' hot':'')+'">'+esc(v)+'</td>').join('')+'</tr>').join('');
+}
+function slamNote(d){
+  const n=slamFiltered(d.rows).length;
+  return n>SLAM_MAX ? 'Showing the slowest '+SLAM_MAX+' of '+n.toLocaleString("en-IN")+' — Download CSV for the full list. Times are in your local time (IST).'
+                    : 'Slowest first. Times are in your local time (IST).';
+}
+function slaMissedHTML(){
+  const d=slamData();
+  if(!d) return "";
+  const n=v=>v.toLocaleString("en-IN");
+  const met=d.total ? (100*(d.total-d.rows.length)/d.total).toFixed(1) : '—';
+  const segLabel={all:'all segments',ent:'enterprise',mid:'mid-market',resellers:'resellers',smb:'SMB'}[state.segment]||state.segment;
+  return '<div class="sec"><h2>SLA missed — SKUs</h2><span class="note">Same list as the 360 Tracker Reports tab · follows every filter above</span></div>'+
+    '<section class="rcard"><div class="slam-bar">'+
+      '<div class="slam-sub"><b>'+n(d.rows.length)+'</b> of <b>'+n(d.total)+'</b> SKUs over '+d.slaH+'h (<b>'+met+'%</b> met) · '+
+        esc(periodLabel(d.per))+' · '+esc(segLabel)+' · '+(state.slaMetric==='tech'?'Tech':'E2E')+'</div>'+
+      '<select class="sec-sel" id="slaPeriod" aria-label="Period for SLA missed">'+
+        d.ps.slice().reverse().map(x=>'<option value="'+esc(x)+'"'+(x===d.per?' selected':'')+'>'+esc(periodLabel(x))+'</option>').join("")+
+      '</select>'+
+      '<div class="seg" role="group" aria-label="SLA">'+[['e2e','E2E'],['tech','Tech']].map(([id,l])=>
+        '<button data-slam="'+id+'" aria-pressed="'+(state.slaMetric===id)+'">'+l+'</button>').join("")+'</div>'+
+      '<input type="search" class="slam-q" id="slaQuery" placeholder="Search VIN, SKU, client, team" value="'+esc(state.slaQuery)+'">'+
+      '<button class="slam-dl" id="slaCsv">Download CSV</button>'+
+    '</div>'+
+    '<div class="slam-wrap"><table class="slam"><thead><tr>'+SLAM_HEAD.map((h,i)=>'<th'+(i>=9?' class="r"':'')+'>'+esc(h)+'</th>').join("")+
+      '</tr></thead><tbody id="slaBody">'+slamBodyHTML(d)+'</tbody></table></div>'+
+    '<div class="slam-note" id="slaNote">'+esc(slamNote(d))+'</div></section>';
+}
+function slamCSV(){
+  const d=slamData(); if(!d) return;
+  const q=v=>/[",\n]/.test(String(v)) ? '"'+String(v).replace(/"/g,'""')+'"' : String(v);
+  const lines=[SLAM_HEAD.map(q).join(',')].concat(slamFiltered(d.rows).map(r=>slamVals(r).map(q).join(',')));
+  const blob=new Blob(['﻿'+lines.join('\n')], {type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='sla_missed_'+state.slaMetric+'_'+String(d.per).replace(/\s+/g,'')+'_'+state.segment+'.csv';
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 /* Per-enterprise rows for the open gap modal, off the cached video_dump rows:
    - mode "reason": rows matching the clicked bar's period+region(s)+segment+reason,
@@ -3042,6 +3130,7 @@ function render(){
     entTopHTML() +
     incidentsHTML() +
     programsHTML() +
+    slaMissedHTML() +
     (isAdmin() ? footHTML() : "") +
     gapModalHTML();
   wire();
@@ -3680,6 +3769,14 @@ function wire(){
   if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ state.gapModal=null; render(); } };
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
+  const sp=document.getElementById("slaPeriod");
+  if(sp) sp.onchange=()=>{ state.slaPeriod[state.product]=sp.value; render(); };
+  document.querySelectorAll("[data-slam]").forEach(b=>b.onclick=()=>{ state.slaMetric=b.dataset.slam; render(); });
+  const sq=document.getElementById("slaQuery");
+  if(sq) sq.oninput=()=>{ state.slaQuery=sq.value; const d=slamData(); if(!d) return;
+    document.getElementById("slaBody").innerHTML=slamBodyHTML(d); document.getElementById("slaNote").textContent=slamNote(d); };
+  const sc=document.getElementById("slaCsv");
+  if(sc) sc.onclick=slamCSV;
   const ep=document.getElementById("entPeriod");
   if(ep) ep.onchange=()=>{ state.entPeriod[state.product]=ep.value; render(); };
   const sb=document.getElementById("srcBtn");
