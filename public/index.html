@@ -118,6 +118,11 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .vd-t td{white-space:nowrap;font-variant-numeric:tabular-nums}
 .sku-link{color:var(--teal);text-decoration:underline;text-underline-offset:2px}
 .sku-link:hover{opacity:.8}
+.hr-t td.hr-vol{position:relative;min-width:110px}
+.hr-t td.hr-vol i{position:absolute;left:8px;right:56px;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:var(--panel-sunk);overflow:hidden}
+.hr-t td.hr-vol i b{display:block;height:100%;background:var(--teal);opacity:.55}
+.hr-t .hr-d{color:var(--muted);font-size:11px}
+.card .pt.is-hour{stroke:var(--ink);stroke-width:1.5}
 .t5 .barc i{display:block;height:8px;border-radius:4px;background:var(--panel-sunk);overflow:hidden}
 .t5 .barc i b{display:block;height:100%;background:var(--down);border-radius:4px}
 .t5-ex{border:1px solid var(--hair-strong);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit}
@@ -1785,6 +1790,90 @@ function downloadDrillCSV(title, kind, rows){
   a.download="vins_"+String(title||"").replace(/[^a-z0-9]+/gi,"_").toLowerCase().replace(/^_|_$/g,"")+"_"+new Date().toISOString().slice(0,10)+".csv";
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
+/* ---- Images, Daily mode: click a day (D-n) on any card -> that day hour by hour (IST), inline under the cards ----
+   GET /api/images/hours (images_detail.js): the same SKUs and formulas as the VIN lane, grouped by hour. Days are UTC
+   days, so the 24 rows run 05:30 -> 05:29 IST and add up to the day's point. Cost / image is daily only (salary data). */
+function hoursOn(){ return state.product==="images" && state.granularity==="day"; }
+function hoursFilterKey(){ const f=drillFilters(); return [f.seg, f.regions, f.sources].join("|"); }
+async function openHours(per){
+  if(!/^D-\d+$/.test(per||"")) return;
+  const fKey=hoursFilterKey();
+  if(state.hourDrill && state.hourDrill.per===per && state.hourDrill.fKey===fKey){ closeHours(); return; }
+  const f=drillFilters();
+  const q=new URLSearchParams({ per:per, segment:f.seg });
+  if(f.regions) q.set("regions", f.regions);
+  if(f.sources) q.set("sources", f.sources);
+  const d = state.hourDrill = { per, fKey, rows:null, loading:true, err:null };
+  paintHours(true);
+  try{
+    const r=await fetch("/api/images/hours?"+q.toString());
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    d.rows=j.rows||[];
+  }catch(e){ d.err=e.message||"Failed to load"; }
+  d.loading=false;
+  if(state.hourDrill===d) paintHours(false);
+}
+function closeHours(){ state.hourDrill=null; paintHours(false); }
+function paintHours(scroll){
+  const el=document.getElementById("hourDrill");
+  if(el) el.outerHTML=hoursHTML();
+  wireHours();
+  if(scroll){ const p=document.getElementById("hourDrill"); if(p && p.scrollIntoView) p.scrollIntoView({behavior:"smooth", block:"nearest"}); }
+}
+function wireHours(){
+  const d=state.hourDrill;
+  document.querySelectorAll(".card .pt[data-x]").forEach(function(el){
+    if(!hoursOn() || !/^D-\d+$/.test(el.dataset.x||"")) return;
+    el.style.cursor="pointer";
+    el.classList.toggle("is-hour", !!d && el.dataset.x===d.per);
+    el.onclick=function(){ openHours(el.dataset.x); };   /* onclick, not addEventListener: wireHours re-runs on repaint */
+  });
+  const x=document.getElementById("hoursX"); if(x) x.onclick=closeHours;
+  const cb=document.getElementById("hoursCsv"); if(cb && d) cb.onclick=()=>downloadHoursCSV(d);
+}
+const HOUR_COLS=[["hour_ist","Hour (IST)"],["date_ist","Date (IST)"],["total_in","Received"],["total_out","Delivered"],["fulfilment_pct","Fulfilment %"],
+  ["sla_checked","SLA checked"],["sla_breached","Over 6h"],["sla_pct","SLA < 6h %"],["p95_tat_hrs","TAT P95 (h)"],["p99_tat_hrs","TAT P99 (h)"]];
+function downloadHoursCSV(d){
+  const q=v=>{ v=v==null?"":String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+  const lines=[HOUR_COLS.map(c=>q(c[1])).join(",")].concat((d.rows||[]).map(r=>HOUR_COLS.map(c=>q(r[c[0]])).join(",")));
+  const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8;"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="images_hourly_"+String(periodLabel(d.per)).replace(/[^a-z0-9]+/gi,"_").toLowerCase().replace(/^_|_$/g,"")+".csv";
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+function hoursHTML(){
+  let d=state.hourDrill;
+  if(d && (!hoursOn() || d.fKey!==hoursFilterKey())) d=state.hourDrill=null;
+  if(!d) return '<div id="hourDrill"></div>';
+  const n=v=>v==null?"—":(+v).toLocaleString("en-IN"), pc=v=>v==null?"—":(+v).toFixed(2)+"%", h=v=>v==null?"—":(+v).toFixed(2)+"h";
+  let body;
+  if(d.loading) body='<div class="vd-msg">Loading hours… (about 20–30 s the first time)</div>';
+  else if(d.err) body='<div class="vd-msg" style="color:var(--down)">'+esc(d.err)+'</div>';
+  else if(!d.rows||!d.rows.length) body='<div class="vd-msg">No SKUs for this day and filters.</div>';
+  else{
+    const hrs=d.rows.filter(r=>!+r.is_total), tot=d.rows.find(r=>+r.is_total)||{};
+    const mx=Math.max.apply(null, hrs.map(r=>+r.total_in||0).concat([1]));
+    const row=(r,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+esc(r.hour_ist||"")+(r.date_ist&&!cls?' <span class="hr-d">'+esc(String(r.date_ist).slice(8,10)+"/"+String(r.date_ist).slice(5,7))+'</span>':'')+'</td>'+
+      '<td class="hr-vol">'+(cls?'':'<i><b style="width:'+((+r.total_in||0)/mx*100).toFixed(1)+'%"></b></i>')+n(r.total_in)+'</td>'+
+      '<td>'+n(r.total_out)+'</td>'+
+      '<td'+(r.fulfilment_pct!=null&&+r.fulfilment_pct<100?' class="over"':'')+'>'+pc(r.fulfilment_pct)+'</td>'+
+      '<td'+(+r.sla_breached>0?' class="over"':'')+'>'+n(r.sla_breached)+'</td>'+
+      '<td'+(r.sla_pct!=null&&+r.sla_pct<100?' class="over"':'')+'>'+pc(r.sla_pct)+'</td>'+
+      '<td'+(r.p95_tat_hrs!=null&&+r.p95_tat_hrs>6?' class="over"':'')+'>'+h(r.p95_tat_hrs)+'</td>'+
+      '<td'+(r.p99_tat_hrs!=null&&+r.p99_tat_hrs>6?' class="over"':'')+'>'+h(r.p99_tat_hrs)+'</td></tr>';
+    body='<div class="pipe-scroll"><table class="ptab hr-t"><tr><th>Hour (IST)</th><th>Received</th><th>Delivered</th><th>Fulfilment</th><th>Over 6h</th><th>SLA &lt; 6h</th><th>TAT P95</th><th>TAT P99</th></tr>'+
+      hrs.map(r=>row(r)).join("")+row(tot,"tot")+'</table></div>';
+  }
+  const ok=d.rows&&!d.loading&&!d.err&&d.rows.length;
+  return '<section class="rcard vd" id="hourDrill" aria-label="Hour by hour">'+
+    '<div class="vd-hd"><div><h3>Hour by hour · '+esc(periodLabel(d.per))+'</h3>'+
+      '<small>VIN level, same SKUs and filters as the cards · hour the SKU’s clock started, in IST (the day runs 05:30 → 05:29 IST) · Cost / image is daily only · click the day again to close</small></div>'+
+      '<span style="flex:1"></span>'+
+      (ok?'<button id="hoursCsv" class="btn" type="button">Download CSV</button>':'')+
+      '<button id="hoursX" class="btn" type="button">Close</button></div>'+
+    body+'</section>';
+}
 function gapScopeRows(dump, gm){
   const segNow=(SEGMENTS.find(s=>s.id===state.segment)||SEGMENTS[0]).id;
   /* gm.regionOverride (set when a Region-lane line/bar was clicked) wins over the
@@ -3181,6 +3270,7 @@ function render(){
   main.innerHTML =
     controlsHTML() +
     glanceHTML() +
+    hoursHTML() +
     pipeHTML() +
     qualityHTML() +
     extraHTML() +
@@ -3686,6 +3776,7 @@ document.addEventListener("click", e=>{
 document.addEventListener("keydown", e=>{
   if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
   if(e.key==="Escape" && state.vinDrill){ closeDrill(); return; }
+  if(e.key==="Escape" && state.hourDrill){ closeHours(); return; }
   if(e.key==="Escape" && state.gapModal){ state.gapModal=null; render(); }
 });
 function wire(){
@@ -3698,6 +3789,7 @@ function wire(){
   };
   document.querySelectorAll("[data-vindrill]").forEach(row=>row.onclick=()=>openDrill(row.dataset));
   wireDrill();
+  wireHours();
   document.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{ state.chart=b.dataset.chart; render(); });
   document.querySelectorAll("[data-scale]").forEach(b=>b.onclick=()=>{ state.scale=b.dataset.scale; render(); });
   document.querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>{

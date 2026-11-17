@@ -365,6 +365,7 @@ base AS (
         t.cycle_start                                AS received_at,     -- processing start
         t.delivered_at                               AS sentAt,          -- delivery per the agreed channel rules
         t.qc_done_at                                 AS qc_done_at,      -- first qc_done after the clock start (VIN drill-down only; not aggregated)
+        if(t.version = 'v2', t.cycle_start, t.sku_created_at) AS bucket_at,   -- the timestamp created_day/week/month bucket on (hourly drill-down only; not aggregated)
         -- one population for fulfilment, SLA and TAT: received for delivery = any evidence of input
         -- (frames recorded, processing started or finished, or delivered). total_frames_no is blank on some
         -- delivered SKUs, and some SKUs with frames never finished processing; each rule alone missed one group.

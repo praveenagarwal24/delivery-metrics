@@ -137,10 +137,88 @@ ORDER BY ` + order + `
 LIMIT ` + MAX_ROWS;
 }
 
+// ---- Hourly view of one day (Daily mode: click D-n on a card) ----
+// Same base and same filters as the cards; groups the clicked day's SKUs by the hour of the timestamp the day is
+// bucketed on (V2 clock start, V1 SKU created). Days are UTC days, so the 24 hours run 05:30 -> 05:29 IST and
+// the hours add up exactly to the day's point. Formulas = images_vin: fulfilment = delivered / received
+// (has_input), SLA = 100 - breached / sla_checked, P95/P99 = exact quantiles of tat_hrs (delivered SKUs).
+function commonFilters(q, where) {
+  const regions = (q.regions ? String(q.regions).split(',') : []).filter(Boolean);
+  if (regions.length) where.push('b.region IN ' + inList(regions));
+  const sources = (q.sources ? String(q.sources).split('~') : []).filter(Boolean);
+  if (sources.length) where.push('b.source IN ' + inList(sources));
+  const segment = String(q.segment || '');
+  if (segment && segment !== 'All') where.push("ifNull(b.customer_segment, 'Unknown') = " + sqlStr(segment));
+}
+function buildHoursSQL(q) {
+  const per = String(q.per || '');
+  const m = /^D-([1-7])$/.exec(per);
+  if (!m) throw new Error('bad day');
+  const where = ['b.created_day = today() - ' + Number(m[1])];
+  commonFilters(q, where);
+  let cte = baseCTEs();
+  const WS_SRC = 'toStartOfMonth(today() - INTERVAL 4 MONTH)';
+  if (cte.indexOf(WS_SRC) < 0) throw new Error('images_detail: window_start marker not found');
+  cte = cte.replace(WS_SRC, '(' + windowStartExpr('day', per) + ')');
+  return cte + `
+hours AS (
+  SELECT
+    grouping(h) = 1                                        AS is_total,
+    h,
+    countIf(b.has_input)                                   AS total_in,
+    countIf(b.has_input AND b.is_delivered)                AS total_out,
+    countIf(b.sla_eligible)                                AS sla_checked,
+    countIf(b.is_breach)                                   AS sla_breached,
+    countIf(b.tat_hrs IS NOT NULL)                         AS tat_measured,
+    countIf(b.tat_hrs > 6)                                 AS tat_over_sla,
+    quantileExactIf(0.95)(b.tat_hrs, b.tat_hrs IS NOT NULL) AS q95,
+    quantileExactIf(0.99)(b.tat_hrs, b.tat_hrs IS NOT NULL) AS q99
+  FROM (SELECT *, toStartOfHour(bucket_at) AS h FROM base) AS b
+  WHERE ` + where.join('\n    AND ') + `
+  GROUP BY GROUPING SETS ((h), ())
+)
+SELECT
+  is_total,
+  if(is_total, 'Whole day', formatDateTime(h, '%H:%i', 'Asia/Kolkata') || '–' || formatDateTime(h + INTERVAL 59 MINUTE, '%H:%i', 'Asia/Kolkata')) AS hour_ist,
+  if(is_total, '', formatDateTime(h, '%Y-%m-%d', 'Asia/Kolkata')) AS date_ist,
+  total_in, total_out,
+  round(total_out * 100.0 / nullIf(total_in, 0), 2)              AS fulfilment_pct,
+  sla_checked, sla_breached,
+  round(100.0 - sla_breached * 100.0 / nullIf(sla_checked, 0), 2) AS sla_pct,
+  tat_measured, tat_over_sla,
+  if(tat_measured = 0, NULL, round(q95, 2))                       AS p95_tat_hrs,
+  if(tat_measured = 0, NULL, round(q99, 2))                       AS p99_tat_hrs
+FROM hours
+ORDER BY is_total, h`;
+}
+
 // Mount GET /api/images/vins. `live` is the live.js module (runClickHouse). Registered AFTER the auth/page gate.
 function mount(app, config, live) {
   const cache = new Map(); // key -> { at, rows }
   const TTL = 5 * 60 * 1000;
+
+  app.get('/api/images/hours', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    if (!live.configured(config)) return res.status(503).json({ error: 'ClickHouse not configured' });
+    let sql;
+    try { sql = buildHoursSQL(req.query); }
+    catch (e) { return res.status(400).json({ error: 'Bad request: ' + e.message }); }
+    const hit = cache.get(sql);
+    if (hit && Date.now() - hit.at < TTL) return res.json({ rows: hit.rows, cached: true });
+    try {
+      const j = await live.runClickHouse(config, sql); // single attempt, no retry
+      const names = (j.meta || []).map(function (m) { return m.name; });
+      const rows = (j.data || []).map(function (row) {
+        const o = {}; names.forEach(function (nm, i) { o[nm] = row[i]; }); return o;
+      });
+      cache.set(sql, { at: Date.now(), rows: rows });
+      if (cache.size > 200) cache.delete(cache.keys().next().value);
+      res.json({ rows: rows });
+    } catch (e) {
+      console.error('[images-hours] query failed:', e.message);
+      res.status(502).json({ error: 'Could not load the hourly view. Try again shortly.' });
+    }
+  });
 
   app.get('/api/images/vins', async function (req, res) {
     res.set('Cache-Control', 'no-store');
@@ -169,4 +247,4 @@ function mount(app, config, live) {
   });
 }
 
-module.exports = { mount: mount, buildSQL: buildSQL, ISSUE_BY_COL: ISSUE_BY_COL };
+module.exports = { mount: mount, buildSQL: buildSQL, buildHoursSQL: buildHoursSQL, ISSUE_BY_COL: ISSUE_BY_COL };
