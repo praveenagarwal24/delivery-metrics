@@ -31,6 +31,7 @@ const dm360 = require('./dm360');
 const guidelines = require('./guidelines');
 const efficiency = require('./efficiency');
 const vinassignTokens = require('./vinassign_tokens');
+const production = require('./production');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -122,8 +123,16 @@ const PAGES = {
   catalog: { file: 'access-catalog.json', failOpen: false },
   qc:      { file: 'access-qc.json',      failOpen: false },
   vinassign:      { file: 'access-vinassign.json',       failOpen: false }, // /vin-assign — approved users (focused flow)
-  vinassignadmin: { file: 'access-vinassign-admin.json', failOpen: false }  // /vin-assign-admin — admins (full dashboard)
+  vinassignadmin: { file: 'access-vinassign-admin.json', failOpen: false }, // /vin-assign-admin — admins (full dashboard)
+  production:     { file: 'access-production.json',      failOpen: false }  // /production-dashboard (+ runtime-approved, production.js)
 };
+// Who may approve/deny/grant/revoke /production-dashboard access (read once at startup).
+const PRODUCTION_ADMINS = (function () {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'access-production-admin.json'), 'utf8'));
+    return new Set((Array.isArray(j) ? j : (j.users || [])).map(function (u) { return String(u.email || u).trim().toLowerCase(); }));
+  } catch (e) { console.warn('[production] access-production-admin.json unreadable: ' + e.message); return new Set(); }
+})();
 
 function loadEmailSet(file) {
   try {
@@ -153,6 +162,15 @@ function refreshApprovedVinassign() {
     .catch(function (e) { console.warn('[vinassign-access] refresh failed: ' + e.message); });
 }
 
+// /production-dashboard users approved at runtime (request -> owner approves), from RDS.
+let APPROVED_PRODUCTION = new Set();
+function refreshApprovedProduction() {
+  if (!vinassignTokens.configured(config)) return Promise.resolve();
+  return vinassignTokens.pageApproved(config, 'production')
+    .then(function (s) { APPROVED_PRODUCTION = s; })
+    .catch(function (e) { console.warn('[production-access] refresh failed: ' + e.message); });
+}
+
 // Load each page's list once at startup (as today). page -> Set<email> | null.
 const PAGE_EMAILS = {};
 Object.keys(PAGES).forEach(function (page) {
@@ -178,6 +196,7 @@ if (HAS_CROSS_DOMAIN_ALLOWED) console.log('[auth] cross-domain approved email pr
 // catalog branch; everything else (the SPA shell, static assets, /api/*) is main.
 function pageForPath(p) {
   if (p.indexOf('/qc_team_performance') === 0) return 'qc';
+  if (p.indexOf('/production-dashboard') === 0) return 'production';
   if (p.indexOf('/vin-assign-admin') === 0) return 'vinassignadmin';  // check before /vin-assign (prefix)
   if (p.indexOf('/vin-assign') === 0) return 'vinassign';
   return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
@@ -188,6 +207,7 @@ function emailAllowedForPage(email, page) {
   if (!ENFORCE_ACCESS_LIST) return true;
   // Runtime-approved users (request->approve flow) can open /vin-assign.
   if (page === 'vinassign' && email && APPROVED_VINASSIGN.has(String(email).toLowerCase())) return true;
+  if (page === 'production' && email && (APPROVED_PRODUCTION.has(String(email).toLowerCase()) || PRODUCTION_ADMINS.has(String(email).toLowerCase()))) return true;
   const set = PAGE_EMAILS[page];
   if (set) return set.has(email);
   return !!(PAGES[page] && PAGES[page].failOpen); // no list loaded -> page's fallback
@@ -206,6 +226,7 @@ function firstAllowedPath(email) {
   if (emailAllowedForPage(email, 'qc')) return '/qc_team_performance';
   if (emailAllowedForPage(email, 'vinassign')) return '/vin-assign';
   if (emailAllowedForPage(email, 'vinassignadmin')) return '/vin-assign-admin';
+  if (emailAllowedForPage(email, 'production')) return '/production-dashboard';
   return '/';
 }
 
@@ -540,6 +561,7 @@ function deniedHtml(email, page, links) {
   var pretty = page === 'vinassign' ? 'the VIN Assign tool (/vin-assign)'
     : page === 'vinassignadmin' ? 'the VIN Assign admin dashboard'
     : page === 'qc' ? 'the QC Team Performance page'
+    : page === 'production' ? 'the Production Dashboard'
     : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
   var head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>Access needed</title>'
@@ -548,15 +570,18 @@ function deniedHtml(email, page, links) {
     + '<p style="color:#555;line-height:1.55;margin:0 0 20px">You\u2019re signed in as <b>' + (email || '') + '</b>, but your account isn\u2019t approved for ' + pretty + '.</p>';
   var tail = (links ? '<p style="color:#555;font-size:13px;margin:18px 0 0">You can open: ' + links + '</p>' : '') + '</div>';
   // /vin-assign: a real in-app request that an admin approves (no email needed).
-  if (page === 'vinassign') {
+  if (page === 'vinassign' || page === 'production') {
+    var rqUrl = page === 'production' ? '/production-dashboard/api/access-request' : '/api/vin-assign/access-request';
+    var back = page === 'production' ? '/production-dashboard' : '/vin-assign';
+    var who = page === 'production' ? 'The page owner' : 'An admin';
     return head
       + '<button id="rq" style="display:inline-block;background:#5c7cfa;color:#fff;border:none;padding:11px 22px;border-radius:9px;font-weight:600;font-size:14px;cursor:pointer">Request access</button>'
       + '<div id="msg" style="color:#777;font-size:13px;margin:16px 0 0;line-height:1.5"></div>'
       + '<script>var b=document.getElementById("rq"),m=document.getElementById("msg");'
       + 'b.onclick=function(){b.disabled=true;b.textContent="Requesting\u2026";'
-      + 'fetch("/api/vin-assign/access-request",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})'
+      + 'fetch(' + JSON.stringify(rqUrl) + ',{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})'
       + '.then(function(r){return r.json().catch(function(){return{}});})'
-      + '.then(function(j){if(j&&j.ok){b.style.display="none";m.innerHTML="\u2705 <b>Request sent.</b> An admin will approve it \u2014 you\u2019ll get access once approved. <a href=\\"/vin-assign\\">Reload</a> to check.";}'
+      + '.then(function(j){if(j&&j.ok){b.style.display="none";m.innerHTML="\u2705 <b>Request sent.</b> ' + who + ' will approve it \u2014 you\u2019ll get access once approved. <a href=\\"' + back + '\\">Reload</a> to check.";}'
       + 'else{b.disabled=false;b.textContent="Request access";m.textContent="Could not send: "+((j&&j.error)||"try again");}})'
       + '.catch(function(){b.disabled=false;b.textContent="Request access";m.textContent="Network error \u2014 try again.";});};</script>'
       + tail;
@@ -590,6 +615,7 @@ app.use(function requirePageAccess(req, res, next) {
   const email = req.session.user.email;
   // Any signed-in user may request access (incl. request-only sessions).
   if (req.path === '/api/vin-assign/access-request') return next();
+  if (req.path === production.BASE + '/api/access-request' && req.method === 'POST') return next();
   // Admin-only: managing access requests.
   if (req.path.indexOf('/api/vin-assign/access-requests') === 0) {
     if (emailAllowedForPage(email, 'vinassignadmin')) return next();
@@ -608,7 +634,7 @@ app.use(function requirePageAccess(req, res, next) {
   if (req.method === 'GET' && req.accepts('html')) {
     const links = Object.keys(PAGES)
       .filter(function (pg) { return emailAllowedForPage(email, pg); })
-      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : pg === 'vinassignadmin' ? '/vin-assign-admin' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
+      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : pg === 'vinassignadmin' ? '/vin-assign-admin' : pg === 'production' ? '/production-dashboard' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
       .join(' · ');
     return res.status(403).send(deniedHtml(email, page, links));
   }
@@ -713,6 +739,18 @@ app.post('/api/vin-assign/access-requests/decide', express.json({ limit: '8kb' }
   } catch (e) { res.status(500).json({ error: (e && e.message) || 'decide failed' }); }
 });
 
+/* ----- /production-dashboard: Metabase dashboard 1093 replica, SQL run on ClickHouse (production.js) ----- */
+production.mount(app, config, {
+  live: live,
+  isAdmin: function (email) { return PRODUCTION_ADMINS.has(String(email || '').toLowerCase()); },
+  refreshApproved: refreshApprovedProduction,
+  access: {
+    request: function (page, email, name) { return vinassignTokens.pageRequest(config, page, email, name); },
+    list: function (page) { return vinassignTokens.pageList(config, page); },
+    decide: function (page, email, decision, by) { return vinassignTokens.pageDecide(config, page, email, decision, by); }
+  }
+});
+
 /* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
 
 dm360.mount(app, config);
@@ -723,6 +761,10 @@ vinassignTokens.ensureTable(config).then(function () {
 }).then(function () {
   console.log('[vinassign-access] approved cache: ' + APPROVED_VINASSIGN.size);
   setInterval(refreshApprovedVinassign, 60000);
+  return refreshApprovedProduction().then(function () {
+    console.log('[production-access] approved cache: ' + APPROVED_PRODUCTION.size);
+    setInterval(refreshApprovedProduction, 60000);
+  });
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
 
 /* ----- QC dashboard: Slack image proxy -----

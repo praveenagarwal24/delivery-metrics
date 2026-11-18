@@ -108,6 +108,12 @@
           "title": "VIN Inventory Dashboard",
           "href": "https://vin-tracker.spyne.ai/",
           "desc": "VIN inventory dashboard (vin-tracker)."
+        },
+        {
+          "title": "Production Dashboard",
+          "href": "https://delivery-metrics.spyne.ai/production-dashboard",
+          "desc": "Replica of Metabase dashboard 1093: QC / editing efficiency, pendency, assignment, tool usage, rejects (14 tabs, live from ClickHouse).",
+          "page": "production"
         }
       ]
     },
