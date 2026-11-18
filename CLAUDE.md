@@ -293,6 +293,13 @@ Spyne Delivery Metrics dashboard.
 - **All SQL stays on the server**: `sql/production/cards.json` is a snapshot (layout, card SQL, filter wiring, viz
   settings) made by `tools/build_production_cards.py` (needs MB_URL/MB_USER/MB_PASSWORD or `~/.mb.env`). Query-builder
   cards are stored as the SQL Metabase compiles them to. **If a card changes in Metabase, re-run the script, commit, deploy.**
+- **Optimized SQL** (2026-11-19): `sql/production/optimized.json` `{cardId: {sql, proof, tag_cols?}}` replaces a card's
+  SQL at load time (the Metabase SQL stays in cards.json as the reference; a re-snapshot doesn't touch it). Every entry is a
+  query-doctor rewrite proven to return exactly the same rows on all history (`prescribe_fix` status `verified`, or
+  `test_fix proof=full` for 9258, whose date/email filters were re-templated by hand; 6457 was left on Metabase SQL because its float totals made the filtered proof nondeterministic). `tag_cols` points a field filter at the
+  column name the rewrite uses (e.g. a subquery alias). Each entry stores `metabase_sql_md5` of the SQL it was proven
+  against; if a re-snapshot changes that card, production.js ignores the entry (logs a warning) and runs the new Metabase
+  SQL until query-doctor proves a new rewrite.
 - `production.js` fills `{{tags}}` like Metabase's ClickHouse compiler (date range -> `col >= parseDateTimeBestEffort(a)
   AND col < parseDateTimeBestEffort(b+1d)` UTC; contains -> `positionCaseInsensitiveUTF8` when the tag's
   `case-sensitive` is false, else `positionUTF8`; `[[optional]]` blocks dropped when a tag inside has no value) and runs it
