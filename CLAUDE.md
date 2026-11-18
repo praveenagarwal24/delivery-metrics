@@ -193,6 +193,9 @@ Spyne Delivery Metrics dashboard.
   `…/exec`), which checks the secret and returns that user's rows. Config: **`EFFICIENCY_DATA_SECRET`** (APP_SECRETS,
   required — without it `/api/data` returns 500) must match the Apps Script's `EFFICIENCY_DATA_SECRET` Script Property.
   The Apps Script's old `?token=` path is unchanged. This app discards Google tokens at login, so token-forwarding is not used.
+- **Editor Efficiency card** (2026-11-18): not in the Apps Script feed, so `efficiency.js` adds `data.editor_efficiency` from
+  `sql/efficiency_editor.sql` (Metabase card 6457 logic, all editors, last 49 h; ~3 GB / ~2.5 s) — one run per 30 min, only on
+  demand, cached and sliced per email. Included in Total Efficiency. If card 6457 changes, update that file.
 - **Admin "View as"** (2026-11-18): `EFFICIENCY_ADMINS` (APP_SECRETS, comma-separated; default ranbir.manoranjan@spyne.ai) may
   call `/api/data?as=<spyne email>` (page shows a View-as box for them); the server sends that email to the Apps Script
   instead of their own and logs `[efficiency] admin X viewed Y`. Non-admins get 403 for `?as=`.

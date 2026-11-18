@@ -10,6 +10,33 @@
 // app, which checks the secret and returns that user's rows. The browser never sees a Google token,
 // and this server never needs to store one. The Apps Script must accept the (email, secret) pair.
 const path = require('path');
+const fs = require('fs');
+const live = require('./live');
+// Editor Efficiency (Metabase card 6457) isn't in the Apps Script feed, so this server adds it from ClickHouse:
+// one query for all editors (last 49 h), cached 30 min, run only when someone opens the page.
+const EDITOR_SQL = fs.readFileSync(path.join(__dirname, 'sql', 'efficiency_editor.sql'), 'utf8')
+  .split('\n').filter(function (l) { return !/^\s*--/.test(l); }).join('\n');
+const EDITOR_TTL = 30 * 60 * 1000;
+let editorCache = { at: 0, byEmail: null, inflight: null };
+async function editorRows(config, email) {
+  if (!live.configured(config)) return null;
+  if (!editorCache.byEmail || Date.now() - editorCache.at > EDITOR_TTL) {
+    if (!editorCache.inflight) {
+      editorCache.inflight = live.runClickHouse(config, EDITOR_SQL).then(function (j) {
+        const names = (j.meta || []).map(function (m) { return m.name; });
+        const by = {};
+        (j.data || []).forEach(function (row) {
+          const o = {}; names.forEach(function (n, i) { o[n] = row[i]; });
+          const k = String(o.Editor || '').toLowerCase(); if (!k) return;
+          (by[k] = by[k] || []).push(o);
+        });
+        editorCache = { at: Date.now(), byEmail: by, inflight: null };
+      }).catch(function (e) { editorCache.inflight = null; throw e; });
+    }
+    await editorCache.inflight;
+  }
+  return editorCache.byEmail[String(email).toLowerCase()] || [];
+}
 
 const BASE = '/production-efficiency-userwise';
 const PAGE = path.join(__dirname, 'public', 'production-efficiency-userwise', 'index.html');
@@ -62,7 +89,18 @@ function mountPrivate(app, config) {
         + '?email=' + encodeURIComponent(target)
         + '&secret=' + encodeURIComponent(SECRET);
       const r = await fetch(url, { redirect: 'follow' });
-      const body = await r.text();
+      let body = await r.text();
+      // Add Editor Efficiency (card 6457) for the same person. If ClickHouse fails, the rest still shows.
+      if (r.ok) {
+        try {
+          const j = JSON.parse(body);
+          if (j && j.data && typeof j.data === 'object') {
+            try { j.data.editor_efficiency = (await editorRows(config, target)) || []; }
+            catch (e) { console.error('[efficiency] editor efficiency query failed:', e.message); j.data.editor_efficiency = []; j.editorError = 'Editor efficiency could not be loaded.'; }
+            body = JSON.stringify(j);
+          }
+        } catch (e) { /* not JSON: pass through unchanged */ }
+      }
       res.status(r.ok ? 200 : 502).type('application/json').set('Cache-Control', 'no-store').send(body);
     } catch (err) {
       console.error('[efficiency] data fetch failed:', err.message);

@@ -197,7 +197,7 @@
 
   <div class="total-eff">
     <span class="value" id="total-eff-value">0</span>
-    <span class="label">Total Efficiency (QC + 360 NK + Video QC, selected range)</span>
+    <span class="label">Total Efficiency (QC + Editor + 360 NK + Video QC, selected range)</span>
   </div>
 
   <div id="cards"></div>
@@ -211,6 +211,7 @@ const DATA_URL = '/production-efficiency-userwise/api/data';
 
 const CARD_TITLES = {
   qc_efficiency: 'QC Efficiency',
+  editor_efficiency: 'Editor Efficiency',
   editor_tool_image_count: 'Editor Tool — Image Count',
   qc_360_nk: '360 QC Efficiency (NK)',
   video_qc_efficiency: 'Video QC Efficiency'
@@ -219,14 +220,16 @@ const CARD_TITLES = {
 // Which column is the row timestamp, per card (must match Code.gs DATE_COLUMNS)
 const DATE_COLUMNS = {
   qc_efficiency: 'Hourly_Date',
+  editor_efficiency: 'Hourly_Date',
   editor_tool_image_count: 'Start_Time',
   qc_360_nk: 'DateValue',
   video_qc_efficiency: 'Hourly_Date'
 };
 
-// Which column feeds "Total Efficiency" — only the 3 efficiency products, not Editor Tool
+// Which column feeds "Total Efficiency" — the efficiency cards (QC, Editor, 360 NK, Video QC), not Editor Tool
 const SUM_FIELDS = {
   qc_efficiency: 'Sum_Target',
+  editor_efficiency: 'Sum_Target',
   qc_360_nk: 'Total_Target_Minutes',
   video_qc_efficiency: 'Sum_Target'
 };
@@ -234,6 +237,7 @@ const SUM_FIELDS = {
 // Value column to total per-bucket (shown in each card's own header) — includes Editor Tool too
 const BUCKET_SUM_FIELD = {
   qc_efficiency: 'Sum_Target',
+  editor_efficiency: 'Sum_Target',
   editor_tool_image_count: 'Duration',
   qc_360_nk: 'Total_Target_Minutes',
   video_qc_efficiency: 'Sum_Target'
