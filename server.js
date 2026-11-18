@@ -392,6 +392,13 @@ guidelines.mountPublic(app, config);
 // VIN Migration (/vin-migration): anyone with a Spyne console login, via Google; its own sign-in (vinmig.js)
 vinmig.mount(app, config);
 
+/* The browser-tab icon (Spyne mark), served before the gates so every page and every signed-in
+   user gets it, whatever pages they may open. Not data. /favicon.ico for browsers that ask for it. */
+app.get(['/favicon.svg', '/favicon.ico'], function (req, res) {
+  res.set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+  res.sendFile(path.join(__dirname, 'public', 'favicon.svg'));
+});
+
 /* ----- the gate: a Spyne session is required on every route below ----- */
 
 app.use(function requireAuth(req, res, next) {
@@ -538,7 +545,7 @@ function renderIndex(user, origin) {
   const initial = escHtml(String(email || '?').charAt(0).toUpperCase());
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery Index · Spyne</title>'
-    + '<link rel="icon" href="/spyne-logo.svg"><style>' + css + '</style></head><body><div class="app">'
+    + '<link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>' + css + '</style></head><body><div class="app">'
     + '<div class="strip"></div><header class="top"><div class="in">'
     + '<div class="bar"><span class="logo" aria-label="Spyne">' + SPYNE_LOGO + '</span><span class="sep"></span>'
     + '<div class="ttl"><b>Delivery Index</b><span>Every delivery tool, sheet and report in one place</span></div>'
@@ -564,7 +571,7 @@ function deniedHtml(email, page, links) {
     : page === 'production' ? 'the Production Dashboard'
     : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
   var head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Access needed</title>'
+    + '<title>Access needed</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">'
     + '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:470px;margin:12vh auto;padding:28px;text-align:center;color:#111">'
     + '<h2 style="margin:0 0 8px">Access needed</h2>'
     + '<p style="color:#555;line-height:1.55;margin:0 0 20px">You\u2019re signed in as <b>' + (email || '') + '</b>, but your account isn\u2019t approved for ' + pretty + '.</p>';
