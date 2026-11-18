@@ -263,7 +263,7 @@ app.use(cookieSession({
   httpOnly: true,
   sameSite: 'lax',
   secure: true,
-  maxAge: 12 * 60 * 60 * 1000 // 12h
+  maxAge: 24 * 60 * 60 * 1000 // 24h: sign in once a day (was 12h; 2026-11-19)
 }));
 
 /* ----- exempt routes: /health and the auth routes only ----- */

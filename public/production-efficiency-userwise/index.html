@@ -40,7 +40,8 @@
     margin-top: 2px;
   }
   #user-badge { display: none; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
-  #user-badge img { width: 28px; height: 28px; border-radius: 50%; }
+  #user-avatar { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--violet); color: #fff; font-weight: 600; font-size: 13px; flex: none; }
   #signout { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 12px; color: var(--muted); }
   #last-synced { font-size: 12px; color: var(--muted); padding: 2px 10px; border-left: 1px solid var(--line); }
 
@@ -155,7 +156,7 @@
     <div class="sub">Your own QC, editing and video efficiency data</div>
   </div>
   <div id="user-badge">
-    <img id="user-avatar" src="" alt="">
+    <span id="user-avatar" aria-hidden="true"></span>
     <span id="user-email"></span>
     <form id="view-as" style="display:none;align-items:center;gap:6px" onsubmit="event.preventDefault();setViewAs(document.getElementById('view-as-input').value)">
       <input id="view-as-input" type="email" list="view-as-recent" placeholder="View as… user@spyne.ai" style="padding:5px 8px;border-radius:6px;border:1px solid #ccc;font-size:12px;min-width:200px">
@@ -204,7 +205,7 @@
   </div>
 
   <div id="cards"></div>
-  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated hourly. Every card is by IST hour; only the last 48 hours are available.</div>
+  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated every 30 minutes. Every card is by IST hour; only the last 48 hours are available.</div>
 </main>
 
 <script>
@@ -298,16 +299,17 @@ function renderLastSynced() {
   const el = document.getElementById('last-synced');
   if (!lastPullAt) { el.textContent = ''; return; }
   const mins = Math.max(0, Math.round((Date.now() - lastPullAt.getTime()) / 60000));
-  const timeStr = lastPullAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const timeStr = lastPullAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short',
+    hour: '2-digit', minute: '2-digit', hour12: true }) + ' IST';
   const ago = mins < 1 ? 'just now' : mins === 1 ? '1 min ago' : mins + ' min ago';
-  el.textContent = 'Data as of ' + timeStr + ' (' + ago + ')' + failedNote;
+  el.textContent = 'Last sync: ' + timeStr + ' (' + ago + ') · updates every 30 min' + failedNote;
 }
 
 window.onload = function () {
   fetch('/production-efficiency-userwise/api/me')
     .then(function (r) { return r.json(); })
     .then(function (me) {
-      document.getElementById('user-avatar').src = me.picture || '';
+      document.getElementById('user-avatar').textContent = (String(me.email || '?').trim()[0] || '?').toUpperCase();   // initial badge (no Google photo is stored)
       document.getElementById('user-email').textContent = me.email || '';
       document.getElementById('user-badge').style.display = 'flex';
       if (me.isAdmin) { document.getElementById('view-as').style.display = 'flex'; fillRecent(); }
