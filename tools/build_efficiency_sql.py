@@ -6,6 +6,9 @@ Dates are written as placeholders: 1999-01-01 = window start, 1999-01-03 = windo
 replaces them at run time. Two cost fixes, proven to return the same rows as the original on all users (2026-11-18):
   6457 Editor: image_reedit read once for the 4 re-edit reasons, only for images edited in the window (9.8 -> 2.8 GB/day)
   6454 Video:  notEmpty(meta) instead of meta <> '' (same meaning) and the separate Total row dropped (11.4 -> 7.8 GB)
+One grouping change: 9258 360 NK is grouped by IST hour (toStartOfHour) instead of IST date, so every card is hourly and the
+page can show exactly the last 9/12/18/24/48 h. Hours add up to the day within ~0.2% (a spin whose QC/editing/tool events
+fall in different hours counts once per hour instead of once per day).
 Run after refreshing sql/production/cards.json:  python3 tools/build_efficiency_sql.py
 """
 import datetime, json, os, re
@@ -55,6 +58,10 @@ def opt(dcid, sql):
             sql = sql.replace(old, "multiIf(ifNull(ra.has_%s, 0) = 1, 1.74, 0) AS %s_bonus" % (n, n))
         k = sql.index("    FROM filtered_log AS fl\n"); e = sql.index("\n)", k)
         sql = sql[:k] + "    FROM filtered_log AS fl\n    LEFT JOIN reedit_any AS ra\n        ON fl.image_id = ra.image_id" + sql[e:]
+    if dcid == 10694:   # 360 NK: one row per IST hour instead of per IST day, so the page can show any last-N-hours window
+        a = "toDate(q.created_on + toIntervalMinute(330)) AS DateValue"
+        assert sql.count(a) == 1
+        sql = sql.replace(a, "toStartOfHour(q.created_on + toIntervalMinute(330)) AS DateValue")
     if dcid == 7421:
         assert sql.count("AND meta <> ''") == 1
         sql = sql.replace("AND meta <> ''", "AND notEmpty(meta)")

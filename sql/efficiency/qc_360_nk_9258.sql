@@ -7,7 +7,7 @@ WITH
 qc_raw AS (
     SELECT 
         q.spin_id,
-        toDate(q.created_on + toIntervalMinute(330)) AS DateValue,
+        toStartOfHour(q.created_on + toIntervalMinute(330)) AS DateValue,
         q.qc_user_id,
 
         COALESCE(ed.name, ea.name) AS Enterprise,

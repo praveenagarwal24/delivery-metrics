@@ -177,6 +177,8 @@
 <main id="app">
   <div class="filter-bar">
     <button class="preset-btn" onclick="applyPreset(9)">Last 9h</button>
+    <button class="preset-btn" onclick="applyPreset(12)">Last 12h</button>
+    <button class="preset-btn" onclick="applyPreset(18)">Last 18h</button>
     <button class="preset-btn" onclick="applyPreset(24)">Last 24h</button>
     <button class="preset-btn" onclick="applyPreset(48)">Last 48h</button>
     <div class="filter-group">
@@ -202,7 +204,7 @@
   </div>
 
   <div id="cards"></div>
-  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated hourly. Only the last 48 hours are available; 360 NK is per day.</div>
+  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated hourly. Every card is by IST hour; only the last 48 hours are available.</div>
 </main>
 
 <script>
@@ -220,7 +222,7 @@ const CARD_TITLES = {
   qc_360_nk: '360 QC Efficiency (NK)'
 };
 
-// Which column is the row timestamp, per card (IST; 360 NK is one row per day)
+// Which column is the row timestamp, per card (IST)
 const DATE_COLUMNS = {
   qc_efficiency: 'Hourly_Date',
   editor_efficiency: 'Hourly_Date',
@@ -256,6 +258,8 @@ const SHOW = {
   qc_360_nk:           { ent: 'Enterprise', dealer: 'Dealer_type', user: 'QC',          userLabel: 'QC',     val: 'Total_Target_Minutes' }
 };
 const HOUR_COL = 'Hour (IST)', VAL_COL = 'Sum_Target';
+// Cards whose timestamp is already an IST hour (DA & Autopix has the job's exact start time).
+const HOURLY_CARDS = ['qc_efficiency', 'editor_efficiency', 'video_qc_efficiency', 'qc_360_nk'];
 // IST hour bucket of a row's timestamp ('...T17:35:00+05:30' -> '...T17:00:00+05:30'); day rows stay a day.
 function hourKey(v) {
   v = String(v == null ? '' : v);
@@ -390,7 +394,7 @@ function applyPreset(hours) {
   const start = new Date(end.getTime() - hours * 60 * 60 * 1000);
   setRangeInputs(start, end);
   document.querySelectorAll('.preset-btn').forEach(function (b) { b.classList.remove('active'); });
-  const idx = [9, 24, 48].indexOf(hours);
+  const idx = [9, 12, 18, 24, 48].indexOf(hours);
   if (idx !== -1) document.querySelectorAll('.preset-btn')[idx].classList.add('active');
   filterAndRender(start, end);
 }
@@ -408,15 +412,13 @@ function filterAndRender(start, end) {
   Object.keys(CARD_TITLES).forEach(function (key) {
     const rows = rawData[key] || [];
     const dateCol = DATE_COLUMNS[key];
+    const hourly = HOURLY_CARDS.indexOf(key) >= 0;
     filtered[key] = rows.filter(function (r) {
-      const v = String(r[dateCol] == null ? '' : r[dateCol]);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {            // day rows (360 NK): keep the IST day if it overlaps the range
-        const dayStart = new Date(v + 'T00:00:00+05:30');
-        const dayEnd = new Date(dayStart.getTime() + 86400000);
-        return dayEnd > start && dayStart <= end;
-      }
-      const d = new Date(v);
-      return !isNaN(d) && d >= start && d <= end;
+      const d = new Date(String(r[dateCol] == null ? '' : r[dateCol]));
+      if (isNaN(d)) return false;
+      // Hour rows: keep the hour if any part of it is inside the range (Last 9h from 2:14 PM includes the 2 PM hour).
+      if (hourly) return d.getTime() + 3600000 > start.getTime() && d <= end;
+      return d >= start && d <= end;
     });
   });
 

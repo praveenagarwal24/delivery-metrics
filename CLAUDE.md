@@ -197,7 +197,9 @@ Spyne Delivery Metrics dashboard.
   notEmpty(meta) and drops the Total row (11.4 -> 7.8 GB; video_qc_logs has no date key, so final=1 reads all of meta).
   `efficiency.js` runs them for ALL users over the last 3 UTC days, `SETTINGS final = 1` like Metabase, one at a time,
   at most hourly and only on demand (~14.7 GB / ~2.5 s per refresh), then gives each user the rows whose person column
-  (QC / Editor / editor_name / qc / QC) equals their email. Total Efficiency = QC + Editor + Video QC + 360 NK (DA & Autopix
+  (QC / Editor / editor_name / qc / QC) equals their email. Every card is by IST hour (360 NK's DateValue is grouped by hour here,
+  not by day; hours add up to the day within ~0.2%), so the page's Last 9/12/18/24/48 h windows are exact to the hour
+  (an hour partly inside the window is included). Total Efficiency = QC + Editor + Video QC + 360 NK (DA & Autopix
   shown, not added). Checked vs Metabase 2026-11-18: omprakash QC 100.61, Editor 354.44, 360 0.67; DA anoop.rawat 409.44;
   Video dinesh.rawat 547.59; 360 mukesh.koli 151.5 — all equal. **If the dashboard cards change: refresh
   sql/production/cards.json, re-run the tool, commit.** `EFFICIENCY_DATA_SECRET` / `GAS_WEBAPP_URL` are no longer used.
