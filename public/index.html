@@ -1011,6 +1011,42 @@ async function loadAll(){
                 : m;
   }
   state.loading=false; render();
+  if(state.product==="images") checkLive();
+}
+
+/* ---- Images live data: refresh on view + Refresh data button (live.js) ----
+   The server refreshes the ClickHouse copy only when someone views it and it is > 60 min old, or when Refresh data
+   is pressed (15-min cooldown). While a refresh runs, the page shows a note and reloads itself when it finishes. */
+let liveWatch=null;
+async function liveStatus(){
+  try{ const r=await fetch("/api/sheet/status",{cache:"no-store",credentials:"same-origin"}); return r.ok?await r.json():null; }catch(e){ return null; }
+}
+async function checkLive(){
+  const s=await liveStatus();
+  if(s && s.refreshing) watchLive();
+}
+function watchLive(){
+  if(liveWatch) return;
+  state.liveNote="Updating live data from ClickHouse (about 2–3 min)…"; renderSync();
+  const t0=Date.now();
+  liveWatch=setInterval(async function(){
+    const s=await liveStatus();
+    if((s && !s.refreshing) || Date.now()-t0>8*60*1000){
+      clearInterval(liveWatch); liveWatch=null; state.liveNote=null;
+      loadAll();
+    }
+  },10000);
+}
+async function refreshClicked(){
+  if(state.product!=="images"){ loadAll(); return; }
+  let j=null;
+  try{ const r=await fetch("/api/sheet/refresh",{method:"POST",cache:"no-store",credentials:"same-origin"}); j=r.ok?await r.json():null; }catch(e){}
+  if(j && (j.started || j.reason==="running")){ watchLive(); return; }
+  if(j && j.reason==="cooldown"){
+    state.liveNote="Refreshed less than 15 min ago · next manual refresh in "+j.retryInMin+" min"; renderSync();
+    setTimeout(function(){ state.liveNote=null; renderSync(); },8000);
+  }
+  loadAll();
 }
 
 /* Reads the form's response tab back. Columns are matched by header text so it
@@ -3378,7 +3414,8 @@ function renderSync(){
   }
   btn.disabled=state.loading;
   btn.textContent=state.loading?"Refreshing\u2026":"Refresh data";
-  if(state.error) el.innerHTML='<span class="dot err"></span>Sheet unreachable';
+  if(state.liveNote && !state.loading) el.innerHTML='<span class="dot"></span>'+esc(state.liveNote);
+  else if(state.error) el.innerHTML='<span class="dot err"></span>Sheet unreachable';
   else if(state.loading) el.innerHTML='<span class="dot"></span>'+(isRaw()?'Reading the 360 data\u2026':'Reading the workbook\u2026');
   else if(state.synced) el.innerHTML='<span class="dot"></span>Synced '+state.synced.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})+
        ' \u00b7 '+state.synced.toLocaleDateString("en-IN",{day:"numeric",month:"short"});
@@ -4098,7 +4135,7 @@ function downloadCSV(){
   document.body.appendChild(a); a.click(); a.remove();
 }
 
-document.getElementById("refreshBtn").onclick=loadAll;
+document.getElementById("refreshBtn").onclick=refreshClicked;
 /* The masthead condenses once you scroll so the frozen bar stays slim. */
 /* Collapsing the header shortens the page, which can scroll you back above the
    trigger and expand it again - hence the gap between the two thresholds. */
