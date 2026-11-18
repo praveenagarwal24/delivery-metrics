@@ -971,4 +971,35 @@ document.getElementById('note').innerHTML='⚠ <b>Data notes:</b> <b>SUBMITTED o
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));t.classList.add('on');document.getElementById(t.dataset.p).classList.add('on');Object.values(CH).forEach(c=>c.resize());});
 
 preset('today');
+
+// ---------- auto-refresh every 15 min (reload the freshly-rebuilt page, keep the view) ----------
+(function(){
+  var KEY='qc_autoview';
+  try{
+    var v=JSON.parse(sessionStorage.getItem(KEY)||'null');
+    if(v&&v.auto){
+      sessionStorage.removeItem(KEY);
+      if(v.type){curType=v.type;var ts=document.getElementById('typeSel');if(ts)ts.value=v.type;}
+      if(v.sesType){sesType=v.sesType;var se=document.getElementById('sesType');if(se)se.value=v.sesType;}
+      if(v.sesProd){sesProd=v.sesProd;var ps=document.getElementById('sesProd');if(ps)ps.value=v.sesProd;}
+      var hn=document.getElementById('hmNorm');if(hn&&typeof v.hmNorm==='boolean')hn.checked=v.hmNorm;
+      var opt=v.label?[].slice.call(document.querySelectorAll('.dr-opt')).filter(function(o){return o.textContent.trim()===v.label;})[0]:null;
+      if(opt){preset(opt.dataset.preset);}
+      else if(v.cstart&&v.cend){applyRange(v.cstart,v.cend,v.label);}
+      if(v.tab){var tb=document.querySelector('.tab[data-p="'+v.tab+'"]');if(tb)tb.click();}
+      if(typeof v.scroll==='number')setTimeout(function(){window.scrollTo(0,v.scroll);},60);
+    }
+  }catch(e){}
+  function save(){
+    try{
+      var pane=document.querySelector('.tab.on');
+      sessionStorage.setItem(KEY,JSON.stringify({auto:true,
+        tab:pane?pane.dataset.p:null, cstart:cstart, cend:cend,
+        label:(document.getElementById('drLabel')||{}).textContent||'',
+        type:curType, sesType:sesType, sesProd:sesProd,
+        hmNorm:!!(document.getElementById('hmNorm')||{}).checked, scroll:window.scrollY}));
+    }catch(e){}
+  }
+  setInterval(function(){ save(); location.reload(); }, 15*60*1000);
+})();
 </script></body></html>
