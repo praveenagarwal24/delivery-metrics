@@ -156,6 +156,12 @@
   <div id="user-badge">
     <img id="user-avatar" src="" alt="">
     <span id="user-email"></span>
+    <form id="view-as" style="display:none;align-items:center;gap:6px" onsubmit="event.preventDefault();setViewAs(document.getElementById('view-as-input').value)">
+      <input id="view-as-input" type="email" list="view-as-recent" placeholder="View as… user@spyne.ai" style="padding:5px 8px;border-radius:6px;border:1px solid #ccc;font-size:12px;min-width:200px">
+      <datalist id="view-as-recent"></datalist>
+      <button type="submit" style="font-size:12px">View</button>
+      <button type="button" id="view-as-me" style="font-size:12px;display:none" onclick="setViewAs('')">Back to me</button>
+    </form>
     <span id="last-synced"></span>
     <button id="signout" onclick="handleSignOut()">Sign out</button>
   </div>
@@ -257,6 +263,7 @@ window.onload = function () {
       document.getElementById('user-avatar').src = me.picture || '';
       document.getElementById('user-email').textContent = me.email || '';
       document.getElementById('user-badge').style.display = 'flex';
+      if (me.isAdmin) { document.getElementById('view-as').style.display = 'flex'; fillRecent(); }
     })
     .catch(function () {});
   loadData();
@@ -269,10 +276,30 @@ function handleSignOut() {
   window.location.href = '/api/auth/logout';
 }
 
+// Admin "View as": the server only honours ?as= for admins (EFFICIENCY_ADMINS); everyone else gets their own data.
+let viewAs = '';
+function recentList() { try { return JSON.parse(localStorage.getItem('eff-view-as') || '[]'); } catch (e) { return []; } }
+function fillRecent() {
+  document.getElementById('view-as-recent').innerHTML = recentList().map(function (e) { return '<option value="' + e.replace(/"/g, '') + '">'; }).join('');
+}
+function setViewAs(email) {
+  viewAs = String(email || '').trim().toLowerCase();
+  if (viewAs) {
+    try { const l = recentList().filter(function (x) { return x !== viewAs; }); l.unshift(viewAs); localStorage.setItem('eff-view-as', JSON.stringify(l.slice(0, 15))); } catch (e) {}
+    fillRecent();
+  }
+  document.getElementById('view-as-input').value = viewAs;
+  document.getElementById('view-as-me').style.display = viewAs ? 'inline-block' : 'none';
+  document.querySelector('header .sub').textContent = viewAs ? 'Viewing ' + viewAs + ' (admin view)' : 'Your own QC, editing and video efficiency data';
+  document.getElementById('gate').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+  loadData();
+}
+
 function loadData() {
   const errEl = document.getElementById('gate-error');
   errEl.style.display = 'none';
-  fetch(DATA_URL)
+  fetch(DATA_URL + (viewAs ? '?as=' + encodeURIComponent(viewAs) : ''))
     .then(function (r) {
       // Session gone (expired, or the server restarted): sign in again and come back here.
       if (r.status === 401) { window.location.href = '/api/auth/login'; throw new Error('signed out'); }

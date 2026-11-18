@@ -27,6 +27,10 @@ function mountPrivate(app, config) {
   const GAS_WEBAPP_URL = String(config.GAS_WEBAPP_URL || DEFAULT_GAS);
   const SECRET = String(config.EFFICIENCY_DATA_SECRET || '');
   if (!SECRET) console.warn('[efficiency] EFFICIENCY_DATA_SECRET not set — /api/data will return 500 until it is');
+  // Admins may view any Spyne user's data ("View as"). APP_SECRETS EFFICIENCY_ADMINS (comma-separated) overrides the default.
+  const ADMINS = new Set(String(config.EFFICIENCY_ADMINS || 'ranbir.manoranjan@spyne.ai')
+    .split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean));
+  const isAdmin = function (email) { return !!email && ADMINS.has(String(email).toLowerCase()); };
 
   app.get([BASE, BASE + '/', BASE + '/index.html'], function (req, res) {
     res.set('Cache-Control', 'no-store').sendFile(PAGE);
@@ -34,7 +38,7 @@ function mountPrivate(app, config) {
 
   app.get(BASE + '/api/me', function (req, res) {
     const u = (req.session && req.session.user) || {};
-    res.set('Cache-Control', 'no-store').json({ email: u.email || '', picture: u.picture || '' });
+    res.set('Cache-Control', 'no-store').json({ email: u.email || '', picture: u.picture || '', isAdmin: isAdmin(u.email) });
   });
 
   app.get(BASE + '/api/data', async function (req, res) {
@@ -44,9 +48,18 @@ function mountPrivate(app, config) {
       console.error('[efficiency] EFFICIENCY_DATA_SECRET is not set; cannot fetch data');
       return res.status(500).json({ error: 'Data service is not configured.' });
     }
+    // Admin "View as": ?as=<spyne email>. Everyone else always gets their own data.
+    let target = email;
+    const as = String(req.query.as || '').trim().toLowerCase();
+    if (as && as !== String(email).toLowerCase()) {
+      if (!isAdmin(email)) return res.status(403).json({ error: 'Only admins can view other users.' });
+      if (!/^[a-z0-9._%+-]+@(spyne\.ai|spyne\.co\.in)$/.test(as)) return res.status(400).json({ error: 'Enter a spyne.ai or spyne.co.in email.' });
+      target = as;
+      console.log('[efficiency] admin ' + email + ' viewed ' + as);
+    }
     try {
       const url = GAS_WEBAPP_URL
-        + '?email=' + encodeURIComponent(email)
+        + '?email=' + encodeURIComponent(target)
         + '&secret=' + encodeURIComponent(SECRET);
       const r = await fetch(url, { redirect: 'follow' });
       const body = await r.text();
