@@ -164,6 +164,17 @@ function csvCell(v) {
 function mount(app, config, helpers) {
   const live = helpers.live;
 
+  // This URL belongs to the Metabase 1093 replica. Served explicitly (before express.static), so no other
+  // file under public/ (e.g. a public/production-dashboard/ folder) can ever take /production-dashboard over.
+  const PAGE_FILE = path.join(__dirname, 'public', 'production-dashboard.html');
+  app.get([BASE, BASE + '/', BASE + '/index.html', BASE + '.html'], function (req, res) {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(PAGE_FILE);
+  });
+  if (fs.existsSync(path.join(__dirname, 'public', 'production-dashboard'))) {
+    console.warn('[production] public/production-dashboard/ exists but ' + BASE + ' is reserved for the Metabase 1093 replica; that folder is not served at this URL.');
+  }
+
   function parseValues(req) {
     try { const v = JSON.parse(String(req.query.p || '{}')); return v && typeof v === 'object' ? v : {}; }
     catch (e) { return {}; }

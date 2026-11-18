@@ -296,3 +296,6 @@ Spyne Delivery Metrics dashboard.
   `vinassign.page_access_requests` (page, email; created on boot). Anyone else signed in gets "Request access"; the owner
   (`public/access-production-admin.json`, praveen@spyne.ai) sees an **Access** button on the page to approve / deny /
   revoke / give access directly; takes effect within seconds (cache refresh on decide + every 60 s).
+- **The URL `/production-dashboard` is reserved for this page**: `production.mount` serves it explicitly before
+  `express.static`, so a `public/production-dashboard/` folder (e.g. the Sheet-based attendance page in PR #25) can never
+  take it over — such a page needs its own path.
