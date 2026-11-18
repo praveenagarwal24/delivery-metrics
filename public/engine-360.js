@@ -75,10 +75,22 @@ function rptCloseHrs(r){
   const end = valid(r.fq) || (fs === 'Delivered' && valid(r.fsc)) || start;
   return Math.round((end.getTime() - t0) / 36000) / 100;
 }
+// Tech time per spin_sku_id = In time (minutes): the SKU's age when it entered the 360 QC Pendency
+// VIN Status Below 6h / Above 6h lists, recorded by 360-qc-pendency in qc360.sku_entry (the page
+// passes GET /api/sku-in-time in with setInTime). Live recording began on 18 Nov 2026 (UTC); a SKU
+// created earlier has no Tech value, so periods before that show no Tech. Same rule as the 360
+// Tracker Reports tab.
+let IN_TIME = new Map();
+const TECH_FROM = Date.UTC(2026, 10, 18);
+function techIn(r){
+  const m = r.sku ? IN_TIME.get(r.sku) : null, d = rptRowPeriodDate(r);
+  return m == null || !d || d.getTime() < TECH_FROM ? null : m / 60;   // hours
+}
+function setInTime(rows){ IN_TIME = new Map((rows || []).map(([s, m]) => [String(s), m])); }
 // Extra TAT lines that can be overlaid on the E2E cards. Each one is computed exactly like
-// E2E (same eligible rows, same 6h SLA, same percentile method) but from its own row field.
+// E2E (same eligible rows, same percentile method) but from its own value and SLA.
 const RPT_OVERLAYS = [
-  { id:'tech', label:'Tech',       field:'techTat', color:'#eb6834', dash:'4 3',     mode:'techMode', toggle:'toggleRptTechMode', slaH:RPT_TECH_SLA_H },
+  { id:'tech', label:'Tech',       get:techIn, color:'#eb6834', dash:'4 3',     mode:'techMode', toggle:'toggleRptTechMode', slaH:RPT_TECH_SLA_H },
 ];
 const RPT_OVERLAY_BASES = ['sla_pct','p99_tat_hrs','p95_tat_hrs'];
 const RPT_OVERLAY_FIELDS = RPT_OVERLAYS.flatMap(o => RPT_OVERLAY_BASES.map(b => o.id+'_'+b));
@@ -145,7 +157,7 @@ function rptComputeMetrics(rows){
     if (k.within) within++;
     if (k.tatH != null) tatVals.push(k.tatH);
     if (!k.eligible) continue;
-    for (let i=0;i<RPT_OVERLAYS.length;i++){ const v = r[RPT_OVERLAYS[i].field]; if (typeof v==='number' && v>=0) ovVals[i].push(v); }
+    for (let i=0;i<RPT_OVERLAYS.length;i++){ const v = RPT_OVERLAYS[i].get(r); if (typeof v==='number' && v>=0) ovVals[i].push(v); }
   }
   const main = rptTatStats(tatVals);
   out.sla_pct = tatVals.length ? +((within/tatVals.length)*100).toFixed(2) : null; out.p99_tat_hrs = main.p99; out.p95_tat_hrs = main.p95;
@@ -453,13 +465,13 @@ function slaMissed(allRows, f, periodLabel, granularity, segment, metric){
     over = delivered.filter(r => !rptRowKind(r).within).sort((a,b) => rptRowKind(b).tatH - rptRowKind(a).tatH);
     total = delivered.length; slaH = RPT_SLA_H;
   } else {
-    const withVal = pool.filter(r => RPT_AFF_ELIGIBLE.has((r.fs||'').trim()) && !rptIsPreLive(r) && typeof r.techTat==='number' && r.techTat>=0);
-    over = withVal.filter(r => r.techTat > RPT_TECH_SLA_H).sort((a,b) => b.techTat - a.techTat);
+    const withVal = pool.filter(r => RPT_AFF_ELIGIBLE.has((r.fs||'').trim()) && !rptIsPreLive(r) && techIn(r) != null);
+    over = withVal.filter(r => techIn(r) > RPT_TECH_SLA_H).sort((a,b) => techIn(b) - techIn(a));
     total = withVal.length; slaH = RPT_TECH_SLA_H;
   }
   const rows = over.map(r => ({ vin:r.vin||'', sku:r.sku||'', ent:r.ent||'', tm:r.tm||'', region:r.region||'', status:(r.fs||'').trim(),
     start:rptRowPeriodDate(r), pd:rptValidTs(r.pd), fq:rptValidTs(r.fq),
-    techH: typeof r.techTat==='number' ? r.techTat : null, e2eH: rptRowKind(r).closeH }));
+    techH: techIn(r), e2eH: rptRowKind(r).closeH }));
   return { rows, total, slaH };
 }
 function values(allRows, field){
@@ -470,5 +482,5 @@ function values(allRows, field){
   }
   return [...s].sort();
 }
-global.Engine360 = { prepare, compute, issues, top5, slaMissed, values, ISS_SEP, version: '2026-11-17a' };
+global.Engine360 = { prepare, compute, issues, top5, slaMissed, values, setInTime, ISS_SEP, version: '2026-11-18a' };
 })(window);
