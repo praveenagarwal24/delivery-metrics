@@ -5,8 +5,10 @@
  *
  * The Images lanes used to read Google Sheet tabs that an Apps Script filled once a day from Metabase cards
  * 12998 / 13001 / 13000 / 13272. This module runs the same SQL (sql/<tab>.sql) read-only on ClickHouse, keeps the
- * last good result in memory and refreshes it every 15 minutes, one query at a time (each takes ~15-40 s and scans
- * 4 months, so it must never run per page view). The page reads /api/sheet/<tab> in the same table shape Google's
+ * last good result in memory and refreshes it ON VIEW (2026-11-18, after the infra load report: was every 15 min, 24/7,
+ * ~120 runs/day, 5-13 GB each): a refresh starts only when someone opens the dashboard and the copy is older than
+ * 60 min (or missing), or when someone presses Refresh data (15-min cooldown). One refresh at a time, one query at a
+ * time; failed tabs are retried on a later view, at most every 10 min. Nights/weekends with no viewers cost nothing. The page reads /api/sheet/<tab> in the same table shape Google's
  * gviz endpoint returns, and falls back to the sheet if this copy isn't ready.
  *
  * Needs CLICKHOUSE_URL / CLICKHOUSE_USER / CLICKHOUSE_PASSWORD in APP_SECRETS; without them configured() is false,
@@ -17,8 +19,9 @@ const fs = require('fs');
 const path = require('path');
 
 const MIN = 60 * 1000;
-const REFRESH_MS = 15 * MIN;
-const RETRY_MS = 2 * MIN;
+const STALE_MS = 60 * MIN;          // a view refreshes data older than this
+const MANUAL_COOLDOWN_MS = 15 * MIN; // Refresh data button: at most one forced refresh per 15 min
+const RETRY_MS = 10 * MIN;           // a tab that failed is retried on a later view, not sooner than this
 const STAGING_REFRESH_MS = 60 * MIN;
 // Staging test ended 2026-11-02 (promoted to sql/): sql/staging/ is now the same logic as sql/, so it is not queried;
 // /staging is served from the live tabs. Set true again when a new test goes into sql/staging/.
@@ -113,23 +116,46 @@ function refreshTabs(config, tabs) {
   return refreshing;
 }
 
-// Every 15 min refresh all tabs; when some fail, retry just those after 2 min (the rest keep their copy).
+// No timer: refreshes are started by ensureFresh() (page views) and refreshNow() (Refresh data button).
+let lastStart = 0;          // when the last refresh began
+let lastManual = 0;         // when the last forced refresh began
+let lastAttempt = {};       // tab -> when it was last tried
 function start(config) {
   if (!configured(config)) {
     console.warn('[live] CLICKHOUSE_* not in APP_SECRETS: the Images tab keeps reading the Google Sheet');
     return;
   }
-  let nextFull = 0;
-  let nextStaging = 0;
-  const loop = function (tabs) {
-    if (Date.now() >= nextFull) { tabs = TABS; nextFull = Date.now() + REFRESH_MS; }
-    if (STAGING_ENABLED && Date.now() >= nextStaging) { tabs = tabs.concat(STAGING_TABS); nextStaging = Date.now() + STAGING_REFRESH_MS; }
-    refreshTabs(config, tabs).then(function (failed) {
-      failed = failed.filter(function (t) { return STAGING_TABS.indexOf(t) < 0; });   // staging waits for its next hour
-      setTimeout(function () { loop(failed); }, failed.length ? RETRY_MS : Math.max(0, nextFull - Date.now()));
-    });
-  };
-  loop(TABS);
+  console.log('[live] refresh on view: data older than ' + (STALE_MS / MIN) + ' min is refreshed when someone opens the dashboard');
+}
+function staleTabs() {
+  const now = Date.now();
+  return TABS.filter(function (t) {
+    const c = cache[t];
+    const old = !c || now - c.at > STALE_MS;
+    return old && (!lastAttempt[t] || now - lastAttempt[t] > RETRY_MS);
+  });
+}
+function kick(config, tabs, why) {
+  if (!tabs.length || refreshing) return false;
+  lastStart = Date.now();
+  tabs.forEach(function (t) { lastAttempt[t] = lastStart; });
+  console.log('[live] refresh (' + why + '): ' + tabs.join(', '));
+  refreshTabs(config, tabs).catch(function () {});
+  return true;
+}
+// Page view: refresh in the background if any tab is older than 60 min (or missing). Never blocks the request.
+function ensureFresh(config) {
+  if (!configured(config)) return false;
+  return kick(config, staleTabs(), 'view');
+}
+// Refresh data button: refresh everything unless one is running or the last forced one was < 15 min ago.
+function refreshNow(config) {
+  if (!configured(config)) return { started: false, reason: 'not configured' };
+  if (refreshing) return { started: false, reason: 'running' };
+  const wait = lastManual + MANUAL_COOLDOWN_MS - Date.now();
+  if (wait > 0) return { started: false, reason: 'cooldown', retryInMin: Math.ceil(wait / MIN) };
+  lastManual = Date.now();
+  return { started: kick(config, TABS.slice(), 'manual'), reason: 'started' };
 }
 
 // The gviz-shaped table for a tab: all rows, only one source_set's rows, or just the columns (limit 0).
@@ -144,9 +170,9 @@ function table(tab, opts) {
 }
 
 function status() {
-  const s = { refreshing: !!refreshing, lastError: lastError, tabs: {} };
+  const s = { refreshing: !!refreshing, lastError: lastError, lastStart: lastStart ? new Date(lastStart).toISOString() : null, tabs: {} };
   ALL_TABS.forEach(function (t) { s.tabs[t] = cache[t] ? { updated: new Date(cache[t].at).toISOString(), rows: cache[t].rows.length } : null; });
   return s;
 }
 
-module.exports = { TABS: TABS, STAGING_TABS: STAGING_TABS, ALL_TABS: ALL_TABS, configured: configured, start: start, table: table, status: status, runClickHouse: runClickHouse };
+module.exports = { TABS: TABS, STAGING_TABS: STAGING_TABS, ALL_TABS: ALL_TABS, configured: configured, start: start, table: table, status: status, runClickHouse: runClickHouse, ensureFresh: ensureFresh, refreshNow: refreshNow };

@@ -667,6 +667,12 @@ app.get('/api/cost', async function (req, res) {
 
 /* ----- Images tab live from ClickHouse: replaces the once-a-day Google Sheet tabs (authenticated) ----- */
 
+// Refresh data button: force a refresh of the live tabs (15-min cooldown, one at a time). The page then polls /status.
+app.post('/api/sheet/refresh', function (req, res) {
+  res.set('Cache-Control', 'no-store');
+  res.json(live.refreshNow(config));
+});
+
 app.get('/api/sheet/status', function (req, res) {
   res.set('Cache-Control', 'no-store');
   res.json(Object.assign({ configured: live.configured(config) }, live.status()));
@@ -677,6 +683,7 @@ app.get('/api/sheet/status', function (req, res) {
 app.get('/api/sheet/:tab', function (req, res) {
   res.set('Cache-Control', 'no-store');
   if (live.ALL_TABS.indexOf(req.params.tab) < 0) return res.status(404).json({ error: 'Not a live tab.' });
+  live.ensureFresh(config);   // refresh on view: starts a background refresh if this data is > 60 min old
   const t = live.table(req.params.tab, {
     sourceSet: typeof req.query.source === 'string' ? req.query.source : null,
     limit0: req.query.limit === '0'

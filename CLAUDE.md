@@ -47,7 +47,11 @@ Spyne Delivery Metrics dashboard.
 
 - `live.js` runs `sql/images_vin.sql`, `images_rt.sql`, `images_region.sql`,
   `images_pipeline.sql` (the SQL of Metabase cards 12998 / 13001 / 13000 / 13272)
-  read-only on ClickHouse every 15 minutes, one at a time, and serves the copy at
+  read-only on ClickHouse **on view** (since 2026-11-18, after an infra report: the old 15-min 24/7 loop was ~120 runs/day,
+  5-13 GB each, ~16% of evening cluster memory): a refresh starts only when someone opens the dashboard and the copy is
+  > 60 min old (or missing), or presses **Refresh data** (`POST /api/sheet/refresh`, 15-min cooldown); one refresh and
+  one query at a time; a failed tab is retried on a later view, at most every 10 min. No timer, so no runs without
+  viewers. Next steps agreed with infra: recompute only open periods; ask DevOps for a materialized sku_timeline. Serves the copy at
   `/api/sheet/<tab>` in Google's gviz table shape. `/api/sheet/status` shows
   when each tab last refreshed and the last error.
 - The page reads those four tabs from the server and falls back to the Google
