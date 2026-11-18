@@ -1490,14 +1490,19 @@ function top5HTML(){
    above. The search only redraws the table body, so typing keeps focus. */
 const SLAM_MAX = 300;
 const SLAM_HEAD = ['VIN','spin_sku_id','Enterprise','Team','Region','Status','created_on','In time','E2E (h)'];
-// SLA Risk cross-reference: sku_ids flagged by 360-qc-pendency (non-repeat SKUs that reached 5h while
-// qc_unassigned). Fetched once; an SLA-missed row is red only when its spin_sku_id is in this set.
-let SLAM_RISK = new Set(), slamRiskLoaded = false;
+// SLA Risk cross-reference: sku_ids flagged by 360-qc-pendency (fresh SKUs whose In time was 5h+, i.e.
+// they came to QC late). Fetched once; an SLA-missed row is red only when its spin_sku_id is in this set.
+// In time per spin_sku_id (minutes): the SKU's age when it reached the QC queue ready, recorded by
+// 360-qc-pendency (qc360.sku_entry) for fresh SKUs since 17 Nov 2026. Missing/null = not recorded.
+let SLAM_RISK = new Set(), SLAM_IN_TIME = new Map(), slamRiskLoaded = false;
 function slamLoadRisk(){
   if (slamRiskLoaded) return; slamRiskLoaded = true;
+  const redraw = () => { const d = slamData(), b = document.getElementById('slaBody'); if (d && b) b.innerHTML = slamBodyHTML(d); };
   fetch('https://360-qc-pendency.spyne.ai/api/sla-risk-skus')
-    .then(r => r.json()).then(j => { SLAM_RISK = new Set((j.skus || []).map(String));
-      const d = slamData(), b = document.getElementById('slaBody'); if (d && b) b.innerHTML = slamBodyHTML(d); })
+    .then(r => r.json()).then(j => { SLAM_RISK = new Set((j.skus || []).map(String)); redraw(); })
+    .catch(() => {});
+  fetch('https://360-qc-pendency.spyne.ai/api/sku-in-time')
+    .then(r => r.json()).then(j => { SLAM_IN_TIME = new Map((j.rows || []).map(([s, m]) => [String(s), m])); redraw(); })
     .catch(() => {});
 }
 function slamData(){
@@ -1518,7 +1523,7 @@ function slamFmt(d){
 const slamHHMM = h => { if (h == null || !isFinite(h)) return ''; const m = Math.round(h * 60); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
 function slamVals(r){
   return [r.vin, r.sku, r.ent, r.tm, r.region, r.status, slamFmt(r.start),
-          r.e2eH!=null ? slamHHMM(r.e2eH) : 'open',          // In time = E2E hours as H:MM
+          SLAM_IN_TIME.get(r.sku) != null ? slamHHMM(SLAM_IN_TIME.get(r.sku) / 60) : '—',   // In time: age on reaching QC (recorded from 17 Nov)
           r.e2eH!=null ? r.e2eH.toFixed(2) : 'open'];        // E2E (h)
 }
 function slamFiltered(rows){
