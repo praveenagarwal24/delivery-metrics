@@ -26,7 +26,28 @@ const MAX_PARALLEL = 3;
 
 let DASH = null;
 function dash() {
-  if (!DASH) DASH = JSON.parse(fs.readFileSync(path.join(__dirname, 'sql', 'production', 'cards.json'), 'utf8'));
+  if (!DASH) {
+    DASH = JSON.parse(fs.readFileSync(path.join(__dirname, 'sql', 'production', 'cards.json'), 'utf8'));
+    // sql/production/optimized.json: { cardId: { sql, proof } } — query-doctor rewrites proven to
+    // return exactly the same rows as the Metabase SQL. Kept apart from cards.json so a re-snapshot
+    // doesn't wipe them; {{tags}} / [[optional]] blocks in them work the same way.
+    const op = path.join(__dirname, 'sql', 'production', 'optimized.json');
+    if (fs.existsSync(op)) {
+      const o = JSON.parse(fs.readFileSync(op, 'utf8'));
+      Object.keys(o).forEach(function (id) {
+        const c = DASH.cards[id];
+        if (!c || !o[id] || !o[id].sql) return;
+        // proven against this exact Metabase SQL only: if a re-snapshot changed the card, run the new Metabase SQL
+        if (o[id].metabase_sql_md5 && o[id].metabase_sql_md5 !== require('crypto').createHash('md5').update(c.sql).digest('hex')) {
+          console.warn('[production] card ' + id + ' changed in Metabase; optimized SQL ignored until re-proven');
+          return;
+        }
+        c.sql_metabase = c.sql; c.sql = o[id].sql; c.optimized = true;
+        // tag_cols: a field filter's column under the name the rewrite gives it (e.g. a subquery alias)
+        Object.keys(o[id].tag_cols || {}).forEach(function (t) { if (c.tags && c.tags[t]) c.tags[t] = Object.assign({}, c.tags[t], { col: o[id].tag_cols[t] }); });
+      });
+    }
+  }
   return DASH;
 }
 
