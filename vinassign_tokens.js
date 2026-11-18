@@ -63,6 +63,15 @@ async function ensureTable(config) {
   const p = getPool(config);
   if (!p) return;
   await p.query('CREATE SCHEMA IF NOT EXISTS vinassign');
+  // Per-page access requests for other pages (e.g. /production-dashboard): page + email.
+  await p.query(
+    'CREATE TABLE IF NOT EXISTS vinassign.page_access_requests (' +
+    ' page text NOT NULL, email text NOT NULL,' +
+    " name text, status text NOT NULL DEFAULT 'pending'," +
+    ' requested_at timestamptz DEFAULT now(),' +
+    ' decided_at timestamptz, decided_by text,' +
+    ' PRIMARY KEY (page, email))'
+  );
   await p.query(
     'CREATE TABLE IF NOT EXISTS vinassign.tokens (' +
     ' email text PRIMARY KEY,' +
@@ -168,4 +177,47 @@ async function saveToken(config, email, role, token, userId) {
   );
 }
 
-module.exports = { configured, ensureTable, getTokens, saveToken, requestAccess, decideRequest, listRequests, loadApproved };
+/* ---- generic per-page access (page_access_requests) ---- */
+async function pageRequest(config, page, email, name) {
+  const p = getPool(config);
+  if (!p || !email) throw new Error('RDS not configured');
+  await p.query(
+    'INSERT INTO vinassign.page_access_requests (page, email, name, status, requested_at) ' +
+    "VALUES ($1,$2,$3,'pending',now()) " +
+    'ON CONFLICT (page, email) DO UPDATE SET ' +
+    '  name = COALESCE(EXCLUDED.name, vinassign.page_access_requests.name),' +
+    "  status = CASE WHEN vinassign.page_access_requests.status='approved' THEN 'approved' ELSE 'pending' END," +
+    "  requested_at = CASE WHEN vinassign.page_access_requests.status='approved' THEN vinassign.page_access_requests.requested_at ELSE now() END",
+    [page, String(email).toLowerCase(), name || null]
+  );
+}
+// decision: 'approved' | 'denied' | 'revoked' (an admin may also approve an address that never asked = grant).
+async function pageDecide(config, page, email, decision, by) {
+  const p = getPool(config);
+  if (!p || !email) throw new Error('RDS not configured');
+  if (['approved', 'denied', 'revoked'].indexOf(decision) < 0) throw new Error('bad decision');
+  await p.query(
+    'INSERT INTO vinassign.page_access_requests (page, email, status, requested_at, decided_at, decided_by) ' +
+    'VALUES ($1,$2,$3,now(),now(),$4) ' +
+    'ON CONFLICT (page, email) DO UPDATE SET status=$3, decided_at=now(), decided_by=$4',
+    [page, String(email).toLowerCase(), decision, by || null]
+  );
+}
+async function pageList(config, page) {
+  const p = getPool(config);
+  if (!p) return [];
+  const r = await p.query(
+    'SELECT email, name, status, requested_at, decided_at, decided_by FROM vinassign.page_access_requests WHERE page=$1 ' +
+    "ORDER BY (status='pending') DESC, requested_at DESC LIMIT 500", [page]);
+  return r.rows;
+}
+async function pageApproved(config, page) {
+  const p = getPool(config);
+  const s = new Set();
+  if (!p) return s;
+  const r = await p.query("SELECT email FROM vinassign.page_access_requests WHERE page=$1 AND status='approved'", [page]);
+  r.rows.forEach(function (x) { if (x.email) s.add(String(x.email).toLowerCase()); });
+  return s;
+}
+
+module.exports = { pageRequest, pageDecide, pageList, pageApproved, configured, ensureTable, getTokens, saveToken, requestAccess, decideRequest, listRequests, loadApproved };

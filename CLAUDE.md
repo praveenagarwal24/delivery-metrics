@@ -271,3 +271,31 @@ Spyne Delivery Metrics dashboard.
   ~0.5 GB / <0.1 s for 400 SKUs). Same admin access list (pageForPath maps /vin-assign-admin*). To promote: copy the
   card + `segOf` / `loadReported` changes into `vin-assign.html`, without the banner.
 
+
+## Production Dashboard: /production-dashboard (production.js, 2026-11-18)
+
+- Replica of Metabase dashboard **1093** ("Production Dashboard"): all 14 tabs, 66 cards, same grid layout, filters
+  (Date Range — required, default 2025-01-24 as in Metabase — email ID, All Options) and chart types (table, scalar,
+  line/bar/combo, pie, pivot). Page: `public/production-dashboard.html` (Chart.js); `#tab=<metabase tab id>` deep-links a tab.
+- **All SQL stays on the server**: `sql/production/cards.json` is a snapshot (layout, card SQL, filter wiring, viz
+  settings) made by `tools/build_production_cards.py` (needs MB_URL/MB_USER/MB_PASSWORD or `~/.mb.env`). Query-builder
+  cards are stored as the SQL Metabase compiles them to. **If a card changes in Metabase, re-run the script, commit, deploy.**
+- `production.js` fills `{{tags}}` like Metabase's ClickHouse compiler (date range -> `col >= parseDateTimeBestEffort(a)
+  AND col < parseDateTimeBestEffort(b+1d)` UTC; contains -> `positionCaseInsensitiveUTF8` when the tag's
+  `case-sensitive` is false, else `positionUTF8`; `[[optional]]` blocks dropped when a tag inside has no value) and runs it
+  read-only with the container's `CLICKHOUSE_*`, **always with `final = 1`** — Metabase's ClickHouse connection applies
+  FINAL; without it ReplacingMergeTree tables (e.g. `eventila.ai_sku`) return duplicates (16 vs 326 rows). Verified
+  2026-11-18: every card's row count matches Metabase (filtered cards with explicit values too; pivot cards differ only
+  by Metabase's subtotal rows, which the page computes itself).
+- The two cards on Metabase's MySQL `db2-read` (8943 "Studio uses last 12 hrs", 12040 "console_vin_downloader_csv") are
+  broken in Metabase itself (Access denied for `Prod-Metabase-1`); they run as ClickHouse translations (`CH_OVERRIDES` in
+  the build script; same tables exist in `eventila`).
+- **Refresh is manual**: each result is cached in memory per dashcard + filter values until someone presses Refresh
+  (`?refresh=1`); max 3 concurrent ClickHouse queries; results cut at 2,000 rows like Metabase (`?format=csv` = full CSV).
+- **Access**: page `production` (`public/access-production.json`) **plus** runtime approvals in RDS
+  `vinassign.page_access_requests` (page, email; created on boot). Anyone else signed in gets "Request access"; the owner
+  (`public/access-production-admin.json`, praveen@spyne.ai) sees an **Access** button on the page to approve / deny /
+  revoke / give access directly; takes effect within seconds (cache refresh on decide + every 60 s).
+- **The URL `/production-dashboard` is reserved for this page**: `production.mount` serves it explicitly before
+  `express.static`, so a `public/production-dashboard/` folder (e.g. the Sheet-based attendance page in PR #25) can never
+  take it over — such a page needs its own path.
