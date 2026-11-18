@@ -114,6 +114,11 @@
           "href": "https://delivery-metrics.spyne.ai/production-dashboard",
           "desc": "Replica of Metabase dashboard 1093: QC / editing efficiency, pendency, assignment, tool usage, rejects (14 tabs, live from ClickHouse).",
           "page": "production"
+        },
+        {
+          "title": "Query Doctor",
+          "href": "https://query-doctor.spyne.ai/",
+          "desc": "Query Doctor tool."
         }
       ]
     },
