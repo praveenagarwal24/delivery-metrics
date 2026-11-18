@@ -217,6 +217,13 @@ function mount(app, config, helpers) {
       } catch (e) { res.status(500).json({ error: String(e && e.message || e).slice(0, 400) }); }
       return;
     }
+    // ?cached=1 (tab switch / page open): never runs a query; returns the last result or notLoaded.
+    if (req.query.cached === '1') {
+      const key = cacheKey(dc.id, relevantValues(dc, values));
+      if (cache.has(key)) return res.json(cache.get(key));
+      if (inflight.has(key)) { try { return res.json(await inflight.get(key)); } catch (e) { /* fall through */ } }
+      return res.json({ cols: [], rows: [], notLoaded: true });
+    }
     try { res.json(await cardResult(live, config, dc, values, req.query.refresh === '1')); }
     catch (e) { res.status(500).json({ error: String(e && e.message || e).slice(0, 400) }); }
   });

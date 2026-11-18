@@ -38,6 +38,7 @@ input,select{background:var(--card2);color:var(--txt);border:1px solid var(--lin
 .ch .m{color:var(--mut);font-size:11px;white-space:nowrap}
 .ch .ic{color:var(--mut);cursor:pointer;font-size:12px;text-decoration:none;border:1px solid var(--line);border-radius:5px;padding:1px 6px}
 .ch .ic:hover{color:var(--txt)}
+.ch .ic+.ic{margin-left:4px}
 .cb{flex:1;min-height:0;position:relative;padding:0 10px 10px;display:flex;flex-direction:column}
 .cb canvas{width:100%!important}
 .msg{color:var(--mut);margin:auto;text-align:center;padding:10px;font-size:12px}
@@ -158,7 +159,7 @@ function buildFilters(){
   box.appendChild(a);
   const st=document.createElement('div'); st.className='stamp'; st.id='stamp'; box.appendChild(st);
   document.getElementById('applyBtn').onclick=applyFilters;
-  document.getElementById('resetBtn').onclick=()=>{values={};save();buildFilters();reloadTab(false);};
+  document.getElementById('resetBtn').onclick=()=>{values={};save();buildFilters();reloadTab('cached');};
 }
 function wireChips(p){
   const box=document.getElementById('pc_'+p.id), inp=box.querySelector('input');
@@ -189,7 +190,7 @@ function applyFilters(){
 function buildTabs(){
   const el=document.getElementById('tabs');
   el.innerHTML=META.tabs.map(t=>'<div class="tab'+(t.id===curTab?' on':'')+'" data-t="'+t.id+'">'+esc(t.name)+'</div>').join('');
-  el.querySelectorAll('.tab').forEach(x=>x.onclick=()=>{curTab=+x.dataset.t;save();history.replaceState(null,'','#tab='+curTab);buildTabs();showTab(false);});
+  el.querySelectorAll('.tab').forEach(x=>x.onclick=()=>{curTab=+x.dataset.t;save();history.replaceState(null,'','#tab='+curTab);buildTabs();showTab('cached');});
 }
 function tabCards(){return META.dashcards.filter(d=>d.tab===curTab).sort((a,b)=>a.row-b.row||a.col-b.col);}
 function showTab(refresh){
@@ -200,16 +201,32 @@ function showTab(refresh){
     const el=document.createElement('div'); el.className='card'; el.id='dc'+dc.id;
     el.style.gridColumn=(dc.col+1)+' / span '+dc.w; el.style.gridRow=(dc.row+1)+' / span '+dc.h;
     el.innerHTML='<div class="ch"><div class="t" title="'+esc(viz['card.title']||card.name)+'">'+esc(viz['card.title']||card.name)+'</div><span class="m"></span>'
-      +'<a class="ic" title="Download CSV (full result)" href="#">CSV</a></div><div class="cb"><div class="spin"></div></div>';
-    el.querySelector('.ic').onclick=e=>{e.preventDefault();location.href=cardUrl(dc,false)+'&format=csv';};
+      +'<a class="ic rf" title="Re-run this card now" href="#">↻</a><a class="ic csv" title="Download CSV (full result)" href="#">CSV</a></div><div class="cb"><div class="spin"></div></div>';
+    el.querySelector('.csv').onclick=e=>{e.preventDefault();location.href=cardUrl(dc,false)+'&format=csv';};
+    el.querySelector('.rf').onclick=e=>{e.preventDefault();refreshCard(dc);};
     g.appendChild(el);
   });
   loadCards(refresh);
 }
 function reloadTab(refresh){showTab(refresh);}
-function cardUrl(dc,refresh){
+// mode: 'cached' = show last result only (never runs a query), true = re-run now, false = run if not cached
+function cardUrl(dc,mode){
   const v={}; Object.values(dc.params||{}).forEach(pid=>{if(values[pid]!=null)v[pid]=values[pid];});
-  return '/production-dashboard/api/card/'+dc.id+'?p='+encodeURIComponent(JSON.stringify(v))+(refresh?'&refresh=1':'');
+  return '/production-dashboard/api/card/'+dc.id+'?p='+encodeURIComponent(JSON.stringify(v))+(mode==='cached'?'&cached=1':mode?'&refresh=1':'');
+}
+async function fetchCard(dc,mode){
+  try{
+    const r=await fetch(cardUrl(dc,mode),{credentials:'same-origin'});
+    if(r.status===401){location.reload();return null;}
+    const j=await r.json();
+    if(!r.ok&&!j.cols) throw new Error(j.error||('HTTP '+r.status));
+    render(dc,j); return j;
+  }catch(e){render(dc,{error:e.message,cols:[],rows:[]});return null;}
+}
+async function refreshCard(dc){
+  const el=document.getElementById('dc'+dc.id); if(!el) return;
+  el.querySelector('.cb').innerHTML='<div class="spin"></div>';
+  await fetchCard(dc,true);
 }
 async function loadCards(refresh){
   const list=tabCards(); const btn=document.getElementById('refreshBtn'); btn.disabled=true;
@@ -217,14 +234,8 @@ async function loadCards(refresh){
   async function worker(){
     while(i<list.length){
       const dc=list[i++];
-      try{
-        const r=await fetch(cardUrl(dc,refresh),{credentials:'same-origin'});
-        if(r.status===401){location.reload();return;}
-        const j=await r.json();
-        if(!r.ok&&!j.cols) throw new Error(j.error||('HTTP '+r.status));
-        render(dc,j);
-        if(j.at&&(!oldest||j.at<oldest))oldest=j.at;
-      }catch(e){render(dc,{error:e.message,cols:[],rows:[]});}
+      const j=await fetchCard(dc,refresh);
+      if(j&&j.at&&(!oldest||j.at<oldest))oldest=j.at;
     }
   }
   await Promise.all([worker(),worker(),worker(),worker()]);
@@ -238,6 +249,7 @@ function render(dc,res){
   const card=META.cards[dc.card_id], viz=Object.assign({},card.viz,dc.viz);
   const body=el.querySelector('.cb'), meta=el.querySelector('.m');
   if(charts[dc.id]){charts[dc.id].destroy();delete charts[dc.id];}
+  if(res.notLoaded){body.innerHTML='<div class="msg">Not loaded yet — press ↻ Refresh (top) or ↻ on this card</div>';meta.textContent='';return;}
   if(res.error){body.innerHTML='<div class="msg err">'+esc(res.error)+'</div>';meta.textContent='';return;}
   meta.textContent=res.at?new Date(res.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+(res.ms!=null?' · '+(res.ms/1000).toFixed(1)+'s':''):'';
   meta.title=res.at?'Ran '+new Date(res.at).toLocaleString('en-IN'):'';
@@ -400,7 +412,7 @@ function closeAccess(){document.getElementById('accModal').classList.remove('on'
   document.getElementById('who').textContent=META.user||'';
   if(META.isAdmin){const b=document.getElementById('accessBtn');b.style.display='';b.onclick=()=>{document.getElementById('accModal').classList.add('on');loadAccess();};loadAccess();}
   if(!META.configured){document.getElementById('grid').innerHTML='<div class="msg err" style="grid-column:1/-1">ClickHouse is not configured on the server.</div>';return;}
-  buildFilters(); buildTabs(); showTab(false);
+  buildFilters(); buildTabs(); showTab('cached');
   document.getElementById('refreshBtn').onclick=()=>showTab(true);
   document.getElementById('accModal').onclick=e=>{if(e.target.id==='accModal')closeAccess();};
 })();
