@@ -188,17 +188,22 @@ Spyne Delivery Metrics dashboard.
 - **Sign-in:** open to `@spyne.ai` + `@spyne.co.in` (`GUIDELINES_DOMAINS`), **no per-user list** — like Delivery
   Guidelines. A non-full-access user (e.g. any `@spyne.co.in`) who signs in here gets a session limited to this
   page (`efficiencyOnly`, confined the same way `guidelinesOnly` is). Full-access users can also open it.
-- **Data (server-to-server):** the page has no Google token. `/api/data` sends the signed-in user's
-  Google-verified **email** plus a shared secret to the Apps Script web app (`GAS_WEBAPP_URL`, default the known
-  `…/exec`), which checks the secret and returns that user's rows. Config: **`EFFICIENCY_DATA_SECRET`** (APP_SECRETS,
-  required — without it `/api/data` returns 500) must match the Apps Script's `EFFICIENCY_DATA_SECRET` Script Property.
-  The Apps Script's old `?token=` path is unchanged. This app discards Google tokens at login, so token-forwarding is not used.
-- **Editor Efficiency card** (2026-11-18): not in the Apps Script feed, so `efficiency.js` adds `data.editor_efficiency` from
-  `sql/efficiency_editor.sql` (Metabase card 6457 logic, all editors, last 49 h; ~3 GB / ~2.5 s) — one run per 30 min, only on
-  demand, cached and sliced per email. Included in Total Efficiency. If card 6457 changes, update that file.
+- **Data (2026-11-18, ClickHouse, no Apps Script / Google Sheet):** the 5 cards of the **Efficiency tab of Metabase
+  dashboard 1093** — QC 6480, Editor 6457, Data Annotation & Autopix 6450, Video QC 6454, 360 QC NK 9258. Their SQL is
+  `sql/efficiency/*.sql`, **generated** by `tools/build_efficiency_sql.py` from the dashboard snapshot
+  `sql/production/cards.json` (same filter filling as `production.js` buildSql; email left empty; date placeholders
+  1999-01-01 / 1999-01-03). Two proven cost fixes (same rows as the originals, all users, 2026-11-18): Editor reads
+  image_reedit once for its 4 re-edit reasons, only for the window's images (9.8 -> 2.8 GB/day); Video uses
+  notEmpty(meta) and drops the Total row (11.4 -> 7.8 GB; video_qc_logs has no date key, so final=1 reads all of meta).
+  `efficiency.js` runs them for ALL users over the last 3 UTC days, `SETTINGS final = 1` like Metabase, one at a time,
+  at most hourly and only on demand (~14.7 GB / ~2.5 s per refresh), then gives each user the rows whose person column
+  (QC / Editor / editor_name / qc / QC) equals their email. Total Efficiency = QC + Editor + Video QC + 360 NK (DA & Autopix
+  shown, not added). Checked vs Metabase 2026-11-18: omprakash QC 100.61, Editor 354.44, 360 0.67; DA anoop.rawat 409.44;
+  Video dinesh.rawat 547.59; 360 mukesh.koli 151.5 — all equal. **If the dashboard cards change: refresh
+  sql/production/cards.json, re-run the tool, commit.** `EFFICIENCY_DATA_SECRET` / `GAS_WEBAPP_URL` are no longer used.
 - **Admin "View as"** (2026-11-18): `EFFICIENCY_ADMINS` (APP_SECRETS, comma-separated; default ranbir.manoranjan@spyne.ai) may
-  call `/api/data?as=<spyne email>` (page shows a View-as box for them); the server sends that email to the Apps Script
-  instead of their own and logs `[efficiency] admin X viewed Y`. Non-admins get 403 for `?as=`.
+  call `/api/data?as=<spyne email>` (page shows a View-as box for them) and get that person's rows; logged as
+  `[efficiency] admin X viewed Y`. Non-admins get 403 for `?as=`.
 
 ## VIN Migration: /vin-migration (vinmig.js, vinmig/page.html)
 

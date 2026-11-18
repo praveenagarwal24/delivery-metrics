@@ -197,11 +197,11 @@
 
   <div class="total-eff">
     <span class="value" id="total-eff-value">0</span>
-    <span class="label">Total Efficiency (QC + Editor + 360 NK + Video QC, selected range)</span>
+    <span class="label">Total Efficiency (QC + Editor + Video QC + 360 NK, selected range)</span>
   </div>
 
   <div id="cards"></div>
-  <div class="refresh-note">Data refreshes automatically every 15 minutes. Only the last 48 hours are available.</div>
+  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated hourly. Only the last 48 hours are available; 360 NK is per day.</div>
 </main>
 
 <script>
@@ -209,38 +209,40 @@
 // /api/data passes your Google sign-in on to the data service and returns its reply as-is.
 const DATA_URL = '/production-efficiency-userwise/api/data';
 
+// The Efficiency tab of Metabase dashboard 1093, same order. Data: this server's ClickHouse run of those cards
+// (efficiency.js), refreshed at most hourly. Keys must match efficiency.js CARDS.
 const CARD_TITLES = {
   qc_efficiency: 'QC Efficiency',
   editor_efficiency: 'Editor Efficiency',
-  editor_tool_image_count: 'Editor Tool — Image Count',
-  qc_360_nk: '360 QC Efficiency (NK)',
-  video_qc_efficiency: 'Video QC Efficiency'
+  da_autopix: 'Data Annotation & Autopix work',
+  video_qc_efficiency: 'Video QC Efficiency',
+  qc_360_nk: '360 QC Efficiency (NK)'
 };
 
-// Which column is the row timestamp, per card (must match Code.gs DATE_COLUMNS)
+// Which column is the row timestamp, per card (IST; 360 NK is one row per day)
 const DATE_COLUMNS = {
   qc_efficiency: 'Hourly_Date',
   editor_efficiency: 'Hourly_Date',
-  editor_tool_image_count: 'Start_Time',
-  qc_360_nk: 'DateValue',
-  video_qc_efficiency: 'Hourly_Date'
+  da_autopix: 'Start_Time',
+  video_qc_efficiency: 'Hourly_Date',
+  qc_360_nk: 'DateValue'
 };
 
-// Which column feeds "Total Efficiency" — the efficiency cards (QC, Editor, 360 NK, Video QC), not Editor Tool
+// Which column feeds "Total Efficiency": QC, Editor, Video QC, 360 NK (Data Annotation & Autopix is shown, not added)
 const SUM_FIELDS = {
   qc_efficiency: 'Sum_Target',
   editor_efficiency: 'Sum_Target',
-  qc_360_nk: 'Total_Target_Minutes',
-  video_qc_efficiency: 'Sum_Target'
+  video_qc_efficiency: 'Sum_Target',
+  qc_360_nk: 'Total_Target_Minutes'
 };
 
-// Value column to total per-bucket (shown in each card's own header) — includes Editor Tool too
+// Value column to total per card (shown in each card's own header)
 const BUCKET_SUM_FIELD = {
   qc_efficiency: 'Sum_Target',
   editor_efficiency: 'Sum_Target',
-  editor_tool_image_count: 'Duration',
-  qc_360_nk: 'Total_Target_Minutes',
-  video_qc_efficiency: 'Sum_Target'
+  da_autopix: 'Duration',
+  video_qc_efficiency: 'Sum_Target',
+  qc_360_nk: 'Total_Target_Minutes'
 };
 
 let currentFiltered = null; // last filtered dataset, kept so sorting doesn't need to re-filter
@@ -257,7 +259,7 @@ function renderLastSynced() {
   const mins = Math.max(0, Math.round((Date.now() - lastPullAt.getTime()) / 60000));
   const timeStr = lastPullAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const ago = mins < 1 ? 'just now' : mins === 1 ? '1 min ago' : mins + ' min ago';
-  el.textContent = 'Data as of ' + timeStr + ' (' + ago + ')';
+  el.textContent = 'Data as of ' + timeStr + ' (' + ago + ')' + failedNote;
 }
 
 window.onload = function () {
@@ -282,6 +284,7 @@ function handleSignOut() {
 
 // Admin "View as": the server only honours ?as= for admins (EFFICIENCY_ADMINS); everyone else gets their own data.
 let viewAs = '';
+let failedNote = '';   // names of cards whose ClickHouse query failed on the last refresh
 function recentList() { try { return JSON.parse(localStorage.getItem('eff-view-as') || '[]'); } catch (e) { return []; } }
 function fillRecent() {
   document.getElementById('view-as-recent').innerHTML = recentList().map(function (e) { return '<option value="' + e.replace(/"/g, '') + '">'; }).join('');
@@ -321,6 +324,9 @@ function loadData() {
       document.getElementById('app').style.display = 'block';
       rawData = res.data;
       lastPullAt = res.lastPullAt ? new Date(res.lastPullAt) : null;
+      renderLastSynced();
+      failedNote = (res.failed && res.failed.length)
+        ? ' · could not load: ' + res.failed.map(function (k) { return CARD_TITLES[k] || k; }).join(', ') : '';
       renderLastSynced();
       if (!syncTickTimer) syncTickTimer = setInterval(renderLastSynced, 30 * 1000);
       applyPreset(9); // default view: last 9 hours
@@ -366,7 +372,13 @@ function filterAndRender(start, end) {
     const rows = rawData[key] || [];
     const dateCol = DATE_COLUMNS[key];
     filtered[key] = rows.filter(function (r) {
-      const d = new Date(r[dateCol]);
+      const v = String(r[dateCol] == null ? '' : r[dateCol]);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {            // day rows (360 NK): keep the IST day if it overlaps the range
+        const dayStart = new Date(v + 'T00:00:00+05:30');
+        const dayEnd = new Date(dayStart.getTime() + 86400000);
+        return dayEnd > start && dayStart <= end;
+      }
+      const d = new Date(v);
       return !isNaN(d) && d >= start && d <= end;
     });
   });
