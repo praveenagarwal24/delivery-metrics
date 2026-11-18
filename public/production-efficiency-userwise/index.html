@@ -245,6 +245,42 @@ const BUCKET_SUM_FIELD = {
   qc_360_nk: 'Total_Target_Minutes'
 };
 
+// Every card is shown with the same 5 columns, one row per hour x enterprise x person (Sum_Target summed).
+// Source columns per card (from efficiency.js / the Metabase cards). Data Annotation & Autopix has no dealer type.
+const SHOW = {
+  qc_efficiency:       { ent: 'Enterprise', dealer: 'Dealer_type', user: 'QC',          userLabel: 'QC',     val: 'Sum_Target' },
+  editor_efficiency:   { ent: 'Enterprise', dealer: 'Dealer_type', user: 'Editor',      userLabel: 'Editor', val: 'Sum_Target' },
+  da_autopix:          { ent: 'entp_name',  dealer: null,          user: 'editor_name', userLabel: 'Editor', val: 'Duration' },
+  video_qc_efficiency: { ent: 'enterprise', dealer: 'Dealer_type', user: 'qc',          userLabel: 'QC',     val: 'Sum_Target' },
+  qc_360_nk:           { ent: 'Enterprise', dealer: 'Dealer_type', user: 'QC',          userLabel: 'QC',     val: 'Total_Target_Minutes' }
+};
+const HOUR_COL = 'Hour (IST)', VAL_COL = 'Sum_Target';
+// IST hour bucket of a row's timestamp ('...T17:35:00+05:30' -> '...T17:00:00+05:30'); day rows stay a day.
+function hourKey(v) {
+  v = String(v == null ? '' : v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2})/.exec(v);
+  return m ? m[1] + 'T' + m[2] + ':00:00+05:30' : v;
+}
+function simplify(key, rows) {
+  const c = SHOW[key], by = new Map();
+  rows.forEach(function (r) {
+    const h = hourKey(r[DATE_COLUMNS[key]]), ent = r[c.ent] || '', dealer = c.dealer ? (r[c.dealer] || '') : '', user = r[c.user] || '';
+    const k = [h, ent, dealer, user].join('|');
+    let o = by.get(k);
+    if (!o) { o = {}; o[HOUR_COL] = h; o['Enterprise'] = ent; o['Dealer type'] = dealer || '—'; o[c.userLabel] = user; o[VAL_COL] = 0; by.set(k, o); }
+    const v = parseFloat(r[c.val]); if (!isNaN(v)) o[VAL_COL] += v;
+  });
+  return Array.from(by.values()).sort(function (a, b) { return a[HOUR_COL] < b[HOUR_COL] ? -1 : a[HOUR_COL] > b[HOUR_COL] ? 1 : 0; });
+}
+function fmt1(v) { const n = parseFloat(v); return isNaN(n) ? v : n.toFixed(1); }
+function formatHour(v) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) {
+    return new Date(v + 'T00:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) + ' (whole day)';
+  }
+  return formatIST(v);
+}
+
 let currentFiltered = null; // last filtered dataset, kept so sorting doesn't need to re-filter
 let sortState = {}; // { cardKey: { col, dir } }
 
@@ -390,8 +426,9 @@ function filterAndRender(start, end) {
       if (!isNaN(v)) totalEff += v;
     });
   });
-  document.getElementById('total-eff-value').textContent = totalEff.toFixed(2);
+  document.getElementById('total-eff-value').textContent = totalEff.toFixed(1);
 
+  Object.keys(filtered).forEach(function (key) { filtered[key] = simplify(key, filtered[key]); });
   currentFiltered = filtered;
   renderCards(filtered);
 }
@@ -441,13 +478,13 @@ function renderCards(data) {
     const title = document.createElement('h3');
 
     let totalHtml = '';
-    const sumField = BUCKET_SUM_FIELD[key];
-    if (sumField && rows.length) {
+    const sumField = VAL_COL;
+    if (rows.length) {
       const total = rows.reduce(function (acc, r) {
         const v = parseFloat(r[sumField]);
         return acc + (isNaN(v) ? 0 : v);
       }, 0);
-      totalHtml = '<span class="bucket-total-badge"><span class="lbl">Total</span>' + total.toFixed(2) + '</span>';
+      totalHtml = '<span class="bucket-total-badge"><span class="lbl">Total</span>' + total.toFixed(1) + '</span>';
     }
     title.innerHTML = '<span>' + CARD_TITLES[key] + ' <span class="accent">· ' + rows.length + ' rows</span></span>' + totalHtml;
     card.appendChild(title);
@@ -480,7 +517,7 @@ function renderCards(data) {
         const tr = document.createElement('tr');
         headers.forEach(function (h) {
           const td = document.createElement('td');
-          td.textContent = (h === DATE_COLUMNS[key]) ? formatIST(row[h]) : row[h];
+          td.textContent = h === HOUR_COL ? formatHour(row[h]) : h === VAL_COL ? fmt1(row[h]) : row[h];
           tr.appendChild(td);
         });
         table.appendChild(tr);

@@ -31,8 +31,9 @@ const HIDE = new Set(['enterprise_id', 'user_id', 'editor_user_id', 'qc_user_id'
 
 const SQL = {};
 CARDS.forEach(function (c) {
-  SQL[c.key] = fs.readFileSync(path.join(__dirname, 'sql', 'efficiency', c.file), 'utf8')
-    .split('\n').filter(function (l) { return !/^\s*--/.test(l); }).join('\n');
+  // Sent as-is: ClickHouse handles comments. (Dropping '--' lines broke the 360 card, whose /* ... */ block
+  // ends on a line starting with '-----'.)
+  SQL[c.key] = fs.readFileSync(path.join(__dirname, 'sql', 'efficiency', c.file), 'utf8');
 });
 
 function ymd(d) { return d.toISOString().slice(0, 10); }
