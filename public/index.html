@@ -123,6 +123,15 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .hr-t td.hr-vol i{position:absolute;left:8px;right:56px;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:var(--panel-sunk);overflow:hidden}
 .hr-t td.hr-vol i b{display:block;height:100%;background:var(--teal);opacity:.55}
 .hr-t .hr-d{color:var(--muted);font-size:11px}
+.hr-t td.hr-clk{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.hr-t td.hr-clk.on{background:var(--panel-sunk)}
+.hr-t tr.hr-exp>td{background:var(--panel-sunk);padding:8px 10px 12px;text-align:left}
+.hr-exp .hv-t{width:100%;border-collapse:collapse;font-size:12px}
+.hr-exp .hv-t th{font-weight:600;color:var(--muted);text-align:right;padding:4px 8px;white-space:nowrap;font-size:11px}
+.hr-exp .hv-t td{padding:4px 8px;text-align:right;white-space:nowrap;border-top:1px solid var(--line, rgba(127,127,127,.18))}
+.hr-exp .hv-t th:nth-child(-n+3),.hr-exp .hv-t td:nth-child(-n+3),.hr-exp .hv-t th:last-child,.hr-exp .hv-t td:last-child{text-align:left}
+.hr-exp .hv-t td.top{color:var(--down);font-weight:600}
+.hr-exp .hv-h{font-size:12px;font-weight:600;margin:0 0 6px}
 .card .pt.is-hour{stroke:var(--ink);stroke-width:1.5}
 .t5 .barc i{display:block;height:8px;border-radius:4px;background:var(--panel-sunk);overflow:hidden}
 .t5 .barc i b{display:block;height:100%;background:var(--down);border-radius:4px}
@@ -1883,8 +1892,54 @@ function wireHours(){
     el.classList.toggle("is-hour", !!d && el.dataset.x===d.per);
     el.onclick=function(){ openHours(el.dataset.x); };   /* onclick, not addEventListener: wireHours re-runs on repaint */
   });
+  document.querySelectorAll("#hourDrill td[data-open]").forEach(function(el){ el.onclick=function(){ openHourVins(+el.dataset.h, el.dataset.open); }; });
   const x=document.getElementById("hoursX"); if(x) x.onclick=closeHours;
   const cb=document.getElementById("hoursCsv"); if(cb && d) cb.onclick=()=>downloadHoursCSV(d);
+}
+/* Click a red "Over 6h" / Fulfilment cell -> that hour's VINs expand below the row, each with its time split into
+   stages and the cause. The hour query already returns the SKUs (breach_list / undel_list); POST /api/images/sku-stages
+   reads only those SKUs' activity log (~1 s). Over 6h = delivered late; Fulfilment = not delivered (where it is stuck). */
+const HV_STAGES=["Processing queue","Processing","QC queue","QC","Editing","Publishing"];
+async function openHourVins(h, kind){
+  const d=state.hourDrill; if(!d||!d.rows) return;
+  if(d.open && d.open.h===h && d.open.kind===kind){ d.open=null; paintHours(false); return; }
+  const r=d.rows.find(x=>+x.h_ts===h); if(!r) return;
+  const list=(kind==="sla"?r.breach_list:r.undel_list)||[];
+  const o = d.open = { h, kind, hour:r.hour_ist, loading:true, err:null, rows:null, n:list.length };
+  paintHours(false);
+  try{
+    const resp=await fetch("/api/images/sku-stages",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ per:d.per, skus:list.map(t=>({ id:t[0], src:t[1], recv:t[2], sent:kind==="sla"?t[3]:0 })) })});
+    const j=await resp.json().catch(()=>({}));
+    if(!resp.ok) throw new Error(j.error||("HTTP "+resp.status));
+    const meta={}; list.forEach(t=>{ meta[t[0]]={ src:t[1], recv:t[2], sent:t[3], tat:t[4], issue:t[5] }; });
+    o.rows=(j.rows||[]).map(x=>Object.assign({}, x, meta[x.sku_id]||{}));
+    o.rows.sort((a,b)=>kind==="sla"?(+b.tat||0)-(+a.tat||0):(+a.recv||0)-(+b.recv||0));
+  }catch(e){ o.err=e.message||"Failed to load"; }
+  o.loading=false;
+  if(state.hourDrill===d && d.open===o) paintHours(false);
+}
+function hourVinsHTML(o){
+  const ist=s=>{ if(!+s) return "—"; const t=new Date((+s+19800)*1000); return String(t.getUTCDate()).padStart(2,"0")+"/"+String(t.getUTCMonth()+1).padStart(2,"0")+" "+String(t.getUTCHours()).padStart(2,"0")+":"+String(t.getUTCMinutes()).padStart(2,"0"); };
+  const title=(o.kind==="sla"?o.n+" VIN"+(o.n===1?"":"s")+" delivered after 6h":o.n+" VIN"+(o.n===1?"":"s")+" not delivered")+" · "+esc(o.hour||"")+" IST · hours per stage, longest in red";
+  let inner;
+  if(o.loading) inner='<div class="vd-msg">Loading VIN stages…</div>';
+  else if(o.err) inner='<div class="vd-msg" style="color:var(--down)">'+esc(o.err)+'</div>';
+  else if(!o.rows||!o.rows.length) inner='<div class="vd-msg">No VINs.</div>';
+  else{
+    const nowS=Date.now()/1000;
+    inner='<div class="pipe-scroll"><table class="hv-t"><tr><th>VIN</th><th>Enterprise</th><th>Source</th><th>Received</th><th>'+(o.kind==="sla"?"Delivered":"Age")+'</th><th>'+(o.kind==="sla"?"TAT":"")+'</th>'+
+      HV_STAGES.map(s=>'<th>'+s+'</th>').join("")+'<th>Cause</th></tr>'+
+      o.rows.map(function(r){
+        const st=r.stages||{}; let top=null; Object.keys(st).forEach(k=>{ if(top===null||st[k]>st[top]) top=k; });
+        const age=o.kind==="sla"?ist(r.sent):((nowS-(+r.recv||nowS))/3600).toFixed(1)+"h";
+        return '<tr><td>'+esc(r.vin||r.sku_id)+'</td><td>'+esc(r.enterprise||"")+'</td><td>'+esc(r.src||"")+'</td><td>'+ist(r.recv)+'</td><td>'+age+'</td>'+
+          '<td>'+(o.kind==="sla"&&r.tat!=null?(+r.tat).toFixed(2)+"h":"")+'</td>'+
+          HV_STAGES.map(s=>'<td'+(s===top?' class="top"':'')+'>'+(st[s]?(+st[s]).toFixed(1)+"h":"–")+'</td>').join("")+
+          '<td title="'+esc(r.issue||"")+'">'+esc(r.cause||"")+'</td></tr>';
+      }).join("")+'</table></div>';
+  }
+  return '<tr class="hr-exp"><td colspan="8"><div class="hv-h">'+title+'</div>'+inner+'</td></tr>';
 }
 const HOUR_COLS=[["hour_ist","Hour (IST)"],["date_ist","Date (IST)"],["total_in","Received"],["total_out","Delivered"],["fulfilment_pct","Fulfilment %"],
   ["sla_checked","SLA checked"],["sla_breached","Over 6h"],["sla_pct","SLA < 6h %"],["p95_tat_hrs","TAT P95 (h)"],["p99_tat_hrs","TAT P99 (h)"]];
@@ -1900,6 +1955,7 @@ function hoursHTML(){
   let d=state.hourDrill;
   if(d && (!hoursOn() || d.fKey!==hoursFilterKey())) d=state.hourDrill=null;
   if(!d) return '<div id="hourDrill"></div>';
+  const isOpen=(r,k)=>!!(d.open&&d.open.h===+r.h_ts&&d.open.kind===k);
   const n=v=>v==null?"—":(+v).toLocaleString("en-IN"), pc=v=>v==null?"—":(+v).toFixed(2)+"%", h=v=>v==null?"—":(+v).toFixed(2)+"h";
   let body;
   if(d.loading) body='<div class="vd-msg">Loading hours… (about 20–30 s the first time)</div>';
@@ -1911,11 +1967,12 @@ function hoursHTML(){
     const row=(r,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+esc(r.hour_ist||"")+(r.date_ist&&!cls?' <span class="hr-d">'+esc(String(r.date_ist).slice(8,10)+"/"+String(r.date_ist).slice(5,7))+'</span>':'')+'</td>'+
       '<td class="hr-vol">'+(cls?'':'<i><b style="width:'+((+r.total_in||0)/mx*100).toFixed(1)+'%"></b></i>')+n(r.total_in)+'</td>'+
       '<td>'+n(r.total_out)+'</td>'+
-      '<td'+(r.fulfilment_pct!=null&&+r.fulfilment_pct<100?' class="over"':'')+'>'+pc(r.fulfilment_pct)+'</td>'+
-      '<td'+(+r.sla_breached>0?' class="over"':'')+'>'+n(r.sla_breached)+'</td>'+
+      '<td'+(r.fulfilment_pct!=null&&+r.fulfilment_pct<100?' class="over'+(!cls&&r.undel_list&&r.undel_list.length?' hr-clk'+(isOpen(r,"ful")?' on':'')+'" data-open="ful" data-h="'+r.h_ts+'" title="Show the undelivered VINs and where each one is stuck':'')+'"':'')+'>'+pc(r.fulfilment_pct)+'</td>'+
+      '<td'+(+r.sla_breached>0?' class="over'+(!cls&&r.breach_list&&r.breach_list.length?' hr-clk'+(isOpen(r,"sla")?' on':'')+'" data-open="sla" data-h="'+r.h_ts+'" title="Show these VINs and why each one took over 6h':'')+'"':'')+'>'+n(r.sla_breached)+'</td>'+
       '<td'+(r.sla_pct!=null&&+r.sla_pct<100?' class="over"':'')+'>'+pc(r.sla_pct)+'</td>'+
       '<td'+(r.p95_tat_hrs!=null&&+r.p95_tat_hrs>6?' class="over"':'')+'>'+h(r.p95_tat_hrs)+'</td>'+
-      '<td'+(r.p99_tat_hrs!=null&&+r.p99_tat_hrs>6?' class="over"':'')+'>'+h(r.p99_tat_hrs)+'</td></tr>';
+      '<td'+(r.p99_tat_hrs!=null&&+r.p99_tat_hrs>6?' class="over"':'')+'>'+h(r.p99_tat_hrs)+'</td></tr>'+
+      (!cls&&d.open&&d.open.h===+r.h_ts?hourVinsHTML(d.open):'');
     body='<div class="pipe-scroll"><table class="ptab hr-t"><tr><th>Hour (IST)</th><th>Received</th><th>Delivered</th><th>Fulfilment</th><th>Over 6h</th><th>SLA &lt; 6h</th><th>TAT P95</th><th>TAT P99</th></tr>'+
       hrs.map(r=>row(r)).join("")+row(tot,"tot")+'</table></div>';
   }
