@@ -167,7 +167,19 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .stg{background:#3a2f12;border:1px solid #6b5415;color:#f1c40f;border-radius:10px;padding:8px 14px;margin-bottom:12px;font-size:13px}
 .k4{grid-template-columns:repeat(4,1fr)}
 .pill360{font-size:10px;padding:2px 7px;border-radius:5px;background:#123a2e;color:#5fe0b0;margin-left:4px}
-.apphdr{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px 14px 20px;margin-bottom:8px;position:relative;overflow:hidden}.apphdr::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--spyne)}.brand{display:flex;align-items:center;gap:15px;min-width:0}.brandlogo{height:26px;width:auto;display:block}.brandword{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:22px;color:var(--txt);letter-spacing:-.02em}.branddiv{width:1px;height:28px;background:var(--line)}.apptitle{font-family:'Bricolage Grotesque',sans-serif;font-size:21px;font-weight:600;letter-spacing:-.015em;color:var(--txt)}.kpi .v{font-family:'Bricolage Grotesque',sans-serif}</style></head><body>
+.apphdr{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px 14px 20px;margin-bottom:8px;position:relative;overflow:hidden}.apphdr::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--spyne)}.brand{display:flex;align-items:center;gap:15px;min-width:0}.brandlogo{height:26px;width:auto;display:block}.brandword{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:22px;color:var(--txt);letter-spacing:-.02em}.branddiv{width:1px;height:28px;background:var(--line)}.apptitle{font-family:'Bricolage Grotesque',sans-serif;font-size:21px;font-weight:600;letter-spacing:-.015em;color:var(--txt)}.kpi .v{font-family:'Bricolage Grotesque',sans-serif}.kcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:9px;margin:8px 0 10px}
+.kc{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kc .v{font-size:20px;font-weight:700;line-height:1.1}.kc .l{color:var(--mut);font-size:11px;margin-top:4px}
+.kc.present .v{color:var(--good)}.kc.absent .v{color:var(--bad)}.kc.leave .v{color:#6ea8ff}.kc.holiday .v{color:#b794f6}.kc.weekoff .v{color:var(--mut)}.kc.other .v{color:var(--warn)}
+.khead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:4px}
+.khead h3{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+.kstrip{display:flex;flex-wrap:wrap;gap:3px;margin:0 0 6px}
+.kd{width:13px;height:13px;border-radius:3px;background:var(--line)}
+.kd.present{background:var(--good)}.kd.absent{background:var(--bad)}.kd.leave{background:#6ea8ff}.kd.holiday{background:#b794f6}.kd.weekoff{background:#5b6270}.kd.other{background:var(--warn)}
+.knote{color:var(--mut);font-size:11.5px;margin:2px 0 14px}
+.kwk span{display:inline-block;margin-right:6px;font-size:11.5px;font-weight:600}
+.kwk .present{color:var(--good)}.kwk .absent{color:var(--bad)}.kwk .leave{color:#6ea8ff}.kwk .holiday{color:#b794f6}.kwk .weekoff{color:var(--mut)}.kwk .other{color:var(--warn)}
+</style></head><body>
 <div class="apphdr">
   <div class="brand"><img class="brandlogo" src="https://d20uiuzezo3er4.cloudfront.net/AI-tools/ai-tool-home/HeaderNew/Spyne+Logo+white.png" alt="Spyne" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'brandword',textContent:'spyne'}))"><span class="branddiv"></span>
     <div><div class="apptitle">QC Team Performance</div><div class="sub">Source: <code>eventila.qc_performance</code> + <code>360_spin</code> + <code>video.video_qc_logs</code> · <b>SUBMITTED only</b> · IST · <b>“day” = shift-start date</b> (24/7 team — a shift counts on the day it STARTED, even if it ends after midnight)</div></div></div>
@@ -294,6 +306,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 <div id="pmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:55;overflow:auto;padding:28px">
   <div style="max-width:1080px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px">
     <div class="flex"><h2 id="pm_name" style="margin:0;text-transform:none;letter-spacing:0"></h2><span id="pm_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
+    <div id="pm_keka"></div>
     <div id="pm_sum" style="margin:16px 0"></div>
     <div class="flex" style="margin-bottom:8px"><h2 id="pm_chtitle" style="margin:0;font-size:15px">Trend</h2><div><small>Granularity </small><select id="pm_mode"><option value="W">Weekly</option><option value="M">Monthly</option></select></div></div>
     <div class="pfbig"><canvas id="pf_main" height="150"></canvas></div>
@@ -1000,13 +1013,82 @@ function rPerf(){
   const rows=AU().map(function(u){return {uid:u.uid,name:u.name,img:u.img,b:PB(u.uid)};}).filter(function(x){return pWorked(x.b.W[_pLastWk]);});
   rows.forEach(function(r){PMETRICS.forEach(function(m){const cur=r.b.W[_pLastWk]?m.get(r.b.W[_pLastWk]):null;const prev=r.b.W[_pPrevWk]?m.get(r.b.W[_pPrevWk]):null;r[m.k]={cur:cur,delta:pDelta(cur,prev,m)};});});
   rows.sort(function(a,b){return ((b[perfSort]&&b[perfSort].cur)||0)-((a[perfSort]&&a[perfSort].cur)||0);});
-  const th='<tr><th class="lft">Person</th>'+PMETRICS.map(function(m){return '<th data-pk="'+m.k+'"'+(perfSort===m.k?' class="sortk"':'')+' style="cursor:pointer">'+m.lbl+'</th>';}).join('')+'</tr>';
-  const body=rows.map(function(r){return '<tr data-uid="'+r.uid+'" style="cursor:pointer"><td class="lft">'+nameCell(r.name,r.img)+'</td>'+PMETRICS.map(function(m){const c=r[m.k];if(!c||c.cur==null)return '<td>&mdash;</td>';const dl=c.delta;return '<td>'+m.fmt(c.cur)+(dl?' <span class="'+pDcol(dl,m)+'" style="font-size:10.5px">'+dl.txt+'</span>':'')+'</td>';}).join('')+'</tr>';}).join('');
+  const th='<tr><th class="lft">Person</th>'+PMETRICS.map(function(m){return '<th data-pk="'+m.k+'"'+(perfSort===m.k?' class="sortk"':'')+' style="cursor:pointer">'+m.lbl+'</th>';}).join('')+'<th title="Keka attendance for the last completed week: P=present, L=leave, A=absent, H=holiday, W=week-off">Keka &middot; last wk</th></tr>';
+  const body=rows.map(function(r){return '<tr data-uid="'+r.uid+'" style="cursor:pointer"><td class="lft">'+nameCell(r.name,r.img)+'</td>'+PMETRICS.map(function(m){const c=r[m.k];if(!c||c.cur==null)return '<td>&mdash;</td>';const dl=c.delta;return '<td>'+m.fmt(c.cur)+(dl?' <span class="'+pDcol(dl,m)+'" style="font-size:10.5px">'+dl.txt+'</span>':'')+'</td>';}).join('')+'<td class="kwk">'+kWeekCell(r.uid)+'</td></tr>';}).join('');
   document.querySelector('#perftbl thead').innerHTML=th;
-  document.querySelector('#perftbl tbody').innerHTML=body||'<tr><td colspan="7" style="color:var(--mut)">No weekly data yet</td></tr>';
+  document.querySelector('#perftbl tbody').innerHTML=body||'<tr><td colspan="8" style="color:var(--mut)">No weekly data yet</td></tr>';
   document.querySelectorAll('#perftbl thead th[data-pk]').forEach(function(t){t.onclick=function(){perfSort=t.dataset.pk;rPerf();};});
 }
 let perfCur=null,perfMode='W',perfMetric='imgs';
+// ---------- Keka attendance (RDS keka_daily_status via /qc_team_performance/keka-report/api/rows) ----------
+// Joined to a QC user by the local part of their email (dinesh.rawat@spyne.ai == dinesh.rawat@spyne.co.in).
+const KGROUP={P:'present','P(MS)':'present','P(NS)':'present','A(R)':'present',WFH:'present',OD:'present',WOH:'present',
+ WO:'weekoff',WOW:'weekoff',H:'holiday','H(R)':'holiday',
+ L:'leave',SL:'leave',PL:'leave',UL:'leave',FL:'leave',SPL:'leave',ML:'leave',PT:'leave',BL:'leave',CL:'leave',CO:'leave',PTO:'leave','CL:WFH':'leave',
+ A:'absent','WFH:A':'absent'};
+const KLABEL={present:'Present',leave:'Leave',absent:'Absent',holiday:'Holiday',weekoff:'Week-off',other:'Other'};
+const KORDER=['present','leave','absent','holiday','weekoff','other'];
+let KEKA=null,KEKA_ERR=null,KMAX='',kPeriod='30d';
+function kKey(e){e=String(e||'').toLowerCase();const i=e.indexOf('@');return i>0?e.slice(0,i):e;}
+function kLoad(){
+  fetch('/qc_team_performance/keka-report/api/rows',{credentials:'same-origin'})
+   .then(function(r){return r.ok?r.json():Promise.reject('HTTP '+r.status);})
+   .then(function(j){KEKA={};KMAX='';
+     j.rows.forEach(function(r){r.grp=KGROUP[r.status]||'other';if(r.d>KMAX)KMAX=r.d;const k=kKey(r.email);if(!k)return;(KEKA[k]=KEKA[k]||[]).push(r);});
+     Object.keys(KEKA).forEach(function(k){KEKA[k].sort(function(a,b){return a.d<b.d?-1:1;});});
+     rPerf();
+     if(perfCur&&document.getElementById('pmodal').style.display==='block')renderKeka(perfCur.u);})
+   .catch(function(e){KEKA_ERR=String(e);if(perfCur&&document.getElementById('pmodal').style.display==='block')renderKeka(perfCur.u);});
+}
+function kRows(u){return (KEKA&&u&&u.em&&KEKA[kKey(u.em)])||null;}
+function kWindow(period){
+  if(!KMAX)return ['',''];
+  if(period==='7d')return [_pLastWk,pAddDays(_pLastWk,6)];
+  if(period==='30d')return [pAddDays(KMAX,-29),KMAX];
+  if(period==='mtd')return [KMAX.slice(0,8)+'01',KMAX];
+  return ['0000-00-00',KMAX];
+}
+function kCount(rows){const c={present:0,leave:0,absent:0,holiday:0,weekoff:0,other:0};rows.forEach(function(r){c[r.grp]++;});return c;}
+function kWeekCell(uid){
+  const u=DATA.users.find(function(x){return x.uid===uid;});const rows=kRows(u);
+  if(!rows)return '<span style="color:var(--mut)">&mdash;</span>';
+  const w=kWindow('7d'),sub=rows.filter(function(r){return r.d>=w[0]&&r.d<=w[1];});
+  if(!sub.length)return '<span style="color:var(--mut)">&mdash;</span>';
+  const c=kCount(sub),L={present:'P',leave:'L',absent:'A',holiday:'H',weekoff:'W',other:'?'};
+  return KORDER.filter(function(k){return c[k];}).map(function(k){return '<span class="'+k+'">'+c[k]+L[k]+'</span>';}).join('');
+}
+// circular mean of clock times (HH:MM) so night (20:50) and morning (05:44) shifts do not average to noon
+function kClockMean(list){
+  const v=list.filter(Boolean).map(function(t){const p=t.split(':');return (+p[0]*60+ +p[1])/1440*2*Math.PI;});
+  if(!v.length)return '—';
+  let sx=0,sy=0;v.forEach(function(a){sx+=Math.cos(a);sy+=Math.sin(a);});
+  let m=Math.round(Math.atan2(sy,sx)/(2*Math.PI)*1440);if(m<0)m+=1440;m%=1440;
+  return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+m%60).slice(-2);
+}
+function kTop(list){const c={};list.filter(Boolean).forEach(function(x){c[x]=(c[x]||0)+1;});const ks=Object.keys(c).sort(function(a,b){return c[b]-c[a];});return ks.length?ks[0]:'—';}
+function renderKeka(u){
+  const el=document.getElementById('pm_keka');if(!el)return;
+  const note=function(t){el.innerHTML='<div class="knote">'+t+'</div>';};
+  if(KEKA_ERR&&!KEKA){return note('Keka attendance unavailable ('+escHtml(KEKA_ERR)+').');}
+  if(!KEKA){return note('Loading Keka attendance&hellip;');}
+  const rows=kRows(u);
+  if(!rows){return note('<b>Keka attendance:</b> no data for this person'+(u.em?'':' (no email on record)')+' &mdash; only people in the Keka report are loaded.');}
+  const w=kWindow(kPeriod),sub=rows.filter(function(r){return r.d>=w[0]&&r.d<=w[1];});
+  const c=kCount(sub),pres=sub.filter(function(r){return r.grp==='present';});
+  const wfh=sub.filter(function(r){return r.status==='WFH';}).length;
+  const withIn=pres.filter(function(r){return r.tin;}).length;
+  const cards=[['present',c.present,'Present days'],['leave',c.leave,'Leave days'],['absent',c.absent,'Absent days'],['holiday',c.holiday,'Holidays'],['weekoff',c.weekoff,'Week-offs'],['other',c.other,'Other / NA'],
+    ['',wfh,'WFH days'],['',kClockMean(pres.map(function(r){return r.tin;})),'Avg in-time'],['',kClockMean(pres.map(function(r){return r.tout;})),'Avg out-time'],
+    ['',kTop(pres.map(function(r){return r.prem;})),'Top premise'],['',pres.length?withIn+'/'+pres.length:'—','Days with punch-in'],['',sub.length,'Days in period']];
+  const first=rows[0];
+  el.innerHTML='<div class="khead"><h3>Keka attendance &middot; '+escHtml(first.name||'')+' &middot; '+escHtml(first.emp_no)+'</h3>'+
+    '<select id="pm_kper"><option value="7d"'+(kPeriod==='7d'?' selected':'')+'>Last completed week</option><option value="30d"'+(kPeriod==='30d'?' selected':'')+'>Last 30 days</option><option value="mtd"'+(kPeriod==='mtd'?' selected':'')+'>Month to date</option><option value="all"'+(kPeriod==='all'?' selected':'')+'>Since '+escHtml(PERF_FROM||'Apr 2026')+'</option></select></div>'+
+    '<div class="kcards">'+cards.map(function(x){return '<div class="kc '+x[0]+'"><div class="v">'+x[1]+'</div><div class="l">'+x[2]+'</div></div>';}).join('')+'</div>'+
+    '<div class="kstrip">'+sub.map(function(r){return '<span class="kd '+r.grp+'" title="'+escHtml(r.d+' · '+r.status+(r.tin?' · in '+r.tin:'')+(r.prem?' · '+r.prem:'')+(r.tout?' · out '+r.tout:''))+'"></span>';}).join('')+'</div>'+
+    '<div class="knote">Each square is a day (hover for status, in, premise, out). Green = present, blue = leave, red = absent, purple = holiday, grey = week-off, amber = other. Present includes WFH, regularized (A(R)) and worked-on-holiday days. Data through '+escHtml(KMAX)+'.</div>';
+  const sel=document.getElementById('pm_kper');if(sel)sel.onchange=function(){kPeriod=sel.value;renderKeka(u);};
+}
+
 function openPerf(uid){
   const u=DATA.users.find(function(x){return x.uid===uid;});if(!u)return;
   const b=PB(uid);perfCur={u:u,b:b};
@@ -1033,6 +1115,7 @@ function openPerf(uid){
       '<span class="pbar"><span class="pbarfill '+r.st.cls+'" style="width:'+Math.round(r.st.fill*100)+'%"></span></span>'+
       '<span class="pstand '+r.st.cls+'">'+r.st.txt+'</span>'+
       '<span class="pwow '+wc+'">'+(dl?dl.txt:'&mdash;')+'</span></div>';}).join('');
+  renderKeka(u);
   document.getElementById('pm_sum').innerHTML='<div class="pverdict">'+verdict+'</div>'+head+'<div class="prows">'+body+'</div>';
   document.getElementById('pm_wklbl').textContent=_pLastWk;
   document.getElementById('pm_fromlbl').textContent=PERF_FROM||'Apr 2026';
@@ -1144,4 +1227,5 @@ preset('today');
   }
   setInterval(function(){ save(); location.reload(); }, 15*60*1000);
 })();
+kLoad();
 </script></body></html>
