@@ -188,6 +188,8 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5-ent tr:last-child td{border-bottom:0}
 .t5-ent .ver{color:var(--up,#1a9c5a)}
 .t5-ent .rej{color:var(--down)}
+.t5-ent td.gap-pivot{cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.t5-ent td.gap-pivot:hover{background:var(--panel-sunk)}
 .gap-note{margin-top:12px;font-size:12px;color:var(--muted);padding-top:10px;border-top:1px dashed var(--hair-strong)}
 
 /* ---------- section headings ---------- */
@@ -2074,7 +2076,7 @@ const GAP_MODES=[["reason","By reason"],["fulfillment","Fulfilment"],["sla","SLA
    column. Opened from the rate badge, not one bar, so there's no single reason
    to filter to - this is the broader-picture view the per-reason table can't show. */
 function gapMatrixData(dump, gm){
-  const scope=gapScopeRows(dump, gm).filter(r=>r.reason);
+  const scope=gapScopeRows(dump, gm).filter(r=>r.reason && (!gm.entFilter || r.enterprise===gm.entFilter));
   const reasonTotals=new Map();
   scope.forEach(r=>{ reasonTotals.set(r.reason, (reasonTotals.get(r.reason)||0)+r.reasonCount); });
   const reasons=[...reasonTotals.keys()].sort((a,b)=>reasonTotals.get(b)-reasonTotals.get(a));
@@ -2127,7 +2129,7 @@ function gapColumns(mode){
     { key:"ent", label:"Enterprise", type:"str", get:a=>a.ent },
     { key:"total", label:"Total videos", type:"num", get:a=>a.total, fmt:n },
     { key:"delivered", label:"Delivered", type:"num", get:a=>a.delivered, fmt:n, cls:"ver" },
-    { key:"notDelivered", label:"Not delivered", type:"num", get:a=>a.notDelivered, fmt:n, cls:"rej" },
+    { key:"notDelivered", label:"Not delivered", type:"num", get:a=>a.notDelivered, fmt:n, cls:"rej", pivot:true },
     { key:"fulfillment", label:"Fulfilment", type:"num", get:a=>a.fulfillment, fmt:pctv },
   ];
   if(mode==="sla") return [
@@ -2187,8 +2189,18 @@ function gapTotalsRow(mode, list, reasonTotal, gm){
 }
 function gapRowHTML(cols, a, bold){
   return '<tr'+(bold?' style="font-weight:600;border-bottom:2px solid var(--hair-strong)"':"")+'>'+
-    cols.map(c=>'<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+
-    (c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)"))+'</td>').join("")+'</tr>';
+    cols.map(function(c){
+      const val=c.fmt?c.fmt(c.get(a)):esc(c.get(a)||"(blank)");
+      /* "Not delivered" cell (fulfillment mode) pivots the same modal into the
+         matrix (all reasons) view, scoped to this one row's enterprise - "Total"
+         clears the scope back to every enterprise, same as the rate badge. */
+      if(c.pivot){
+        const ent=(a.ent && a.ent!=="Total") ? a.ent : "";
+        return '<td class="'+(c.cls?c.cls+' ':'')+'gap-pivot" data-gap-pivot-ent="'+esc(ent)+'" tabindex="0" role="button" '+
+          'title="See failure reasons'+(ent?' for '+esc(ent):'')+'">'+val+'</td>';
+      }
+      return '<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+val+'</td>';
+    }).join("")+'</tr>';
 }
 function gapModalHTML(){
   const gm=state.gapModal;
@@ -2204,12 +2216,13 @@ function gapModalHTML(){
   } else if(mode==="matrix"){
     const m=gapMatrixData(dump, gm);
     cols=gapMatrixColumns(m.reasons);
-    if(!m.list.length) empty="No enterprises matched this filter.";
+    if(!m.list.length) empty=gm.entFilter ? "No failure reasons matched this filter for "+gm.entFilter+"." : "No enterprises matched this filter.";
     else{
       const list=gapSortRows(m.list, cols);
       body=gapRowHTML(cols, m.totalRow, true)+list.map(a=>gapRowHTML(cols, a)).join("");
     }
-    note="One column per reason that occurred, widest-first (hover a shortened header for its full name) — click a reason bar instead for its own enterprise share.";
+    note=(gm.entFilter?"Showing "+gm.entFilter+" only · ":"")+
+      "One column per reason that occurred, widest-first (hover a shortened header for its full name) — click a reason bar instead for its own enterprise share.";
   } else if(mode==="reason"){
     cols=gapColumns(mode);
     const r=gapReasonRows(dump, gm);
@@ -2238,10 +2251,12 @@ function gapModalHTML(){
   const headCells=cols.map(c=>'<th data-sort-key="'+c.key+'"'+(sortedKey===c.key?' class="sorted-'+sortedDir+'"':"")+
     (c.title?' title="'+esc(c.title)+'"':"")+
     ' aria-sort="'+(sortedKey===c.key?(sortedDir==="asc"?"ascending":"descending"):"none")+'">'+esc(c.label)+'</th>').join("");
-  const title = mode==="matrix" ? "All failure reasons" : mode==="reason" ? gm.label : (GAP_MODES.find(m=>m[0]===mode)||[])[1]||"";
+  const title = mode==="matrix" ? (gm.entFilter ? gm.entFilter+" — failure reasons" : "All failure reasons")
+    : mode==="reason" ? gm.label : (GAP_MODES.find(m=>m[0]===mode)||[])[1]||"";
   return '<div class="gap-backdrop" id="gapBackdrop" role="dialog" aria-modal="true" aria-label="Enterprise breakdown">'+
     '<div class="gap-modal'+(mode==="matrix"?" gap-modal--wide":"")+'">'+
-      '<div class="gap-modal-hd"><div><h3>'+esc(title)+'</h3>'+
+      '<div class="gap-modal-hd"><div><h3>'+esc(title)+
+        (mode==="matrix" && gm.entFilter ? ' <button class="linky" id="gapClearEnt" style="font-size:12px;font-weight:400;margin-left:8px">Show all enterprises</button>' : '')+'</h3>'+
         '<span>'+esc(gm.title||"")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
         '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
       '<div class="gap-body">'+
@@ -4054,6 +4069,24 @@ function wire(){
     state.gapSort = (cur && cur.key===key) ? { key, dir: cur.dir==="asc"?"desc":"asc" } : { key, dir:"desc" };
     render();
   });
+  /* "Not delivered" cell (fulfillment-mode drill-down) -> same modal, pivoted into
+     the matrix (every reason) view scoped to that row's enterprise - "Total"'s
+     cell has no enterprise, so it opens the unscoped, every-enterprise matrix
+     (same as the Fulfilment Gap Reasons rate badge). */
+  document.querySelectorAll(".t5-ent td[data-gap-pivot-ent]").forEach(td=>{
+    const open=()=>{
+      const gm=state.gapModal; if(!gm) return;
+      state.gapModal={ title:"Fulfilment failure reasons", entFilter: td.dataset.gapPivotEnt||null,
+        period:gm.period, periodType:gm.periodType, regionOverride:gm.regionOverride||null };
+      state.gapMode="matrix";
+      state.gapSort=null;
+      render();
+    };
+    td.onclick=open;
+    td.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); open(); } };
+  });
+  const gce=document.getElementById("gapClearEnt");
+  if(gce) gce.onclick=(e)=>{ e.stopPropagation(); if(state.gapModal){ state.gapModal.entFilter=null; state.gapSort=null; render(); } };
   /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN and Region lanes) ->
      the same enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE).
      Region lane's non-combo metrics (SLA/P99/P95) draw one line per region via
