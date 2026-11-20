@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keka Attendance Report</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2230;--mut:#6b7280;--line:#e3e6ec;--acc:#3b5bdb;
+ --g:#16794c;--gbg:#e3f6ec;--r:#b42318;--rbg:#fde8e6;--a:#9a5b00;--abg:#fff1d6;--b:#1d4ed8;--bbg:#e3ecff;--p:#6d28d9;--pbg:#efe7ff;--n:#475467;--nbg:#eceff3}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1218;--card:#171b24;--ink:#e6e9f0;--mut:#98a2b3;--line:#272d3a;--acc:#7c9bff;
+ --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:20px;margin:0 0 2px}.sub{color:var(--mut);font-size:13px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:140px}.f label{font-size:12px;color:var(--mut)}
+.f input,.f select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;min-height:38px}
+.f.grow{flex:1;min-width:180px}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;min-height:38px}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer;min-height:30px}
+.chip.on{outline:2px solid var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--mut)}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--card);max-height:62vh}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--mut);cursor:pointer;user-select:none}
+tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.k-present{background:var(--gbg);color:var(--g)}.k-leave{background:var(--bbg);color:var(--b)}
+.k-absent{background:var(--rbg);color:var(--r)}.k-holiday{background:var(--pbg);color:var(--p)}
+.k-weekoff{background:var(--nbg);color:var(--n)}.k-other{background:var(--abg);color:var(--a)}
+.note{color:var(--mut);font-size:12px;margin-top:10px}
+.msg{padding:14px;color:var(--mut)}.err{color:var(--r)}
+.mut{color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Keka Attendance Report</h1>
+  <div class="sub" id="sub">Loading…</div>
+
+  <div class="card filters">
+    <div class="f"><label for="from">From</label><input type="date" id="from"></div>
+    <div class="f"><label for="to">To</label><input type="date" id="to"></div>
+    <div class="f grow"><label for="user">User</label><select id="user"><option value="">All users</option></select></div>
+    <div class="f"><label for="status">Day status</label>
+      <select id="status"><option value="">All</option><option value="present">Present</option><option value="leave">Leave</option>
+      <option value="absent">Absent</option><option value="holiday">Holiday</option><option value="weekoff">Week-off</option><option value="other">Other / unknown</option></select></div>
+    <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="name, email, emp no, premise, code"></div>
+    <button id="reset" class="ghost" type="button">Reset</button>
+    <button id="csv" type="button">Download CSV</button>
+  </div>
+  <div class="chips" id="quick" style="margin-bottom:14px"></div>
+
+  <div class="kpis" id="kpis"></div>
+  <div class="tw"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table><div id="empty" class="msg" hidden>No rows match these filters.</div></div>
+  <div class="note" id="note"></div>
+</div>
+
+<script>
+// Day-status grouping of Keka codes. Unknown codes fall into "other" so they stay visible.
+var GROUP={P:'present','P(MS)':'present','P(NS)':'present',WFH:'present',OD:'present',
+ L:'leave',SL:'leave',PL:'leave',CL:'leave',UL:'leave','CL:WFH':'leave',
+ A:'absent','A(R)':'absent','WFH:A':'absent',H:'holiday',WO:'weekoff'};
+var LABEL={present:'Present',leave:'Leave',absent:'Absent',holiday:'Holiday',weekoff:'Week-off',other:'Other'};
+var COLS=[['d','Date'],['emp_no','Emp no'],['name','Name'],['email','Email'],['status','Status'],['grp','Day type'],['tin','In'],['prem','Premise (in)'],['tout','Out']];
+var ALL=[],sortKey='d',sortDir=-1,BASE=location.pathname.replace(/\/$/,'');
+
+function g(r){return GROUP[r.status]||'other';}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function $(id){return document.getElementById(id);}
+
+function load(){
+  $('sub').textContent='Loading…';
+  var qs='?from='+encodeURIComponent($('from').value||'')+'&to='+encodeURIComponent($('to').value||'');
+  fetch(BASE+'/api/rows'+qs,{credentials:'same-origin'}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j;});})
+  .then(function(j){
+    ALL=j.rows.map(function(r){r.grp=g(r);return r;});
+    if(!$('from').value&&j.min&&!window._init){ // first load: default to the most recent 30 days available
+      window._init=1; var mx=j.max, d=new Date(mx+'T00:00:00'); d.setDate(d.getDate()-29);
+      var lo=d.toISOString().slice(0,10); if(lo<j.min)lo=j.min;
+      $('from').value=lo; $('to').value=mx; return load();
+    }
+    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—');
+    $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), WFH, OD), Leave (L, SL, PL, CL, UL, CL:WFH), Absent (A, A(R), WFH:A), Holiday (H), Week-off (WO). Anything else shows as Other.';
+    fillUsers(); render();
+  }).catch(function(e){$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
+}
+
+function fillUsers(){
+  var sel=$('user'),cur=sel.value,m={};
+  ALL.forEach(function(r){m[r.emp_no]=r.name||r.emp_no;});
+  var ids=Object.keys(m).sort(function(a,b){return m[a].toLowerCase()<m[b].toLowerCase()?-1:1;});
+  sel.innerHTML='<option value="">All users ('+ids.length+')</option>'+ids.map(function(i){return '<option value="'+esc(i)+'">'+esc(m[i])+' ('+esc(i)+')</option>';}).join('');
+  if(m[cur])sel.value=cur;
+}
+
+function filtered(){
+  var u=$('user').value,s=$('status').value,q=$('q').value.trim().toLowerCase();
+  return ALL.filter(function(r){
+    if(u&&r.emp_no!==u)return false; if(s&&r.grp!==s)return false;
+    if(q&&[r.name,r.email,r.emp_no,r.prem,r.status].join(' ').toLowerCase().indexOf(q)<0)return false; return true;});
+}
+
+function render(){
+  var rows=filtered();
+  rows.sort(function(a,b){var x=a[sortKey]==null?'':a[sortKey],y=b[sortKey]==null?'':b[sortKey];return (x<y?-1:x>y?1:0)*sortDir;});
+  var cnt={present:0,leave:0,absent:0,holiday:0,weekoff:0,other:0};rows.forEach(function(r){cnt[r.grp]++;});
+  $('kpis').innerHTML=['present','leave','absent','holiday','weekoff','other'].map(function(k){
+    return '<div class="kpi"><b>'+cnt[k]+'</b><span><span class="pill k-'+k+'">'+LABEL[k]+'</span></span></div>';}).join('')+
+    '<div class="kpi"><b>'+rows.length+'</b><span>Rows shown</span></div>';
+  $('quick').innerHTML=['','present','leave','absent','holiday','weekoff','other'].map(function(k){
+    return '<button type="button" class="chip'+($('status').value===k?' on':'')+'" data-k="'+k+'">'+(k?LABEL[k]:'All')+'</button>';}).join('');
+  $('head').innerHTML=COLS.map(function(c){return '<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?' ▲':' ▼'):'')+'</th>';}).join('');
+  $('body').innerHTML=rows.map(function(r){
+    return '<tr><td>'+esc(r.d)+'</td><td>'+esc(r.emp_no)+'</td><td>'+esc(r.name)+'</td><td class="mut">'+esc(r.email)+'</td>'+
+      '<td><b>'+esc(r.status)+'</b></td><td><span class="pill k-'+r.grp+'">'+LABEL[r.grp]+'</span></td>'+
+      '<td>'+esc(r.tin||'—')+'</td><td>'+esc(r.prem||'—')+'</td><td>'+esc(r.tout||'—')+'</td></tr>';}).join('');
+  $('empty').hidden=rows.length>0;
+}
+
+function csv(){
+  var rows=filtered(),h=['date','emp_no','name','email','status','day_type','in_time','premise_in','out_time'];
+  var lines=[h.join(',')].concat(rows.map(function(r){
+    return [r.d,r.emp_no,r.name,r.email,r.status,LABEL[r.grp],r.tin,r.prem,r.tout].map(function(v){
+      v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',');}));
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));
+  a.download='keka_attendance_'+($('from').value||'all')+'_'+($('to').value||'all')+'.csv';a.click();
+}
+
+['user','status','q'].forEach(function(id){$(id).addEventListener('input',render);});
+['from','to'].forEach(function(id){$(id).addEventListener('change',load);});
+$('reset').onclick=function(){window._init=0;$('from').value='';$('to').value='';$('user').value='';$('status').value='';$('q').value='';load();};
+$('csv').onclick=csv;
+$('quick').addEventListener('click',function(e){var k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k==null)return;$('status').value=k;render();});
+$('head').addEventListener('click',function(e){var k=e.target.getAttribute('data-k');if(!k)return;sortDir=(sortKey===k)?-sortDir:1;sortKey=k;render();});
+load();
+</script>
+</body>
+</html>

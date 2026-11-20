@@ -276,4 +276,4 @@ async function selfTest(config, params) {
   }
 }
 
-module.exports = { configured: configured, queryCost: queryCost, selfTest: selfTest };
+module.exports = { configured: configured, queryCost: queryCost, selfTest: selfTest, getPool: getPool };
