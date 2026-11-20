@@ -459,6 +459,12 @@ function renderIndex(user, origin) {
     return '<button class="tab" role="tab" id="t-' + t.id + '" data-tab="' + t.id + '" aria-controls="p-' + t.id + '" aria-selected="' + (i === 0) + '">'
       + escHtml(t.title) + '<span class="count">' + t.links.length + '</span></button>';
   }).join('');
+  // Long URLs (Google Sheets etc.) are shown shortened; full URL stays in href + hover title.
+  function shortUrl(u) {
+    const m = u.match(/^(https:\/\/docs\.google\.com\/(?:spreadsheets|document|presentation)\/d\/)([^/?#]+)/);
+    if (m) return m[1] + m[2].slice(0, 8) + '\u2026';
+    return u.length > 64 ? u.slice(0, 63) + '\u2026' : u;
+  }
   const panels = vis.map(function (t, i) {
     let body;
     if (!t.links.length) {
@@ -476,7 +482,7 @@ function renderIndex(user, origin) {
           return '<tr data-q="' + escHtml(hay) + '"><td class="sl">' + (k + 1) + '</td>'
             + '<td class="nm"><a' + a + '>' + escHtml(l.title) + '</a>' + (host ? '<span class="host">' + escHtml(host) + '</span>' : '') + '</td>'
             + '<td class="d">' + escHtml(l.desc) + '</td>'
-            + '<td class="u"><a' + a + '>' + escHtml(full) + extIcon + '</a></td></tr>';
+            + '<td class="u"><a' + a + ' title="' + escHtml(full) + '">' + escHtml(shortUrl(full)) + extIcon + '</a></td></tr>';
         }).join('')
         + '</tbody></table><div class="nores" hidden>No matches in this tab.</div>';
     }
