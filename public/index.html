@@ -576,6 +576,8 @@ const state = {
   gapModal:null, /* {sheet,label,title,count,period,periodType} of the reason bar clicked open; see gapModalHTML() */
   gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
   gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
+  gapBack:null, /* {modal,mode} of the modal pivoted FROM (a "Not delivered" cell into the matrix) -- the close
+                   button/Escape/backdrop restore this one level instead of closing straight to the report. */
   dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{}, slaPeriod:{}, slaMetric:"e2e", slaQuery:"",
   entRows:{}, entUpdated:{}, entPeriod:{},   /* Images "Who pulled" block: images_ent rows, refresh time, picked period */
@@ -3950,11 +3952,19 @@ document.addEventListener("click", e=>{
   if(state.exOpen && !(e.target.closest && e.target.closest("#exMs"))){ state.exOpen=false; render(); }
   if(state.exiOpen && !(e.target.closest && e.target.closest("#exiMs"))){ state.exiOpen=false; state.exiQuery=""; render(); }
 });
+/* Closes the gap modal - but a modal reached by pivoting a "Not delivered" cell
+   into the matrix view steps back to the one it was pivoted from instead of
+   closing straight to the report, same as a normal back action would. */
+function closeGapModal(){
+  if(state.gapBack){ state.gapModal=state.gapBack.modal; state.gapMode=state.gapBack.mode; state.gapBack=null; }
+  else state.gapModal=null;
+  state.gapSort=null;
+}
 document.addEventListener("keydown", e=>{
   if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
   if(e.key==="Escape" && state.vinDrill){ closeDrill(); return; }
   if(e.key==="Escape" && state.hourDrill){ closeHours(); return; }
-  if(e.key==="Escape" && state.gapModal){ state.gapModal=null; render(); }
+  if(e.key==="Escape" && state.gapModal){ closeGapModal(); render(); }
 });
 function wire(){
   const bqb=document.getElementById("bqBtn");
@@ -4055,6 +4065,7 @@ function wire(){
         period:el.dataset.gapPeriod, periodType:el.dataset.gapPt };
       state.gapMode=isMatrix?"matrix":"reason";
       state.gapSort=null;
+      state.gapBack=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
@@ -4076,6 +4087,7 @@ function wire(){
   document.querySelectorAll(".t5-ent td[data-gap-pivot-ent]").forEach(td=>{
     const open=()=>{
       const gm=state.gapModal; if(!gm) return;
+      state.gapBack={ modal:gm, mode:state.gapMode };
       state.gapModal={ title:"Fulfilment failure reasons", entFilter: td.dataset.gapPivotEnt||null,
         period:gm.period, periodType:gm.periodType, regionOverride:gm.regionOverride||null };
       state.gapMode="matrix";
@@ -4105,6 +4117,7 @@ function wire(){
         regionOverride:regionOverride };
       state.gapMode=mode;
       state.gapSort=null;
+      state.gapBack=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
@@ -4112,9 +4125,9 @@ function wire(){
     el.onclick=open;
   });
   const gapClose=document.getElementById("gapClose");
-  if(gapClose) gapClose.onclick=()=>{ state.gapModal=null; render(); };
+  if(gapClose) gapClose.onclick=()=>{ closeGapModal(); render(); };
   const gapBackdrop=document.getElementById("gapBackdrop");
-  if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ state.gapModal=null; render(); } };
+  if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ closeGapModal(); render(); } };
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
   const sp=document.getElementById("slaPeriod");
