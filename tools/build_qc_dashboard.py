@@ -622,7 +622,8 @@ def build():
             users[uid] = dict(uid=uid, name=names.get(uid, uid), ut=ut.get(uid, 'qc'),
                               mgr=mgr, dept=dept, days={}, hd={}, shift=sp.get(uid), ad=[], vd={},
                               img=AVATARS.get(emails.get(uid, ''), None),
-                              sl=SLACK.get(emails.get(uid, ''), None))
+                              sl=SLACK.get(emails.get(uid, ''), None),
+                              em=emails.get(uid, ''))   # joined to Keka (keka_daily_status) in the page
         return users[uid]
 
     for r in q1:
