@@ -111,6 +111,13 @@ table.vintbl th:first-child,table.vintbl td:first-child{padding-left:4px;width:1
 table.vintbl th:last-child,table.vintbl td:last-child{padding-right:6px}
 table.vintbl thead th{position:sticky;top:0;background:var(--card);color:var(--mut);font-weight:600;z-index:1}
 table.vintbl tbody tr:hover{background:rgba(255,255,255,.03)}
+table.perfsum{width:100%;border-collapse:collapse;font-size:12.5px}
+table.perfsum th,table.perfsum td{padding:7px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+table.perfsum th.lft,table.perfsum td.lft{text-align:left}
+table.perfsum thead th{color:var(--mut);font-weight:600}
+.pfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.pfchart{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.pfclab{font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
 .xcols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .xcol{display:flex;flex-direction:column;min-width:0}
 .xhd{font-size:12px;font-weight:700;color:var(--mut);margin-bottom:6px}
@@ -195,6 +202,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   <div class="tab" data-p="cap">Capacity</div>
   <div class="tab" data-p="p360">360</div>
   <div class="tab" data-p="pVideo">Video</div>
+  <div class="tab" data-p="perf">Performance</div>
 </div>
 
 <div class="pane" id="ind">
@@ -263,7 +271,22 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     <div class="legend"><b>QCed/day</b> = videos QCed ÷ days with video work. <b>Reject%</b> = rejected ÷ (verified + rejected) -- pending videos excluded from the denominator.</div></div>
 </div>
 
+<div class="pane" id="perf">
+  <div class="note" style="background:#0d1f24;border-color:#1f3a42;color:#8fd6e0"><b>Performance trends</b> — week-over-week (WOW) &amp; month-over-month (MOM) over the embedded ~13-week window, <b>independent of the date filter</b> above. The table shows each person's <b>last completed week</b> with its WOW change; click a row for WOW / MOM / month-to-date and weekly/monthly trend charts. Metrics from the same SUBMITTED data.</div>
+  <div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Per-person — last week vs prior (WOW)</h2><small>click a header to sort · click a row for details</small></div>
+    <div class="tablewrap"><table id="perftbl"><thead></thead><tbody></tbody></table></div></div>
+</div>
+
 <div class="note" id="note"></div>
+
+<div id="pmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:55;overflow:auto;padding:28px">
+  <div style="max-width:1020px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px">
+    <div class="flex"><h2 id="pm_name" style="margin:0;text-transform:none;letter-spacing:0"></h2><span id="pm_close" style="cursor:pointer;font-size:20px;color:var(--mut)">✕</span></div>
+    <div id="pm_sum" style="margin:14px 0"></div>
+    <div class="flex" style="margin-bottom:8px"><h2 style="margin:0">Trend</h2><div><small>Granularity </small><select id="pm_mode"><option value="W">Weekly</option><option value="M">Monthly</option></select></div></div>
+    <div id="pm_charts" class="pfgrid"></div>
+  </div>
+</div>
 
 <div id="umodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;overflow:auto;padding:28px">
   <div style="max-width:1040px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px">
@@ -912,9 +935,73 @@ function rVideo(){const l=listVideo();
 }
 
 // ---------- refresh everything ----------
+// ---------- Performance (WOW / MOM / MTD trends, full window) ----------
+const DATES_ALL=DATA.dates;
+function pWeekKey(ds){const d=new Date(ds+'T00:00:00Z');const off=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-off);return d.toISOString().slice(0,10);}
+function pAddDays(ds,nn){const d=new Date(ds+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+nn);return d.toISOString().slice(0,10);}
+function pPrevMonth(mo){const d=new Date(mo+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7);}
+const _pLatest=DATES_ALL[DATES_ALL.length-1];
+const _pCurWk=pWeekKey(_pLatest);
+const _pLastWk=(pAddDays(_pCurWk,6)<=_pLatest)?_pCurWk:pAddDays(_pCurWk,-7);
+const _pPrevWk=pAddDays(_pLastWk,-7);
+const _pCurMo=_pLatest.slice(0,7),_pLastMo=pPrevMonth(_pCurMo),_pPrevMo=pPrevMonth(_pLastMo);
+const PMETRICS=[
+ {k:'imgs',lbl:'Images',rate:false,good:1,get:function(o){return o.imgs;},fmt:function(v){return n(Math.round(v));}},
+ {k:'edit',lbl:'Editing%',rate:true,good:-1,get:function(o){return pct(o.reed,o.imgs);},fmt:function(v){return v.toFixed(2);}},
+ {k:'unas',lbl:'Unassigned%',rate:true,good:-1,get:function(o){return pct(o.ab,o.sub+o.ab);},fmt:function(v){return v.toFixed(1);}},
+ {k:'time',lbl:'Time (h)',rate:false,good:1,get:function(o){return o.time;},fmt:function(v){return v.toFixed(1);}},
+ {k:'brk',lbl:'Break (h)',rate:false,good:-1,get:function(o){return o.idle;},fmt:function(v){return v.toFixed(1);}}
+];
+function pBuckets(u){const W={},M={};
+  DATES_ALL.forEach(function(d){const r=u.days[d];if(!r)return;const wk=pWeekKey(d),mo=d.slice(0,7);
+    [[W,wk],[M,mo]].forEach(function(p){const B=p[0],k=p[1];const o=B[k]||(B[k]={imgs:0,reed:0,sub:0,ab:0,time:0,idle:0});
+      o.imgs+=r.imgs||0;o.reed+=r.reed||0;o.sub+=r.sub||0;o.ab+=r.ab||0;o.time+=((r.qc_t||0)+(r.ed_t||0))/3600000;o.idle+=(r.idle||0)/3600;});});
+  return {W:W,M:M};}
+function pDelta(cur,prev,m){
+  if(cur==null||prev==null)return null;
+  if(m.rate){const d=cur-prev;return {v:d,txt:(d>=0?'+':'')+d.toFixed(1)+'pp'};}
+  if(!prev)return null;const pc=100*(cur-prev)/prev;return {v:pc,txt:(pc>=0?'+':'')+pc.toFixed(0)+'%'};}
+function pDcol(dl,m){return dl?(m.good*dl.v>0?'g':(dl.v===0?'':'b')):'';}
+let perfSort='imgs';
+function rPerf(){
+  const rows=AU().map(function(u){return {uid:u.uid,name:u.name,img:u.img,b:pBuckets(u)};}).filter(function(x){return x.b.W[_pLastWk];});
+  rows.forEach(function(r){PMETRICS.forEach(function(m){const cur=r.b.W[_pLastWk]?m.get(r.b.W[_pLastWk]):null;const prev=r.b.W[_pPrevWk]?m.get(r.b.W[_pPrevWk]):null;r[m.k]={cur:cur,delta:pDelta(cur,prev,m)};});});
+  rows.sort(function(a,b){return ((b[perfSort]&&b[perfSort].cur)||0)-((a[perfSort]&&a[perfSort].cur)||0);});
+  const th='<tr><th class="lft">Person</th>'+PMETRICS.map(function(m){return '<th data-pk="'+m.k+'"'+(perfSort===m.k?' class="sortk"':'')+' style="cursor:pointer">'+m.lbl+'</th>';}).join('')+'</tr>';
+  const body=rows.map(function(r){return '<tr data-uid="'+r.uid+'" style="cursor:pointer"><td class="lft">'+nameCell(r.name,r.img)+'</td>'+PMETRICS.map(function(m){const c=r[m.k];if(!c||c.cur==null)return '<td>&mdash;</td>';const dl=c.delta;return '<td>'+m.fmt(c.cur)+(dl?' <span class="'+pDcol(dl,m)+'" style="font-size:10.5px">'+dl.txt+'</span>':'')+'</td>';}).join('')+'</tr>';}).join('');
+  document.querySelector('#perftbl thead').innerHTML=th;
+  document.querySelector('#perftbl tbody').innerHTML=body||'<tr><td colspan="6" style="color:var(--mut)">No weekly data yet</td></tr>';
+  document.querySelectorAll('#perftbl thead th[data-pk]').forEach(function(t){t.onclick=function(){perfSort=t.dataset.pk;rPerf();};});
+}
+let perfCur=null,perfMode='W';
+function openPerf(uid){
+  const u=DATA.users.find(function(x){return x.uid===uid;});if(!u)return;
+  perfCur={u:u,b:pBuckets(u)};const b=perfCur.b;
+  document.getElementById('pm_name').innerHTML='<span class="nmwrap" style="gap:13px">'+avatar(u.name,u.img,46)+'<span style="font-size:20px;font-weight:650">'+escHtml(u.name)+'</span></span>';
+  const sum=PMETRICS.map(function(m){
+    const vwk=b.W[_pLastWk]?m.get(b.W[_pLastWk]):null,vmo=b.M[_pLastMo]?m.get(b.M[_pLastMo]):null,vmtd=b.M[_pCurMo]?m.get(b.M[_pCurMo]):null;
+    const dwk=pDelta(vwk,b.W[_pPrevWk]?m.get(b.W[_pPrevWk]):null,m),dmo=pDelta(vmo,b.M[_pPrevMo]?m.get(b.M[_pPrevMo]):null,m);
+    const cell=function(v,dl){return v==null?'&mdash;':m.fmt(v)+(dl?' <span class="'+pDcol(dl,m)+'" style="font-size:10.5px">'+dl.txt+'</span>':'');};
+    return '<tr><td class="lft">'+m.lbl+'</td><td>'+cell(vwk,dwk)+'</td><td>'+cell(vmo,dmo)+'</td><td>'+(vmtd==null?'&mdash;':m.fmt(vmtd))+'</td></tr>';}).join('');
+  document.getElementById('pm_sum').innerHTML='<table class="perfsum"><thead><tr><th class="lft">Metric</th><th>Last week (WOW)</th><th>Last month (MOM)</th><th>Month-to-date</th></tr></thead><tbody>'+sum+'</tbody></table>';
+  document.getElementById('pmodal').style.display='block';
+  renderPerfCharts();
+}
+function renderPerfCharts(){
+  const B=perfMode==='W'?perfCur.b.W:perfCur.b.M;
+  const keys=Object.keys(B).sort().slice(perfMode==='W'?-13:-6);
+  const labels=keys.map(function(k){return perfMode==='W'?k.slice(5):k;});
+  document.getElementById('pm_charts').innerHTML=PMETRICS.map(function(m){return '<div class="pfchart"><div class="pfclab">'+m.lbl+'</div><canvas id="pf_'+m.k+'" height="120"></canvas></div>';}).join('');
+  PMETRICS.forEach(function(m){const data=keys.map(function(k){return +m.get(B[k]).toFixed(2);});
+    mk('pf_'+m.k,{type:'line',data:{labels:labels,datasets:[{data:data,borderColor:'#01c6dc',backgroundColor:'rgba(1,198,220,.12)',fill:true,tension:.3,pointRadius:2,borderWidth:2}]},options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:!m.rate,ticks:{color:'#8b93a3',font:{size:10}},grid:{color:'rgba(255,255,255,.05)'}},x:{ticks:{color:'#8b93a3',font:{size:9},maxRotation:0},grid:{display:false}}}}});});
+}
+document.getElementById('perftbl').addEventListener('click',function(e){const tr=e.target.closest('tr[data-uid]');if(tr)openPerf(tr.dataset.uid);});
+document.getElementById('pm_close').onclick=function(){document.getElementById('pmodal').style.display='none';};
+document.getElementById('pmodal').onclick=function(e){if(e.target.id==='pmodal')document.getElementById('pmodal').style.display='none';};
+document.getElementById('pm_mode').onchange=function(e){perfMode=e.target.value;renderPerfCharts();};
 function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
   SELI=new Set(SEL.map(d=>DIDX[d]).filter(i=>i!=null));
-  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();}
+  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();rPerf();}
 
 // ---------- date controls ----------
 const DMIN=DATES[0],DMAX=DATES[DATES.length-1];
