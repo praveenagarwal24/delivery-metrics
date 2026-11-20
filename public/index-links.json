@@ -119,6 +119,11 @@
           "title": "Query Doctor",
           "href": "https://query-doctor.spyne.ai/",
           "desc": "Query Doctor tool."
+        },
+        {
+          "title": "SFTP Data",
+          "href": "https://output-file-review.spyne.ai/sftp-data",
+          "desc": "SFTP data view on the output-file-review site."
         }
       ]
     },
