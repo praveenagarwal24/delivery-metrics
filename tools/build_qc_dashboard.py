@@ -84,6 +84,13 @@ SHIFT_DAY = ("toString(toDate(toTimeZone(min(ts) OVER (PARTITION BY uid,sid),"
 VIN_DAYS = 7              # VIN drill-down lists are embedded only for the last N shift-days
 WV = "created_on >= now()-INTERVAL %d DAY" % (VIN_DAYS + 1)  # +1 day stabilises the shift boundary
 
+# Performance tab: long-horizon per-person history (weekly / monthly rollup) from this date.
+# Much longer than WINDOW_DAYS, but aggregated to week/month in Python so the embedded
+# payload stays small. The queries run server-side on ClickHouse (not in the container), so
+# the longer scan is cheap here; only the returned rows + final payload matter for memory.
+PERF_FROM = "2026-04-01"
+PW = "toDate(toTimeZone(created_on,'Asia/Kolkata')) >= '%s'" % PERF_FROM
+
 # Slack avatars: email(lowercase) -> public Slack image URL, snapshotted from the
 # "Contact Details" sheet (filled by the Slack-contacts-sync). Loaded here so the build
 # can stamp each user's photo by email; the file is committed so the 15-min rebuild (which
@@ -183,6 +190,30 @@ WITH ordered AS (SELECT user_id uid, id, start_time st, end_time en, no_of_image
 flagged AS (SELECT uid,st,en,imgs, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) shift FROM ordered),
 ps AS (SELECT uid, shift, toHour(toTimeZone(min(st),'Asia/Kolkata')) sh, toHour(toTimeZone(max(en),'Asia/Kolkata')) eh, toUInt8(toDate(toTimeZone(max(en),'Asia/Kolkata'))!=toDate(toTimeZone(min(st),'Asia/Kolkata'))) crossm, dateDiff('second',min(st),max(en)) span, sum(imgs) imgs FROM flagged GROUP BY uid,shift)
 SELECT uid, toUInt64(count()) shifts, toUInt64(round(quantile(0.5)(sh))) med_start, toUInt64(round(quantile(0.5)(eh))) med_end, toUInt64(round(100*sum(crossm)/count())) pct_cross, round(quantile(0.5)(span)/3600,1) med_span_h, toUInt64(round(avg(imgs))) avg_imgs FROM ps GROUP BY uid FORMAT JSONCompact""" % (W, SHIFT_GAP))
+
+def q_perf_counts():
+    # Performance history (since PERF_FROM), per user per IST calendar day: SKUs submitted,
+    # unassigned-after-starting, images QC'd, images sent for re-edit. Calendar-date bucketing
+    # (no window functions) -- cheap, and plenty precise once rolled up to week/month.
+    return ch("""
+SELECT user_id uid, toString(toDate(toTimeZone(created_on,'Asia/Kolkata'))) d,
+  toUInt64(countIf(sku_submitted='SUBMITTED')) sub,
+  toUInt64(countIf(sku_submitted='UNASSIGNED_AFTER_STARTING')) ab,
+  toUInt64(sum(if(sku_submitted='SUBMITTED',no_of_images,0))) imgs,
+  toUInt64(sum(if(sku_submitted='SUBMITTED',images_for_reedit,0))) reed
+FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s
+GROUP BY uid, d FORMAT JSONCompact""" % PW)
+
+def q_perf_sessions():
+    # Performance history (since PERF_FROM), per user per shift-day: productive seconds (time at
+    # work, each task capped at 1h), idle seconds (in-shift gaps 1-60 min) and break count
+    # (gaps 5-60 min). Same session/shift-day logic as q_q2, over the longer PERF window.
+    return ch("""
+WITH ordered AS (SELECT user_id uid, id, start_time st, end_time en, dateDiff('second', lagInFrame(end_time) OVER (PARTITION BY user_id ORDER BY start_time, id), start_time) gap FROM eventila.qc_performance WHERE _peerdb_is_deleted=0 AND %s AND sku_submitted='SUBMITTED' AND start_time IS NOT NULL AND end_time IS NOT NULL AND end_time>=start_time),
+marked AS (SELECT uid, st, en, gap, sum(if(gap IS NULL OR gap>%d,1,0)) OVER (PARTITION BY uid ORDER BY st, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) sid FROM ordered),
+withday AS (SELECT uid, st, en, gap, toString(toDate(toTimeZone(min(st) OVER (PARTITION BY uid,sid),'Asia/Kolkata'))) d FROM marked)
+SELECT uid, d, toUInt64(sum(least(dateDiff('second',st,en),3600))) prod, toUInt64(sumIf(gap,gap>=60 AND gap<=3600)) idle, toUInt64(countIf(gap>=300 AND gap<=3600)) breaks
+FROM withday GROUP BY uid, d FORMAT JSONCompact""" % (PW, SHIFT_GAP))
 
 def q_vins():
     # Per user, per shift-day: the actual SKUs behind the Abandon count and the Rework%
@@ -538,6 +569,36 @@ def fix_ha(payload):
         if ha: u['ha'] = ha
         else: u.pop('ha', None)
 
+def _iso_week_monday(dstr):
+    y, m, d = (int(x) for x in dstr.split("-"))
+    dt = datetime.date(y, m, d)
+    return (dt - datetime.timedelta(days=dt.weekday())).isoformat()
+
+def build_perf(keep_uids):
+    """Long-horizon per-person performance history, rolled up to ISO-week (Monday key) and
+    month (YYYY-MM). Returns {uid: {w:{weekKey:[imgs,reed,sub,ab,time,idle,breaks]},
+    m:{monthKey:[...]}}} for uids in keep_uids. Time/idle in seconds. Counts (calendar-day)
+    and sessions (shift-day) are rolled up by their date string; the slight boundary mismatch
+    washes out at week/month granularity."""
+    M = 7  # imgs, reed, sub, ab, time, idle, breaks
+    perf = {}
+    def slot(uid, key, which):
+        bucket = perf.setdefault(uid, {"w": {}, "m": {}})[which]
+        return bucket.setdefault(key, [0] * M)
+    def add(uid, dstr, idx, vals):
+        if uid not in keep_uids or not dstr:
+            return
+        wk, mo = _iso_week_monday(dstr), dstr[:7]
+        for key, which in ((wk, "w"), (mo, "m")):
+            row = slot(uid, key, which)
+            for j, v in zip(idx, vals):
+                row[j] += v or 0
+    for uid, d, sub, ab, imgs, reed in q_perf_counts():
+        add(uid, d, (0, 1, 2, 3), (imgs, reed, sub, ab))
+    for uid, d, prod, idle, breaks in q_perf_sessions():
+        add(uid, d, (4, 5, 6), (prod, idle, breaks))
+    return perf
+
 def build():
     ut = {r[0]: r[1] for r in q_ut()}
     q1 = q_q1(); q2 = q_q2(); q3 = q_q3(); hbd = q_hbd()
@@ -651,8 +712,13 @@ def build():
         sys.exit("[qc] INCOMPLETE build: %d recently-active user(s) missing from output "
                  "(%s) -- aborting, keeping last good file." % (len(dropped), ", ".join(names)))
 
+    # Long-horizon performance history (weekly/monthly rollup since PERF_FROM) for the people
+    # already in the payload. Runs after the heavy per-day queries are freed, so its own two
+    # queries don't add to the build's peak.
+    perf = build_perf(set(users))
+
     payload = dict(users=list(users.values()), dates=dates, entNames=entNames, entIds=entIds,
-                   exclUsers=EXCL_USERS, exclAccts=EXCL_ACCTS,
+                   exclUsers=EXCL_USERS, exclAccts=EXCL_ACCTS, perf=perf, perfFrom=PERF_FROM,
                    entById=ent_name_map, teamById=team_name_map, vinDays=VIN_DAYS,
                    hourByDate=hbd_map, method="shift-start-date",
                    generated=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d %H:%M IST"))
