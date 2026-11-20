@@ -65,9 +65,15 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 
 <script>
 // Day-status grouping of Keka codes. Unknown codes fall into "other" so they stay visible.
-var GROUP={P:'present','P(MS)':'present','P(NS)':'present',WFH:'present',OD:'present',
- L:'leave',SL:'leave',PL:'leave',CL:'leave',UL:'leave','CL:WFH':'leave',
- A:'absent','A(R)':'absent','WFH:A':'absent',H:'holiday',WO:'weekoff'};
+var GROUP={P:'present','P(MS)':'present','P(NS)':'present','A(R)':'present',WFH:'present',OD:'present',WOH:'present',
+ WO:'weekoff',WOW:'weekoff',H:'holiday','H(R)':'holiday',
+ L:'leave',SL:'leave',PL:'leave',UL:'leave',FL:'leave',SPL:'leave',ML:'leave',PT:'leave',BL:'leave',CL:'leave',CO:'leave',PTO:'leave','CL:WFH':'leave',
+ A:'absent','WFH:A':'absent'};
+// Keka's own legend, shown as a tooltip on the Status cell
+var CODE_NAME={P:'Present','P(MS)':'Present - Missing Swipe','P(NS)':'Present - No Show Penalty','A(R)':'Attendance Regularized (worked, punch missing)',
+ WFH:'Work From Home',OD:'On Duty',WOH:'Worked On Holiday',WO:'Weekly Off',WOW:'Weekly Off',H:'Holiday','H(R)':'Holiday (Regularized)',
+ A:'Absent',L:'Leave',SL:'Sick Leave',PL:'Paid Leave',UL:'Unpaid Leave',FL:'Floater Leave',SPL:'Special Leave',ML:'Maternity Leave',
+ PT:'Paternity Leave',BL:'Bereavement Leave',CL:'Casual Leave',CO:'Comp Offs',PTO:'Paid Time Off',NA:'Not Available','CL:WFH':'Half Casual Leave + Half WFH','WFH:A':'Half WFH + Half Absent'};
 var LABEL={present:'Present',leave:'Leave',absent:'Absent',holiday:'Holiday',weekoff:'Week-off',other:'Other'};
 var COLS=[['d','Date'],['emp_no','Emp no'],['name','Name'],['email','Email'],['status','Status'],['grp','Day type'],['tin','In'],['prem','Premise (in)'],['tout','Out']];
 var ALL=[],sortKey='d',sortDir=-1,BASE=location.pathname.replace(/\/$/,'');
@@ -88,7 +94,7 @@ function load(){
       $('from').value=lo; $('to').value=mx; return load();
     }
     $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—');
-    $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), WFH, OD), Leave (L, SL, PL, CL, UL, CL:WFH), Absent (A, A(R), WFH:A), Holiday (H), Week-off (WO). Anything else shows as Other.';
+    $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
     fillUsers(); render();
   }).catch(function(e){$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
 }
@@ -120,7 +126,7 @@ function render(){
   $('head').innerHTML=COLS.map(function(c){return '<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?' ▲':' ▼'):'')+'</th>';}).join('');
   $('body').innerHTML=rows.map(function(r){
     return '<tr><td>'+esc(r.d)+'</td><td>'+esc(r.emp_no)+'</td><td>'+esc(r.name)+'</td><td class="mut">'+esc(r.email)+'</td>'+
-      '<td><b>'+esc(r.status)+'</b></td><td><span class="pill k-'+r.grp+'">'+LABEL[r.grp]+'</span></td>'+
+      '<td><b title="'+esc(CODE_NAME[r.status]||'')+'">'+esc(r.status)+'</b></td><td><span class="pill k-'+r.grp+'">'+LABEL[r.grp]+'</span></td>'+
       '<td>'+esc(r.tin||'—')+'</td><td>'+esc(r.prem||'—')+'</td><td>'+esc(r.tout||'—')+'</td></tr>';}).join('');
   $('empty').hidden=rows.length>0;
 }
