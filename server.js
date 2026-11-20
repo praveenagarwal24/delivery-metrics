@@ -25,6 +25,7 @@ const express = require('express');
 const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
+const kekaReport = require('./keka_report');
 const live = require('./live');
 const imagesDetail = require('./images_detail');
 const dm360 = require('./dm360');
@@ -664,6 +665,9 @@ app.get('/api/cost', async function (req, res) {
     res.status(500).json({ error: 'Cost query failed: ' + msg });
   }
 });
+
+/* ----- Keka attendance report (RDS table keka_daily_status), under the QC page's access list ----- */
+kekaReport.mount(app, config, function () { return cost.getPool(config); });
 
 /* ----- Images tab live from ClickHouse: replaces the once-a-day Google Sheet tabs (authenticated) ----- */
 
