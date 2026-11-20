@@ -53,6 +53,7 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
       <select id="status"><option value="">All</option><option value="present">Present</option><option value="leave">Leave</option>
       <option value="absent">Absent</option><option value="holiday">Holiday</option><option value="weekoff">Week-off</option><option value="other">Other / unknown</option></select></div>
     <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="name, email, emp no, premise, code"></div>
+    <button id="refresh" class="ghost" type="button" title="Re-read the latest rows from the database">&#8635; Refresh</button>
     <button id="reset" class="ghost" type="button">Reset</button>
     <button id="csv" type="button">Download CSV</button>
   </div>
@@ -83,7 +84,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 function $(id){return document.getElementById(id);}
 
 function load(){
-  $('sub').textContent='Loading…';
+  $('sub').textContent='Loading…'; $('refresh').disabled=true;
   var qs='?from='+encodeURIComponent($('from').value||'')+'&to='+encodeURIComponent($('to').value||'');
   fetch(BASE+'/api/rows'+qs,{credentials:'same-origin'}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j;});})
   .then(function(j){
@@ -93,10 +94,12 @@ function load(){
       var lo=d.toISOString().slice(0,10); if(lo<j.min)lo=j.min;
       $('from').value=lo; $('to').value=mx; return load();
     }
-    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—');
+    window._max=j.max; if(!$('to').value&&j.max)$('to').value=j.max;
+    $('refresh').disabled=false;
+    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · refreshed '+new Date().toLocaleTimeString();
     $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
     fillUsers(); render();
-  }).catch(function(e){$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
+  }).catch(function(e){$('refresh').disabled=false;$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
 }
 
 function fillUsers(){
@@ -143,6 +146,7 @@ function csv(){
 ['user','status','q'].forEach(function(id){$(id).addEventListener('input',render);});
 ['from','to'].forEach(function(id){$(id).addEventListener('change',load);});
 $('reset').onclick=function(){window._init=0;$('from').value='';$('to').value='';$('user').value='';$('status').value='';$('q').value='';load();};
+$('refresh').onclick=function(){ if($('to').value===window._max)$('to').value=''; load(); };  // keep following the newest day
 $('csv').onclick=csv;
 $('quick').addEventListener('click',function(e){var k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k==null)return;$('status').value=k;render();});
 $('head').addEventListener('click',function(e){var k=e.target.getAttribute('data-k');if(!k)return;sortDir=(sortKey===k)?-sortDir:1;sortKey=k;render();});
