@@ -111,17 +111,24 @@ table.vintbl th:first-child,table.vintbl td:first-child{padding-left:4px;width:1
 table.vintbl th:last-child,table.vintbl td:last-child{padding-right:6px}
 table.vintbl thead th{position:sticky;top:0;background:var(--card);color:var(--mut);font-weight:600;z-index:1}
 table.vintbl tbody tr:hover{background:rgba(255,255,255,.03)}
-.pcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.pcard{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px 10px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
-.pcard:hover{border-color:#3a4150}
-.pcard.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
-.pclab{font-size:10.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
-.pcval{font-size:26px;font-weight:700;color:var(--txt);margin:7px 0 2px;line-height:1}
-.pcrow{display:flex;align-items:center;justify-content:space-between;font-size:11px;margin-top:4px}
-.pcsub{color:var(--mut);font-weight:600}
-.pchip{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.05)}
-.pchip.g{color:var(--good)}.pchip.b{color:var(--bad)}
-.pcspark{display:block;width:100%;height:36px;margin-top:9px}
+.pverdict{font-size:12.5px;color:var(--mut);margin:2px 0 14px;line-height:1.5}
+.pverdict b{color:var(--txt);font-weight:600}
+.pverdict .vg{color:var(--good);font-weight:600}.pverdict .vb{color:var(--bad);font-weight:600}
+.phead{display:grid;grid-template-columns:132px 86px 1fr 150px 62px;gap:12px;padding:0 10px 6px;font-size:10.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.phead span:nth-child(2){text-align:right}.phead span:nth-child(4),.phead span:nth-child(5){text-align:right}
+.prows{display:flex;flex-direction:column;gap:2px}
+.prow{display:grid;grid-template-columns:132px 86px 1fr 150px 62px;align-items:center;gap:12px;padding:9px 10px;border-radius:9px;cursor:pointer;transition:background .12s}
+.prow:hover{background:rgba(255,255,255,.035)}
+.prow.sel{background:rgba(1,198,220,.09);box-shadow:0 0 0 1px rgba(1,198,220,.35) inset}
+.plab{font-size:12.5px;color:var(--mut);font-weight:600}
+.pval{font-size:16px;font-weight:700;color:var(--txt);text-align:right}
+.pbar{height:9px;background:rgba(255,255,255,.06);border-radius:5px;overflow:hidden}
+.pbarfill{display:block;height:100%;border-radius:5px}
+.pbarfill.g{background:var(--good)}.pbarfill.w{background:var(--warn)}.pbarfill.b{background:var(--bad)}
+.pstand{font-size:12px;font-weight:600;text-align:right;white-space:nowrap}
+.pstand.g{color:var(--good)}.pstand.w{color:var(--warn)}.pstand.b{color:var(--bad)}.pstand.na{color:var(--mut)}
+.pwow{font-size:11px;font-weight:700;text-align:right}
+.pwow.g{color:var(--good)}.pwow.b{color:var(--bad)}.pwow.na{color:var(--mut)}
 .pfbig{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .xcols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .xcol{display:flex;flex-direction:column;min-width:0}
@@ -290,7 +297,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     <div id="pm_sum" style="margin:16px 0"></div>
     <div class="flex" style="margin-bottom:8px"><h2 id="pm_chtitle" style="margin:0;font-size:15px">Trend</h2><div><small>Granularity </small><select id="pm_mode"><option value="W">Weekly</option><option value="M">Monthly</option></select></div></div>
     <div class="pfbig"><canvas id="pf_main" height="150"></canvas></div>
-    <div class="legend" style="margin-top:9px">Click a metric card to chart it. Card values are the <b>last completed week</b> (<span id="pm_wklbl"></span>); <b>WOW</b> vs the week before, <b>MOM</b> vs the prior month. History from <b id="pm_fromlbl"></b>.</div>
+    <div class="legend" style="margin-top:9px">Bars show where this person ranks <b>vs the whole team</b> for the <b>last completed week</b> (<span id="pm_wklbl"></span>) — fuller/greener = stronger, <span class="b">red ⚠ = bottom third</span>. Click a metric row to chart it; <b>WOW</b> = vs the week before. History from <b id="pm_fromlbl"></b>.</div>
   </div>
 </div>
 
@@ -955,14 +962,33 @@ const _pPrevWk=pAddDays(_pLastWk,-7);
 const _pCurMo=_pLatest.slice(0,7),_pLastMo=pPrevMonth(_pCurMo),_pPrevMo=pPrevMonth(_pLastMo);
 // getters read a rollup array a=[imgs,reed,sub,ab,timeSec,idleSec,breaks]
 const PMETRICS=[
- {k:'imgs',lbl:'Images',rate:false,good:1,get:function(a){return a[0];},fmt:function(v){return n(Math.round(v));}},
- {k:'spi', lbl:'Sec/img',rate:false,good:-1,get:function(a){return a[0]?a[4]/a[0]:0;},fmt:function(v){return v.toFixed(1);}},
- {k:'edit',lbl:'Editing%',rate:true,good:-1,get:function(a){return pct(a[1],a[0]);},fmt:function(v){return v.toFixed(2);}},
- {k:'unas',lbl:'Unassigned%',rate:true,good:-1,get:function(a){return pct(a[3],a[2]+a[3]);},fmt:function(v){return v.toFixed(1);}},
- {k:'time',lbl:'Hours',rate:false,good:1,get:function(a){return a[4]/3600;},fmt:function(v){return v.toFixed(1);}},
- {k:'brk', lbl:'Break (h)',rate:false,good:-1,get:function(a){return a[5]/3600;},fmt:function(v){return v.toFixed(1);}}
+ {k:'imgs',lbl:'Images',rate:false,good:1,verb:'more than',get:function(a){return a[0];},fmt:function(v){return n(Math.round(v));}},
+ {k:'spi', lbl:'Sec/img',rate:false,good:-1,verb:'faster than',get:function(a){return a[0]?a[4]/a[0]:0;},fmt:function(v){return v.toFixed(1);}},
+ {k:'edit',lbl:'Editing%',rate:true,good:-1,verb:'cleaner than',get:function(a){return pct(a[1],a[0]);},fmt:function(v){return v.toFixed(2);}},
+ {k:'unas',lbl:'Unassigned%',rate:true,good:-1,verb:'better than',get:function(a){return pct(a[3],a[2]+a[3]);},fmt:function(v){return v.toFixed(1);}},
+ {k:'time',lbl:'Hours',rate:false,good:1,verb:'more than',get:function(a){return a[4]/3600;},fmt:function(v){return v.toFixed(1);}},
+ {k:'brk', lbl:'Break (h)',rate:false,good:-1,verb:'fewer than',get:function(a){return a[5]/3600;},fmt:function(v){return v.toFixed(1);}}
 ];
 function PB(uid){const p=PERF[uid]||{};return {W:p.w||{},M:p.m||{}};}
+// Peer pool for a given week key: each metric's values across all non-excluded users who
+// worked that week. Used to rank a person vs the team (percentile).
+function pWorked(a){return !!(a&&a[0]>0);}   // images QC'd that week -> a real working week
+function perfPool(wk){const pool={};PMETRICS.forEach(function(m){pool[m.k]=[];});
+  AU().forEach(function(u){const p=PERF[u.uid];const a=p&&p.w&&p.w[wk];if(!pWorked(a))return;
+    PMETRICS.forEach(function(m){const v=m.get(a);if(v!=null&&isFinite(v))pool[m.k].push(v);});});
+  return pool;}
+// Fraction of peers this person beats (0..1), respecting metric direction. Null if too few peers.
+function pctRank(pool,m,val){const arr=pool[m.k];if(!arr||arr.length<3||val==null)return null;
+  let better=0;arr.forEach(function(v){if(m.good>0?v<val:v>val)better++;});
+  return better/(arr.length-1);}
+// Standing label + colour + bar fill from a rank fraction.
+function standing(rp,m){
+  if(rp==null)return {txt:'—',cls:'na',fill:0};
+  const beat=Math.round(100*rp);
+  if(rp>=0.75)return {txt:'top '+Math.max(1,100-beat)+'%',cls:'g',fill:rp};
+  if(rp>=0.5) return {txt:(m.verb||'better than')+' '+beat+'%',cls:'g',fill:rp};
+  if(rp>=0.34)return {txt:'mid-pack',cls:'w',fill:rp};
+  return {txt:'bottom third ⚠',cls:'b',fill:rp};}
 function pDelta(cur,prev,m){
   if(cur==null||prev==null)return null;
   if(m.rate){const d=cur-prev;return {v:d,txt:(d>=0?'+':'')+d.toFixed(1)+'pp'};}
@@ -971,7 +997,7 @@ function pDcol(dl,m){return dl?(m.good*dl.v>0?'g':(dl.v===0?'':'b')):'';}
 let perfSort='imgs';
 function rPerf(){
   const fn=document.getElementById('perfFromNote');if(fn)fn.textContent=PERF_FROM||'Apr 2026';
-  const rows=AU().map(function(u){return {uid:u.uid,name:u.name,img:u.img,b:PB(u.uid)};}).filter(function(x){return x.b.W[_pLastWk];});
+  const rows=AU().map(function(u){return {uid:u.uid,name:u.name,img:u.img,b:PB(u.uid)};}).filter(function(x){return pWorked(x.b.W[_pLastWk]);});
   rows.forEach(function(r){PMETRICS.forEach(function(m){const cur=r.b.W[_pLastWk]?m.get(r.b.W[_pLastWk]):null;const prev=r.b.W[_pPrevWk]?m.get(r.b.W[_pPrevWk]):null;r[m.k]={cur:cur,delta:pDelta(cur,prev,m)};});});
   rows.sort(function(a,b){return ((b[perfSort]&&b[perfSort].cur)||0)-((a[perfSort]&&a[perfSort].cur)||0);});
   const th='<tr><th class="lft">Person</th>'+PMETRICS.map(function(m){return '<th data-pk="'+m.k+'"'+(perfSort===m.k?' class="sortk"':'')+' style="cursor:pointer">'+m.lbl+'</th>';}).join('')+'</tr>';
@@ -981,31 +1007,38 @@ function rPerf(){
   document.querySelectorAll('#perftbl thead th[data-pk]').forEach(function(t){t.onclick=function(){perfSort=t.dataset.pk;rPerf();};});
 }
 let perfCur=null,perfMode='W',perfMetric='imgs';
-function pChip(dl,m){return dl?'<span class="pchip '+pDcol(dl,m)+'">'+dl.txt+'</span>':'<span class="pcsub">&mdash;</span>';}
-function sparkCfg(data,m){return {type:'line',data:{labels:data.map(function(){return '';}),datasets:[{data:data,borderColor:(m.good>0?'#2ecc71':'#01c6dc'),backgroundColor:'rgba(1,198,220,.10)',fill:true,tension:.35,pointRadius:0,borderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:{display:false},y:{display:false,beginAtZero:!m.rate}}}};}
 function openPerf(uid){
   const u=DATA.users.find(function(x){return x.uid===uid;});if(!u)return;
   const b=PB(uid);perfCur={u:u,b:b};
-  document.getElementById('pm_name').innerHTML='<span class="nmwrap" style="gap:13px">'+avatar(u.name,u.img,46)+'<span><span style="font-size:20px;font-weight:650;display:block;line-height:1.1">'+escHtml(u.name)+'</span><span style="font-size:12px;color:var(--mut)">'+escHtml(u.dept||'')+(PERF_FROM?' &middot; history since '+PERF_FROM:'')+'</span></span></span>';
-  const wks=Object.keys(b.W).sort();
-  const cards=PMETRICS.map(function(m){
+  // rank this person vs the whole team for the last completed week
+  const pool=perfPool(_pLastWk),peers=(pool.imgs||[]).length;
+  const rows=PMETRICS.map(function(m){
     const vwk=b.W[_pLastWk]?m.get(b.W[_pLastWk]):null;
+    const rp=pctRank(pool,m,vwk),st=standing(rp,m);
     const dwk=pDelta(vwk,b.W[_pPrevWk]?m.get(b.W[_pPrevWk]):null,m);
-    const vmo=b.M[_pLastMo]?m.get(b.M[_pLastMo]):null;
-    const dmo=pDelta(vmo,b.M[_pPrevMo]?m.get(b.M[_pPrevMo]):null,m);
-    return '<div class="pcard" data-mk="'+m.k+'"><div class="pclab">'+m.lbl+'</div>'+
-      '<div class="pcval">'+(vwk==null?'&mdash;':m.fmt(vwk))+'</div>'+
-      '<div class="pcrow"><span class="pcsub">WOW</span>'+pChip(dwk,m)+'</div>'+
-      '<div class="pcrow"><span class="pcsub">MOM</span>'+pChip(dmo,m)+'</div>'+
-      '<canvas class="pcspark" id="spk_'+m.k+'"></canvas></div>';
-  }).join('');
-  document.getElementById('pm_sum').innerHTML='<div class="pcards">'+cards+'</div>';
-  document.getElementById('pm_wklbl').textContent=_pLastWk+' (wk)';
+    return {m:m,v:vwk,st:st,rp:rp,dwk:dwk};
+  });
+  document.getElementById('pm_name').innerHTML='<span class="nmwrap" style="gap:13px">'+avatar(u.name,u.img,46)+'<span><span style="font-size:20px;font-weight:650;display:block;line-height:1.1">'+escHtml(u.name)+'</span><span style="font-size:12px;color:var(--mut)">'+escHtml(u.dept||'')+' &middot; ranked vs '+peers+' active peers'+(PERF_FROM?' &middot; history since '+PERF_FROM:'')+'</span></span></span>';
+  // one-line verdict: strengths (top tier) and watch-outs (bottom third)
+  const strong=rows.filter(function(r){return r.rp!=null&&r.rp>=0.75;}).map(function(r){return r.m.lbl;});
+  const weak=rows.filter(function(r){return r.rp!=null&&r.rp<0.34;}).map(function(r){return r.m.lbl;});
+  let verdict='';
+  if(strong.length)verdict+='<b>Strengths:</b> <span class="vg">'+strong.join(', ')+'</span>';
+  if(weak.length)verdict+=(verdict?' &nbsp;&middot;&nbsp; ':'')+'<b>Watch:</b> <span class="vb">'+weak.join(', ')+'</span>';
+  if(!verdict)verdict=(peers<3?'Not enough active peers this week to rank.':'Solid all-round — mid-pack across the board, no outliers.');
+  const head='<div class="phead"><span>Metric</span><span>Last wk</span><span>Rank vs team</span><span>Standing</span><span>WOW</span></div>';
+  const body=rows.map(function(r){const dl=r.dwk,wc=dl?(r.m.good*dl.v>0?'g':(dl.v===0?'na':'b')):'na';
+    return '<div class="prow" data-mk="'+r.m.k+'"><span class="plab">'+r.m.lbl+'</span>'+
+      '<span class="pval">'+(r.v==null?'&mdash;':r.m.fmt(r.v))+'</span>'+
+      '<span class="pbar"><span class="pbarfill '+r.st.cls+'" style="width:'+Math.round(r.st.fill*100)+'%"></span></span>'+
+      '<span class="pstand '+r.st.cls+'">'+r.st.txt+'</span>'+
+      '<span class="pwow '+wc+'">'+(dl?dl.txt:'&mdash;')+'</span></div>';}).join('');
+  document.getElementById('pm_sum').innerHTML='<div class="pverdict">'+verdict+'</div>'+head+'<div class="prows">'+body+'</div>';
+  document.getElementById('pm_wklbl').textContent=_pLastWk;
   document.getElementById('pm_fromlbl').textContent=PERF_FROM||'Apr 2026';
   document.getElementById('pmodal').style.display='block';
-  PMETRICS.forEach(function(m){const ks=wks.slice(-16);const data=ks.map(function(k){return +m.get(b.W[k]).toFixed(2);});mk('spk_'+m.k,sparkCfg(data,m));});
-  document.querySelectorAll('#pm_sum .pcard').forEach(function(c){c.onclick=function(){perfMetric=c.dataset.mk;document.querySelectorAll('#pm_sum .pcard').forEach(function(x){x.classList.toggle('sel',x.dataset.mk===perfMetric);});renderPerfCharts();};});
-  document.querySelectorAll('#pm_sum .pcard').forEach(function(x){x.classList.toggle('sel',x.dataset.mk===perfMetric);});
+  document.querySelectorAll('#pm_sum .prow').forEach(function(c){c.onclick=function(){perfMetric=c.dataset.mk;document.querySelectorAll('#pm_sum .prow').forEach(function(x){x.classList.toggle('sel',x.dataset.mk===perfMetric);});renderPerfCharts();};});
+  document.querySelectorAll('#pm_sum .prow').forEach(function(x){x.classList.toggle('sel',x.dataset.mk===perfMetric);});
   renderPerfCharts();
 }
 function renderPerfCharts(){
