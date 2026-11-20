@@ -124,6 +124,11 @@
           "title": "SFTP Data",
           "href": "https://output-file-review.spyne.ai/sftp-data",
           "desc": "SFTP data view on the output-file-review site."
+        },
+        {
+          "title": "HR Dashboard",
+          "href": "https://hr.spyne.ai/",
+          "desc": "HR dashboard."
         }
       ]
     },
