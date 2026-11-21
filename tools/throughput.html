@@ -59,6 +59,7 @@ button[disabled]{opacity:.5;cursor:not-allowed}
 .presets button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
 .filters{background:var(--card)}
 .filters .f{min-width:130px}
+.srch{display:flex;gap:6px}.srch input{flex:1;min-width:0}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
 .kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
 .kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums;font-weight:650}.kpi span{font-size:12px;color:var(--mut)}
@@ -147,6 +148,8 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 .hist{font-size:12.5px;display:flex;flex-direction:column;gap:8px}
 .hist div{border-left:2px solid var(--line);padding-left:9px}
 .set{display:grid;gap:14px;max-width:720px}
+.oldsh{display:grid;gap:8px}
+.oldsh .os{display:grid;grid-template-columns:80px 1fr 1fr;gap:8px;align-items:center}
 .toast{position:fixed;bottom:max(16px,env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:13px;z-index:60}
 @media (prefers-reduced-motion:no-preference){.toast{transition:opacity .2s}}
 </style>
@@ -202,7 +205,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
       <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
       <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
       <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
-      <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or EMP ID"></div>
+      <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
 
@@ -264,6 +267,8 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
         <div class="f"><label for="sCut">Auto data starts on</label><input id="sCut" type="date" disabled></div>
         <div class="f"><label for="sheetBtn">Old data (before the start date)</label><button class="ghost" id="sheetBtn" type="button">Re-import from the Google Sheet</button></div>
       </div>
+      <div class="f"><label>Old sheet shift times (days before the start date only show “Shift 01/02/03”)</label>
+        <div class="oldsh" id="oldShifts"></div></div>
       <p class="note">Below the Half Day mark the day shows as Leave. TLs and managers can still change any day's status by hand.
         Days before the start date stay exactly as they were in the Google Sheet.</p>
       <div class="acts"><button id="saveSet" type="button">Save settings</button></div>
@@ -356,6 +361,7 @@ function boot() {
     $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
     var st = me.settings;
     $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
+    $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
 function fillFilters() {
@@ -371,7 +377,10 @@ function loadRows() {
   S.range = { from: $('from').value, to: $('to').value }; drShow();
   $('tw').innerHTML = '<div class="msg">Loading…</div>';
   api('/api/rows?from=' + $('from').value + '&to=' + $('to').value).then(function (j) {
-    S.rows = j.rows.map(derive); S.sel.clear(); fillShiftFilter(); render();
+    S.rows = j.rows.map(derive); S.sel.clear(); fillShiftFilter();
+    var nm = {}; S.rows.forEach(function (r) { nm[r.name] = 1; });
+    $('qList').innerHTML = Object.keys(nm).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+    render();
   }).catch(function (e) { $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
 // Shift timings change with the roster, so a shift is shown and filtered by its time, not its slot number.
@@ -386,7 +395,7 @@ function fillShiftFilter() {
 function pending(r) { return r.source !== 'sheet' && !r.approved; }
 function waitsForMe(r) { return pending(r) && canApprove(r) && r.read !== false; }
 function filtered() {
-  var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = $('q').value.trim().toLowerCase();
+  var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = (S.q || '').toLowerCase();
   return S.rows.filter(function (r) {
     if (tl && r.tl_email !== tl) return false;
     if (tm && r.team !== tm) return false;
@@ -917,7 +926,11 @@ $('drApply').addEventListener('click', function () {
 document.addEventListener('click', function (e) { if (!$('drPop').hidden && !e.target.closest('.drw')) drOpen(false); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drPop').hidden) { drOpen(false); $('drBtn').focus(); } });
 ['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr'].forEach(function (id) { $(id).addEventListener('change', render); });
-$('q').addEventListener('input', render);
+// the name filter applies on Search (or Enter), not while typing
+function doSearch() { S.q = $('q').value.trim(); render(); }
+$('qBtn').addEventListener('click', doSearch);
+$('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
+$('q').addEventListener('search', function () { if (!$('q').value) doSearch(); });
 $('csv').addEventListener('click', csv);
 $('kpis').addEventListener('click', function (e) { var b = e.target.closest('.kpi'); if (!b) return; var k = b.getAttribute('data-k'); S.kpi = S.kpi === k ? '' : k; render(); });
 $('tw').addEventListener('change', function (e) {
@@ -960,7 +973,9 @@ $('rmain').addEventListener('click', function (e) {
 });
 $('saveSet').addEventListener('click', function () {
   var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value) };
-  api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); S.rows.forEach(derive); render(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
+  body.sheet_shift_times = {};
+  ['Shift 01', 'Shift 02', 'Shift 03'].forEach(function (k, i) { var a = $('os' + i + 'a').value, b = $('os' + i + 'b').value; body.sheet_shift_times[k] = a && b ? [a, b] : null; });
+  api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); loadRows(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
 });
 $('sheetBtn').addEventListener('click', function () {
   var b = this; b.disabled = true; b.textContent = 'Importing…';

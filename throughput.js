@@ -592,6 +592,11 @@ function rowOut(r, st) {
   o.count_metabase = {};
   COUNT_FIELDS.forEach(function (k) { o.count_metabase[k] = Number(r[k]); o[k] = co[k] != null ? Number(co[k]) : Number(r[k]); });
   o.count_override = co; o.sheet_edited = !!r.sheet_edited;
+  // old sheet rows only know 'Shift 01/02/03': show the time set for it in Settings, when there is one
+  if (r.source === 'sheet') {
+    const t = (st.sheet_shift_times || {})[r.shift];
+    if (Array.isArray(t)) { o.shift_time = t12(t[0]) + ' – ' + t12(t[1]); o.shift_start = toH(t[0]); }
+  }
   if (r.source === 'sheet' && !r.sheet_edited) {
     const s = r.sheet || {};
     return Object.assign(o, { status: s.status, wo_ot_mins: s.wo_ot, ot_mins: s.ot, ot_days: s.ot_days, final_mins: s.final,
@@ -1061,6 +1066,16 @@ function mount(app, config, deps) {
         next[k] = v;
       }
       if (next.half_from > next.full_from) return res.status(400).json({ error: 'Half Day must start below Full Day.' });
+      if (b.sheet_shift_times && typeof b.sheet_shift_times === 'object') {
+        const sst = {};
+        for (const k of Object.keys(b.sheet_shift_times)) {
+          const v = b.sheet_shift_times[k];
+          if (!v) continue;   // left empty: show the name
+          if (!/^Shift \d{2}$/.test(k) || !Array.isArray(v) || !TIME_RE.test(v[0]) || !TIME_RE.test(v[1]) || v[0] === v[1]) return res.status(400).json({ error: 'Old shift times must be HH:MM – HH:MM.' });
+          sst[k] = [v[0], v[1]];
+        }
+        next.sheet_shift_times = sst;
+      }
       await ctx.p.query("UPDATE throughput.settings SET value = $1, updated_by = $2, updated_at = now() WHERE key = 'main'", [JSON.stringify(next), ctx.email]);
       await audit(ctx.p, ctx.email, null, null, 'settings', next);
       res.json({ ok: true, settings: next });
