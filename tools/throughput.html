@@ -40,12 +40,25 @@ h1{font-size:21px;margin:0;text-wrap:balance}.sub{color:var(--mut);font-size:13p
 input,select,textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;min-height:36px}
 input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer;min-height:36px;white-space:nowrap}
-:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip){color:#fff}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}}
-:root[data-theme=dark] button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}
+@media (prefers-color-scheme:dark){:where(:root:not([data-theme=light])) button{color:#0f1218}}
+:where(:root[data-theme=dark]) button{color:#0f1218}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
 button.sm{min-height:28px;padding:3px 10px;font-size:12.5px}
 button[disabled]{opacity:.5;cursor:not-allowed}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.toolbar .sp{flex:1}
+.toolbar .upd{font-size:12.5px;color:var(--mut)}
+.drw{position:relative}
+.drbtn{display:inline-flex;align-items:center;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;padding:8px 12px;min-height:40px}
+.drbtn svg{width:17px;height:17px;color:var(--acc)}
+.drbtn .drsub{color:var(--mut);font-weight:500;font-size:13px}
+.drbtn:hover,.drbtn[aria-expanded=true]{border-color:var(--acc)}
+.drpop{position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);padding:12px;display:flex;flex-direction:column;gap:12px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{background:var(--bg);color:var(--ink);border:1px solid var(--line);font-weight:500;font-size:12.5px;min-height:30px;padding:4px 10px;border-radius:999px}
+.presets button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
+.filters{background:var(--card)}
+.filters .f{min-width:130px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
 .kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
 .kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums;font-weight:650}.kpi span{font-size:12px;color:var(--mut)}
@@ -167,9 +180,23 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 
   <!-- ================= Daily log ================= -->
   <section id="v-log">
+    <div class="toolbar">
+      <div class="drw">
+        <button class="drbtn" id="drBtn" type="button" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 8.5h14M7 2.8v3.4M13 2.8v3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span id="drLabel">Last 7 days</span><span class="drsub" id="drSub"></span><span aria-hidden="true">▾</span></button>
+        <div class="drpop" id="drPop" hidden>
+          <div class="presets" id="drPresets"></div>
+          <div class="row2"><div class="f"><label for="from">From</label><input type="date" id="from"></div><div class="f"><label for="to">To</label><input type="date" id="to"></div></div>
+          <div class="acts"><button class="ghost" id="drCancel" type="button">Cancel</button><button id="drApply" type="button">Apply</button></div>
+        </div>
+      </div>
+      <button class="ghost" id="syncBtn" type="button" title="Read these dates again from Metabase now">&#8635; Sync from Metabase</button>
+      <span class="sp"></span>
+      <span class="upd" id="syncInfo"></span>
+    </div>
+
     <div class="card filters">
-      <div class="f"><label for="from">From</label><input type="date" id="from"></div>
-      <div class="f"><label for="to">To</label><input type="date" id="to"></div>
       <div class="f"><label for="fTl">Shift TL</label><select id="fTl"><option value="">All TLs</option></select></div>
       <div class="f"><label for="fTeam">Team</label><select id="fTeam"><option value="">All teams</option></select></div>
       <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
@@ -184,8 +211,6 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
     <div class="bar">
       <span id="count"></span>
       <span class="sp"></span>
-      <span id="syncInfo"></span>
-      <button class="ghost sm" id="syncBtn" type="button" title="Read the latest numbers from Metabase for the dates shown">&#8635; Refresh</button>
       <button class="sm" id="apprSel" type="button" disabled>Approve selected</button>
     </div>
     <div class="tw" id="tw"><div class="msg">Loading…</div></div>
@@ -325,9 +350,10 @@ function boot() {
       : 'Daily work per person from Metabase dashboard 1093 (Efficiency), by roster shift. Old days come from the Google Sheet.';
     fillFilters();
     if (!$('from').value) { $('to').value = me.today; $('from').value = addDays(me.today, -6); }
+    S.range = { from: $('from').value, to: $('to').value }; drShow();
     loadRows(); loadRosters().then(loadAccess); loadTlRosters(); loadPending();
     $('newTlr').hidden = !isMgr();
-    $('syncInfo').textContent = (me.lastSynced ? 'Updated ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
+    $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
     var st = me.settings;
     $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
@@ -342,6 +368,7 @@ function fillFilters() {
 
 /* ---------- daily log ---------- */
 function loadRows() {
+  S.range = { from: $('from').value, to: $('to').value }; drShow();
   $('tw').innerHTML = '<div class="msg">Loading…</div>';
   api('/api/rows?from=' + $('from').value + '&to=' + $('to').value).then(function (j) {
     S.rows = j.rows.map(derive); S.sel.clear(); fillShiftFilter(); render();
@@ -393,8 +420,8 @@ function render() {
   $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
   $('count').textContent = rows.length + ' of ' + base.length + ' rows';
   if (!rows.length) { $('tw').innerHTML = '<div class="msg">No rows for these filters. Change the dates or clear a filter.</div>'; updSel(); return; }
-  var h = '<table id="tbl"><thead><tr class="grp"><th colspan="7" class="fz last" style="left:0"></th><th colspan="6" class="wgrp">Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
-    + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz">Name</th><th class="fz last">EMP ID</th>'
+  var h = '<table id="tbl"><thead><tr class="grp"><th colspan="6" class="fz last" style="left:0"></th><th></th><th colspan="6" class="wgrp">Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
+    + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz last">Name</th><th>EMP ID</th>'
     + '<th class="n wgrp">QC / Filteration</th><th class="n wgrp">Autopix Editing</th><th class="n wgrp">Auto/Ecom Editing</th><th class="n wgrp">360 QC</th><th class="n wgrp">360 Editing</th><th class="n wgrp">Video</th>'
     + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
     + '<th>Status</th><th>Remarks</th><th>Approval</th></tr></thead><tbody>';
@@ -409,8 +436,8 @@ function render() {
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
       + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
-      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz k">' + esc(r.name)
-      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
+      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz last k">' + esc(r.name)
+      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].map(function (k) {
           var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
           if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
@@ -427,7 +454,7 @@ function render() {
       + '<td>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
         : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>') + '</td>'
-      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" placeholder="Remark (@name sends it to the manager)" aria-label="Remarks">' : '<span class="mut">' + esc(r.remarks) + '</span>')
+      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @name to send this day to the manager (L2) when you approve">' : '<span class="mut">' + esc(r.remarks) + '</span>')
         + (TAG_RE.test(r.remarks || '') && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags someone: approval goes to the manager</div>' : '') + '</td>'
       + '<td>' + apprCell(r) + '</td></tr>';
   });
@@ -445,7 +472,7 @@ function apprCell(r) {
   var toL2 = !isMgr() && TAG_RE.test(r.remarks || '');
   return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="The remark tags someone, so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
 }
-// Freeze the columns up to EMP ID: each frozen cell sits at the summed width of the ones before it.
+// Freeze the columns up to Name: each frozen cell sits at the summed width of the ones before it.
 function pinCols() {
   var t = $('tbl'); if (!t) return;
   var head = t.querySelectorAll('thead tr.cols th.fz'), lefts = [], x = 0;
@@ -489,7 +516,7 @@ function csv() {
     return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
   }));
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-  a.download = 'throughput_' + $('from').value + '_' + $('to').value + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+  a.download = 'throughput_' + S.range.from + '_' + S.range.to + '.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 
 /* ---------- approvals waiting (bell) ---------- */
@@ -857,7 +884,38 @@ document.querySelector('.tabs').addEventListener('click', function (e) {
   document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t === b)); });
   ['log', 'roster', 'settings'].forEach(function (v) { $('v-' + v).hidden = v !== S.view; });
 });
-['from', 'to'].forEach(function (id) { $(id).addEventListener('change', loadRows); });
+/* date range: pick a preset or dates, then Apply (nothing loads while picking) */
+function drPresets() {
+  var t = S.me.today, m0 = t.slice(0, 8) + '01', pm = new Date(m0 + 'T00:00:00Z'); pm.setUTCMonth(pm.getUTCMonth() - 1);
+  var pmStart = pm.toISOString().slice(0, 10);
+  return [['Today', t, t], ['Yesterday', addDays(t, -1), addDays(t, -1)], ['Last 7 days', addDays(t, -6), t], ['Last 14 days', addDays(t, -13), t], ['This month', m0, t], ['Last month', pmStart, addDays(m0, -1)]];
+}
+function drShow() {
+  if (!S.me || !S.range) return;
+  var hit = drPresets().find(function (p) { return p[1] === S.range.from && p[2] === S.range.to; });
+  $('drLabel').textContent = hit ? hit[0] : 'Custom';
+  $('drSub').textContent = S.range.from === S.range.to ? fmtDate(S.range.from) : fmtDate(S.range.from) + ' – ' + fmtDate(S.range.to);
+}
+function drOpen(open) {
+  $('drPop').hidden = !open; $('drBtn').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  $('from').value = S.range.from; $('to').value = S.range.to;
+  $('drPresets').innerHTML = drPresets().map(function (p) { return '<button type="button" data-f="' + p[1] + '" data-t="' + p[2] + '"' + (p[1] === S.range.from && p[2] === S.range.to ? ' class="on"' : '') + '>' + p[0] + '</button>'; }).join('');
+}
+$('drBtn').addEventListener('click', function (e) { e.stopPropagation(); drOpen($('drPop').hidden); });
+$('drPresets').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-f]'); if (!b) return;
+  $('from').value = b.getAttribute('data-f'); $('to').value = b.getAttribute('data-t');
+  $('drPresets').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+});
+$('drCancel').addEventListener('click', function () { drOpen(false); });
+$('drApply').addEventListener('click', function () {
+  var f = $('from').value, t = $('to').value;
+  if (!f || !t || f > t) { toast('Pick a From date on or before the To date.'); return; }
+  drOpen(false); loadRows();
+});
+document.addEventListener('click', function (e) { if (!$('drPop').hidden && !e.target.closest('.drw')) drOpen(false); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drPop').hidden) { drOpen(false); $('drBtn').focus(); } });
 ['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr'].forEach(function (id) { $(id).addEventListener('change', render); });
 $('q').addEventListener('input', render);
 $('csv').addEventListener('click', csv);
@@ -878,8 +936,12 @@ $('tw').addEventListener('click', function (e) {
 });
 $('apprSel').addEventListener('click', function () { approve(Array.from(S.sel).map(function (k) { var p = k.split('|'); return { date: p[0], emp_id: p[1] }; }), true); });
 $('syncBtn').addEventListener('click', function () {
-  var b = $('syncBtn'); b.disabled = true; b.textContent = 'Refreshing…';
-  api('/api/sync', { method: 'POST', body: { from: $('from').value, to: $('to').value } }).then(function () { toast('Refreshing from Metabase. Rows update in a minute or two.'); setTimeout(function () { b.disabled = false; b.innerHTML = '&#8635; Refresh'; loadRows(); }, DEMO ? 1200 : 60000); }).catch(function (e) { b.disabled = false; b.innerHTML = '&#8635; Refresh'; toast(e.message); });
+  var b = $('syncBtn'), label = '&#8635; Sync from Metabase';
+  b.disabled = true; b.textContent = 'Syncing ' + $('drSub').textContent + '…';
+  api('/api/sync', { method: 'POST', body: { from: S.range.from, to: S.range.to } }).then(function (j) {
+    toast(j && j.note ? j.note : 'Reading ' + $('drSub').textContent + ' from Metabase. Rows update in a minute or two.');
+    setTimeout(function () { b.disabled = false; b.innerHTML = label; loadRows(); }, DEMO ? 1200 : 60000);
+  }).catch(function (e) { b.disabled = false; b.innerHTML = label; toast(e.message); });
 });
 $('rlist').addEventListener('click', function (e) { var b = e.target.closest('[data-rid]'); if (!b) return; S.roster = b.getAttribute('data-rid'); renderRosters(); });
 $('newRoster').addEventListener('click', function () { var r = curRoster(); if (r) datesDialog(r, true); else datesDialog({ from: S.me.today, to: addDays(S.me.today, 27), shifts: {}, people: [] }, true); });
