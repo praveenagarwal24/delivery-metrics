@@ -19,6 +19,7 @@
  --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36;
  --t-img:#67d4ea;--t-img-bg:#0f2f37;--t-360:#c4a5ff;--t-360-bg:#2a1a4d;--t-ap:#f5b05a;--t-ap-bg:#36240c;--t-vid:#f58bbd;--t-vid-bg:#3b1328;color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{overflow-x:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{min-width:0;max-width:1480px;margin:0 auto;padding-block:18px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -86,10 +87,11 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 .bell{position:relative;background:transparent;border:1px solid var(--line);color:var(--ink);min-height:34px;padding:4px 10px;font-weight:500}
 .bell svg{width:17px;height:17px;vertical-align:-3px}
 .bell .bd{position:absolute;top:-7px;right:-7px;background:var(--r);color:#fff;border-radius:999px;font-size:11px;font-weight:700;min-width:19px;height:19px;line-height:19px;padding:0 5px;text-align:center}
-.npanel{position:absolute;right:0;top:calc(100% + 6px);width:min(340px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);z-index:30;padding:10px;display:flex;flex-direction:column;gap:6px}
+.npanel{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);z-index:30;padding:10px;display:flex;flex-direction:column;gap:6px}
 .npanel h4{margin:2px 4px 4px;font-size:13px}
-.nitem{display:flex;justify-content:space-between;gap:8px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto}
-.nitem span{color:var(--ink)}
+.nitem{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto;width:100%}
+.nitem b{color:var(--ink)}.nitem .nc{font-weight:700;white-space:nowrap}
+.nitem .nt{grid-column:1 / -1;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nempty{color:var(--mut);font-size:13px;padding:6px 4px}
 .okd{color:var(--g);font-size:12.5px;font-weight:600}
 .okd small{display:block;color:var(--mut);font-weight:400;font-size:11px}
@@ -151,7 +153,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
       <div class="sub" id="sub">Loading…</div>
     </div>
     <div class="who"><span id="who" class="who"></span>
-      <div class="bellw" id="bellw" hidden><button class="bell" id="bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Days waiting for approval">
+      <div class="bellw" id="bellw" hidden><button class="bell" id="bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Days waiting for approval" title="Days not approved yet">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-5 5v3.2L3.6 13.4a.8.8 0 0 0 .7 1.2h11.4a.8.8 0 0 0 .7-1.2L15 10.7V7.5a5 5 0 0 0-5-5Zm-2 13.2a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         <span class="bd" id="bellN" hidden></span></button>
         <div class="npanel" id="npanel" hidden></div></div></div>
@@ -496,16 +498,18 @@ function loadPending() {
   api('/api/pending').then(function (j) {
     S.pend = j.days || [];
     var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0);
-    $('bellw').hidden = false;
+    $('bellw').hidden = false; $('npanel').hidden = true;
     $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
     $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
       + (S.pend.length ? S.pend.map(function (d) {
-        return '<button type="button" class="nitem" data-pd="' + d.date + '"' + (d.l2 ? ' data-l2="1"' : '') + '><span><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b>' + (d.tls ? ' · ' + d.tls.map(tlName).join(', ') : '') + '</span>' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + (isMgr() ? ' at L2' : ' with manager') : '') + '</button>';
+        return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</span>'
+          + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
       }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>');
   }).catch(function () { $('bellw').hidden = true; });
 }
 $('bell').addEventListener('click', function (e) { e.stopPropagation(); var p = $('npanel'); p.hidden = !p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); });
 document.addEventListener('click', function (e) { if (!e.target.closest('#bellw')) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('npanel').hidden) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); $('bell').focus(); } });
 $('npanel').addEventListener('click', function (e) {
   var b = e.target.closest('[data-pd]'); if (!b) return;
   var d = b.getAttribute('data-pd');
