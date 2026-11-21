@@ -127,7 +127,7 @@ const PAGES = {
   vinassign:      { file: 'access-vinassign.json',       failOpen: false }, // /vin-assign — approved users (focused flow)
   vinassignadmin: { file: 'access-vinassign-admin.json', failOpen: false }, // /vin-assign-admin — admins (full dashboard)
   production:     { file: 'access-production.json',      failOpen: false }, // /production-dashboard (+ runtime-approved, production.js)
-  throughput:     { file: 'access-throughput.json',      failOpen: false }  // /throughput (throughput.js; roles in the same file)
+  throughput:     { file: null,                          failOpen: false }  // /throughput: roles in RDS + THROUGHPUT_ADMINS (throughput.allowed)
 };
 // Who may approve/deny/grant/revoke /production-dashboard access (read once at startup).
 const PRODUCTION_ADMINS = (function () {
@@ -177,7 +177,7 @@ function refreshApprovedProduction() {
 // Load each page's list once at startup (as today). page -> Set<email> | null.
 const PAGE_EMAILS = {};
 Object.keys(PAGES).forEach(function (page) {
-  PAGE_EMAILS[page] = ENFORCE_ACCESS_LIST ? loadEmailSet(PAGES[page].file) : null;
+  PAGE_EMAILS[page] = ENFORCE_ACCESS_LIST && PAGES[page].file ? loadEmailSet(PAGES[page].file) : null;
   const set = PAGE_EMAILS[page];
   console.log('[auth] ' + page + ' access: ' + (set
     ? set.size + ' approved addresses (enforced)'
@@ -212,6 +212,7 @@ function emailAllowedForPage(email, page) {
   // Runtime-approved users (request->approve flow) can open /vin-assign.
   if (page === 'vinassign' && email && APPROVED_VINASSIGN.has(String(email).toLowerCase())) return true;
   if (page === 'production' && email && (APPROVED_PRODUCTION.has(String(email).toLowerCase()) || PRODUCTION_ADMINS.has(String(email).toLowerCase()))) return true;
+  if (page === 'throughput') return throughput.allowed(email);
   const set = PAGE_EMAILS[page];
   if (set) return set.has(email);
   return !!(PAGES[page] && PAGES[page].failOpen); // no list loaded -> page's fallback

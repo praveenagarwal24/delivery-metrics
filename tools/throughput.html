@@ -142,12 +142,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
     <b>Preview with sample data.</b> Numbers and dates are examples, nothing is saved.
     <span class="sp"></span>
     <label for="asRole">View as</label>
-    <select id="asRole">
-      <option value="admin|kishor@spyne.ai">Admin · kishor@spyne.ai</option>
-      <option value="manager|ranbir.manoranjan@spyne.ai">Manager · Ranbir</option>
-      <option value="tl|ajay.dev@spyne.ai">TL · Ajay Devrani</option>
-      <option value="tl|dharmendra.kumar@spyne.co.in">TL · Dharmendra</option>
-    </select>
+    <select id="asRole"></select>
   </div>
 
   <div class="top">
@@ -246,6 +241,11 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
         Days before the start date stay exactly as they were in the Google Sheet.</p>
       <div class="acts"><button id="saveSet" type="button">Save settings</button></div>
     </div>
+    <div class="card set" id="accessCard" hidden style="margin-top:14px">
+      <div class="rhead"><div><h2 style="font-size:16px;margin:0">Access</h2><div class="note">Who can open this page. Admins come from the server settings; add managers and TLs here.</div></div>
+        <div class="acts"><button id="addAccess" type="button">+ Add manager or TL</button></div></div>
+      <div class="tw" id="accessList" style="max-height:none"></div>
+    </div>
   </section>
 </div>
 
@@ -253,14 +253,15 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 (function () {
 'use strict';
 var BASE = '/throughput';
-var DEMO = !!window.TP_DEMO || /[?&]demo=1/.test(location.search);
+var DEMO = !!window.TP_DEMO;
 var TEAMS = { images: { label: 'Images', cls: 't-img' }, '360': { label: '360', cls: 't-360' }, autopix: { label: 'Autopix', cls: 't-ap' }, video: { label: 'Video', cls: 't-vid' } };
 var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
 var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
 var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 var STATUS_CLS = { 'Not read yet': 's-weekoff', 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
 var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2 (manager)
-var TL_NAMES = { 'raj.tripathi@spyne.ai': 'Raj Tripathi', 'ajay.dev@spyne.ai': 'Ajay Devrani', 'rohit.chauhan@spyne.ai': 'Rohit Chauhan', 'dharmendra.kumar@spyne.co.in': 'Dharmendra', 'ranbir.manoranjan@spyne.ai': 'Ranbir Manoranjan' };
+var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
+var NAMES = {};       // everyone with a role (admins too)
 
 var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null };
 var $ = function (id) { return document.getElementById(id); };
@@ -270,7 +271,7 @@ function n1(v) { return v ? (Math.round(v * 10) / 10).toFixed(1) : ''; }
 function addDays(d, k) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); }
 function fmtDate(d) { var x = new Date(d + 'T00:00:00Z'); return x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }); }
 function dow(d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }); }
-function tlName(e) { return TL_NAMES[e] || e; }
+function tlName(e) { return NAMES[e] || TL_NAMES[e] || (e ? String(e).split('@')[0] : ''); }
 function isMgr() { return S.me && (S.me.role === 'admin' || S.me.role === 'manager'); }
 function toast(m) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 function hm(h) { var hh = Math.floor(h), mm = Math.round((h - hh) * 60); return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); }
@@ -306,9 +307,14 @@ function derive(r) {
 
 /* ---------- boot ---------- */
 function boot() {
-  if (DEMO) $('demo').hidden = false;
+  if (DEMO && !$('asRole').length) {
+    $('demo').hidden = false;
+    (window.TP_DEMO_AS || []).forEach(function (a) { var o = document.createElement('option'); o.value = a[0] + '|' + a[1]; o.textContent = a[2]; $('asRole').appendChild(o); });
+  }
   api('/api/me').then(function (me) {
     S.me = me;
+    TL_NAMES = {}; NAMES = {};
+    (me.staff || []).forEach(function (u) { NAMES[u.email] = u.name; if (u.role === 'tl' || u.role === 'manager') TL_NAMES[u.email] = u.name; });
     $('who').innerHTML = '<span>' + esc(me.email) + '</span><span class="role">' + esc(me.role === 'tl' ? 'Shift TL' : me.role) + '</span>';
     $('tab-settings').hidden = !isMgr();
     $('newRoster').hidden = !isMgr() && me.role !== 'tl';
@@ -317,7 +323,7 @@ function boot() {
       : 'Daily work per person from Metabase dashboard 1093 (Efficiency), by roster shift. Old days come from the Google Sheet.';
     fillFilters();
     if (!$('from').value) { $('to').value = me.today; $('from').value = addDays(me.today, -6); }
-    loadRows(); loadRosters(); loadTlRosters(); loadPending();
+    loadRows(); loadRosters().then(loadAccess); loadTlRosters(); loadPending();
     $('newTlr').hidden = !isMgr();
     $('syncInfo').textContent = (me.lastSynced ? 'Updated ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
     var st = me.settings;
@@ -796,6 +802,50 @@ $('tmain').addEventListener('click', function (e) {
   if (a === 'copy') tlDatesDialog(r, true);
 });
 
+/* ---------- access (admin) ---------- */
+function loadAccess() {
+  if (!S.me || S.me.role !== 'admin') { $('accessCard').hidden = true; return; }
+  $('accessCard').hidden = false;
+  api('/api/access').then(function (j) {
+    var rows = j.admins.map(function (a) { return '<tr><td class="k">' + esc(a.name) + '</td><td class="mut">' + esc(a.email) + '</td><td><span class="role">Admin</span></td><td class="mut">Server settings</td><td></td></tr>'; })
+      .concat(j.users.map(function (u) {
+        return '<tr data-email="' + esc(u.email) + '"><td class="k">' + esc(u.name || '') + (u.emp_id ? ' <span class="mut">' + esc(u.emp_id) + '</span>' : '') + '</td><td class="mut">' + esc(u.email) + '</td>'
+          + '<td><select class="cell-sel" data-acc="role" aria-label="Role"><option value="manager"' + (u.role === 'manager' ? ' selected' : '') + '>Manager</option><option value="tl"' + (u.role === 'tl' ? ' selected' : '') + '>TL</option></select></td>'
+          + '<td class="mut">' + esc((u.added_by || '').split('@')[0]) + (u.added_at ? ' · ' + new Date(u.added_at).toLocaleDateString('en-GB') : '') + '</td>'
+          + '<td><button class="ghost sm" data-acc="remove" type="button" style="color:var(--r)">Remove</button></td></tr>';
+      }));
+    $('accessList').innerHTML = '<table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added by</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+  }).catch(function (e) { $('accessList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function accessChanged(msg) { toast(msg); loadAccess(); api('/api/me').then(function (me) { TL_NAMES = {}; NAMES = {}; (me.staff || []).forEach(function (u) { NAMES[u.email] = u.name; if (u.role === 'tl' || u.role === 'manager') TL_NAMES[u.email] = u.name; }); S.me.staff = me.staff; fillFilters(); render(); renderTl(); }); }
+$('addAccess').addEventListener('click', function () {
+  var have = {}; (S.me.staff || []).forEach(function (u) { have[u.email] = 1; });
+  var opts = (S.people || []).filter(function (x) { return !have[String(x.email).toLowerCase()]; }).map(function (x) { return '<option value="' + esc(x.emp_id) + '">' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('');
+  dialog('<h3>Add a manager or TL</h3><div class="f"><label for="aP">Person (from the roster\u2019s people list)</label><select id="aP">' + opts + '<option value="__new">Someone not in the list…</option></select></div>'
+    + '<div id="aNew" hidden><div class="row2"><div class="f"><label for="aN">Name</label><input id="aN"></div><div class="f"><label for="aE">Email</label><input id="aE" type="email"></div></div></div>'
+    + '<div class="f"><label for="aR">Role</label><select id="aR"><option value="tl">TL</option><option value="manager">Manager</option></select></div>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Add</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var v = box.querySelector('#aP').value, body = { role: box.querySelector('#aR').value };
+    if (v === '__new') { body.name = box.querySelector('#aN').value.trim(); body.email = box.querySelector('#aE').value.trim().toLowerCase(); if (!body.name || body.email.indexOf('@') < 1) { toast('Give a name and an email.'); return false; } }
+    else body.emp_id = v;
+    return api('/api/access', { method: 'PUT', body: body }).then(function () { accessChanged('Added'); }).catch(function (e) { toast(e.message); });
+  });
+  var ap = document.querySelector('.dlg #aP'); if (ap) ap.addEventListener('change', function () { document.querySelector('.dlg #aNew').hidden = ap.value !== '__new'; });
+});
+$('accessList').addEventListener('change', function (e) {
+  if (e.target.getAttribute('data-acc') !== 'role') return;
+  var tr = e.target.closest('tr'), em = tr.getAttribute('data-email');
+  api('/api/access', { method: 'PUT', body: { email: em, name: tr.querySelector('.k').firstChild.textContent.trim(), role: e.target.value } }).then(function () { accessChanged('Role changed'); }).catch(function (er) { toast(er.message); loadAccess(); });
+});
+$('accessList').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-acc=remove]'); if (!b) return;
+  var em = b.closest('tr').getAttribute('data-email');
+  dialog('<h3>Remove ' + esc(em) + '?</h3><p class="note">They can no longer open this page. Their past approvals stay as they are.</p><div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Remove</button></div>',
+    function (act) { if (act !== 'save') return; return api('/api/access', { method: 'DELETE', body: { email: em } }).then(function () { accessChanged('Removed'); }).catch(function (er) { toast(er.message); }); });
+});
+
 /* ---------- events ---------- */
 document.querySelector('.tabs').addEventListener('click', function (e) {
   var b = e.target.closest('.tab'); if (!b) return;
@@ -853,200 +903,8 @@ $('sheetBtn').addEventListener('click', function () {
 });
 $('asRole').addEventListener('change', function () { var p = this.value.split('|'); Mock.as(p[0], p[1]); S.kpi = ''; boot(); });
 
-/* ---------- preview sample (only used with ?demo=1 / TP_DEMO) ---------- */
-var Mock = DEMO ? (function () {
-  var who = { role: 'admin', email: 'kishor@spyne.ai' };
-  var settings = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10 };
-  var TODAY = '2026-11-25';
-  var TL = { A: 'ajay.dev@spyne.ai', R: 'raj.tripathi@spyne.ai', D: 'dharmendra.kumar@spyne.co.in', C: 'rohit.chauhan@spyne.ai' };
-  // Roster 23 Nov – 20 Dec 2026 (Images, 360, Autopix) and Video 22 Nov – 19 Dec, as shared.
-  var SH = {
-    images: { 'Shift 1': ['00:00', '09:00'], 'Shift 2': ['06:00', '15:00'], 'Shift 3': ['15:00', '00:00'], 'Shift 4': ['19:00', '04:00'], 'Shift 5': ['21:00', '06:00'] },
-    '360': { 'Shift 1': ['02:00', '11:00'], 'Shift 3': ['11:00', '20:00'], 'Shift 4': ['19:00', '04:00'], 'Shift 5': ['21:00', '06:00'] },
-    autopix: { 'Shift 3': ['09:00', '18:00'], 'Shift 5': ['20:00', '05:00'] },
-    video: { 'Shift 2': ['06:00', '15:00'], 'Shift 3': ['12:00', '21:00'], 'Shift 5': ['21:00', '06:00'] }
-  };
-  var P = [
-    ['images', 'Shift 1', [['E6185', 'Dinesh Kumar', 'A'], ['E6241', 'Rambha', 'A'], ['E6181', 'Ajeet Kumar', 'A'], ['E6189', 'Manoj Kumar Punn', 'A'], ['E6419', 'Sahil Malik', 'D'], ['E6500', 'Sandeep Manola', 'D'], ['E6211', 'Rashid Rehan Khan', 'R'], ['E6540', 'Shailender Singh', 'D'], ['E6205', 'Bashishth', 'C'], ['E6238', 'Chhotu Singh', 'A']]],
-    ['images', 'Shift 2', [['E6184', 'Dev Mani Pandey', 'A'], ['E6634', 'Preet', 'D'], ['E6370', 'Neeraj Gaur', 'D'], ['E6460', 'Ankesh Raj', 'D']]],
-    ['images', 'Shift 3', [['E6506', 'Tejas', 'A'], ['E6633', 'Kavita Bhardwaj', 'D'], ['E6579', 'Gaurav Saroj', 'D'], ['E6640', 'Rihan Malik', 'D'], ['E6576', 'Dheer Singh', 'R']]],
-    ['images', 'Shift 4', [['E6636', 'Manisha Sharma', 'D'], ['E6526', 'Lalit Shukla', 'D'], ['E6581', 'Moseem Siddiqui', 'D']]],
-    ['images', 'Shift 5', [['E6190', 'Meena Kumari', 'A'], ['E6473', 'Yash Solanki', 'A'], ['E6613', 'Shubham Sharma', 'D'], ['E6562', 'Omprakash Prajapati', 'R'], ['E6595', 'Shabnam', 'R'], ['E6232', 'Mukul Ray', 'D'], ['E6539', 'Akshay Kumar Jha', 'A'], ['E6270', 'Rahul Ranjan', 'D'], ['E6632', 'Abhay Singh', 'D'], ['E6505', 'Jashoda Kumari', 'D'], ['E6435', 'Sahil Kumar', 'D'], ['E6459', 'Sneha Swami', 'A'], ['E6485', 'Samir Ansari', 'D'], ['E6517', 'Rafil Khan', 'D'], ['E6341', 'Raushan Kumar1', 'D'], ['E6619', 'Sachin', 'D'], ['E6547', 'Mohit Sharma1', 'A'], ['E6391', 'Kavi Singh', 'R']]],
-    ['360', 'Shift 1', [['E6524', 'Drishti Taliyan', 'D'], ['E6518', 'Sarika Rawat', 'D']]],
-    ['360', 'Shift 3', [['E6257', 'Bhanu Solanki', 'A']]],
-    ['360', 'Shift 4', [['E6191', 'Mukesh Kumar Koli', 'A']]],
-    ['360', 'Shift 5', [['E6352', 'Lavi Vashisth', 'D'], ['E6567', 'Girish Chandra', 'R']]],
-    ['autopix', 'Shift 3', [['E6396', 'Anoop Rawat', 'R']]],
-    ['autopix', 'Shift 5', [['E6558', 'Adarsh Singh', 'D']]],
-    ['video', 'Shift 2', [['E6387', 'Vikas Gupta', 'A'], ['E6461', 'Jivesh Sharma', 'D']]],
-    ['video', 'Shift 3', [['E6507', 'Dinesh Singh Rawat', 'A']]],
-    ['video', 'Shift 5', [['E6193', 'Rahul Kumar', 'R'], ['E6580', 'Ankul Kumar', 'D']]]
-  ];
-  var people = [];
-  P.forEach(function (g) { g[2].forEach(function (x) { people.push({ emp_id: x[0], name: x[1], email: x[1].toLowerCase().replace(/[^a-z0-9]+/g, '.') + '@spyne.co.in', team: g[0], shift: g[1], tl_email: TL[x[2]] }); }); });
-  var rosters = [
-    { id: 'r2', from: '2026-11-23', to: '2026-12-20', status: 'closed', closed_by: 'ranbir.manoranjan@spyne.ai', closed_at: '2026-11-21T12:30:00Z', shifts: SH, people: people, team_ranges: { video: ['2026-11-22', '2026-12-19'] } },
-    { id: 'r1', from: '2026-10-26', to: '2026-11-22', status: 'closed', closed_by: 'nitin.kumar@spyne.ai', closed_at: '2026-10-24T10:00:00Z', shifts: SH, people: people.slice(0, 40), team_ranges: null }
-  ];
-  // Seeded pseudo-random numbers so the sample stays the same on every load.
-  var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
-  function between(a, b) { return a + rnd() * (b - a); }
-  var tlr = [{ id: 't1', from: '2026-11-23', to: '2026-12-20', updated_by: 'ranbir.manoranjan@spyne.ai',
-    base: { 'raj.tripathi@spyne.ai': ['06:00', '15:00'], 'rohit.chauhan@spyne.ai': ['10:00', '19:00'], 'ajay.dev@spyne.ai': ['14:00', '23:00'], 'dharmendra.kumar@spyne.co.in': ['22:00', '07:00'] },
-    days: { '2026-11-26': { 'ajay.dev@spyne.ai': 'off', 'rohit.chauhan@spyne.ai': 'off', 'raj.tripathi@spyne.ai': ['06:00', '18:00'], 'dharmendra.kumar@spyne.co.in': ['18:00', '06:00'] } } }];
-  function tlOnDuty(date, endH) {
-    var ms = Date.parse(date + 'T00:00:00Z') + endH * 3600000, best = null;
-    tlr.forEach(function (r) {
-      [addDays(date, -1), date, addDays(date, 1)].forEach(function (d) {
-        if (d < r.from || d > r.to) return;
-        Object.keys(r.base).forEach(function (tl) {
-          var day = (r.days[d] || {}), t = day[tl] !== undefined ? day[tl] : r.base[tl]; if (!Array.isArray(t)) return;
-          var a = toH(t[0]), b = toH(t[1]); if (b <= a) b += 24;
-          var f = Date.parse(d + 'T00:00:00Z') + a * 3600000, to = Date.parse(d + 'T00:00:00Z') + b * 3600000;
-          if (f < ms && ms <= to && (!best || f > best.f)) best = { tl: tl, f: f };
-        });
-      });
-    });
-    return best && best.tl;
-  }
-  function setTl(r) {
-    if (r.source === 'sheet' || r.approved || r.l2) return;
-    var t = (SH[r.team] || {})[r.shift]; if (!t) return;
-    var a = toH(t[0]), b = toH(t[1]); if (b <= a) b += 24;
-    var on = tlOnDuty(r.date, b), p = people.find(function (x) { return x.emp_id === r.emp_id; });
-    r.tl_email = on || p.tl_email; r.tl_source = on ? 'tl-roster' : 'team-roster';
-  }
-  var rows = [], audit = {};
-  for (var d = '2026-11-19'; d <= '2026-11-30'; d = addDays(d, 1)) {
-    var sheet = d < settings.auto_from;
-    people.forEach(function (p) {
-      var r = { date: d, emp_id: p.emp_id, name: p.name, email: p.email, team: p.team, shift: p.shift, tl_email: p.tl_email, source: sheet ? 'sheet' : 'auto',
-        qc_images: 0, autopix: 0, auto_edit: 0, qc360: 0, edit360: 0, video: 0, actual_mins: 0, extra_mins: 0, ot_override: null, status_override: null, remarks: '', approved: false, data_changed: false };
-      var t = (SH[p.team] || {})[p.shift]; r.shift_time = t ? t12(t[0]) + ' – ' + t12(t[1]) : ''; r.shift_start = t ? toH(t[0]) : null;
-      var roll = rnd();
-      if (d > TODAY) { r.read = false; r.in_progress = true; setTl(r); rows.push(r); return; }
-      r.read = true;
-      if (roll < 0.1) { r.status_override = roll < 0.06 ? 'Week Off' : null; }
-      else {
-        var f = roll > 0.93 ? between(1.1, 1.45) : roll < 0.16 ? between(0.45, 0.8) : between(0.92, 1.12);
-        if (p.team === 'images') { r.qc_images = Math.round(between(5200, 7200) * f); if (rnd() < 0.25) r.auto_edit = Math.round(between(20, 140)); r.actual_mins = r.qc_images * 0.064 + between(40, 120) + r.auto_edit * 1.26; }
-        if (p.team === '360') { r.qc360 = Math.round(between(480, 700) * f); r.edit360 = Math.round(between(150, 420) * f); r.actual_mins = r.qc360 * 0.623 + r.edit360 * 0.333 + between(8, 30); }
-        if (p.team === 'autopix') { r.autopix = Math.round(between(130, 170) * f); r.actual_mins = r.autopix * 3.1; }
-        if (p.team === 'video') { r.video = Math.round(between(150, 210) * f); r.actual_mins = r.video * between(2.5, 2.9); }
-        r.actual_mins = Math.round(r.actual_mins * 10) / 10;
-      }
-      if (sheet) {
-        // what the old sheet held: entered by hand, shown as is
-        var tot = r.actual_mins;
-        r.status = r.status_override || (tot ? 'Full Day' : 'Leave');
-        r.wo_ot_mins = r.status === 'Week Off' ? 0 : Math.min(tot, 480); r.ot_mins = tot > 560 ? Math.round((tot - 480) * 10) / 10 : 0; r.ot_days = Math.round(r.ot_mins / 48) / 10;
-        if (!r.ot_mins) r.wo_ot_mins = tot; r.final_mins = r.wo_ot_mins + r.ot_mins; r.remarks = r.ot_mins ? 'OT for workload' : tot && tot < 420 ? 'Less Target' : '';
-        r.approved = true;
-      } else {
-        r.in_progress = d >= addDays(TODAY, -1);
-        if (d === '2026-11-23' && rnd() < 0.85) { r.approved = true; r.approved_by = r.tl_email; }
-        if (d === '2026-11-23' && p.emp_id === 'E6189') { r.approved = false; r.data_changed = true; audit[d + '|E6189'] = [{ at: '2026-11-24T05:10:00Z', by_email: 'auto-sync', action: 'data changed after approval', detail: { qc_images: [5874, 5921] } }, { at: '2026-11-23T14:02:00Z', by_email: 'ajay.dev@spyne.ai', action: 'approve' }]; }
-        if (d === '2026-11-24' && p.emp_id === 'E6524') { r.extra_mins = 60; r.remarks = '360 queue empty 13:00–14:00 @ranbir please check'; r.l2 = true; r.l1_by = 'dharmendra.kumar@spyne.co.in'; }
-        if (d === '2026-11-24' && p.emp_id === 'E6189') { r.remarks = 'Worked 2 h after shift @ranbir'; }
-        setTl(r);
-      }
-      rows.push(r);
-    });
-  }
-  function rowsFor(from, to) {
-    return rows.filter(function (r) { return r.date >= from && r.date <= to && (who.role !== 'tl' || r.tl_email === who.email); })
-      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.team + a.shift + a.name).localeCompare(b.team + b.shift + b.name); })
-      .map(function (r) { return Object.assign({}, r); });
-  }
-  return {
-    as: function (role, email) { who = { role: role, email: email }; },
-    handle: function (path, o) {
-      var q = {}; (path.split('?')[1] || '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) q[p[0]] = decodeURIComponent(p[1] || ''); });
-      var p0 = path.split('?')[0];
-      if (p0 === '/api/me') return { email: who.email, role: who.role, today: TODAY, settings: settings, lastSynced: '2026-11-25T06:05:00Z' };
-      if (p0 === '/api/rows') return { rows: rowsFor(q.from, q.to) };
-      if (p0 === '/api/row') {
-        var r = rows.find(function (x) { return x.date === o.body.date && x.emp_id === o.body.emp_id; });
-        if ((r.approved || r.l2 || r.source === 'sheet') && who.role === 'tl') throw new Error('Only a manager can change this day now.');
-        if ('extra_mins' in o.body.fields && who.role === 'tl') throw new Error('Extra minutes: managers only.');
-        if (r.source === 'sheet' && !r.sheet_edited) {
-          r.sheet_edited = true; r.actual_metabase = r.actual_mins;
-          if (STATUSES.indexOf(r.status) >= 0 && !('status_override' in o.body.fields)) r.status_override = r.status;
-          if (r.ot_mins && !('ot_override' in o.body.fields)) r.ot_override = r.ot_mins;
-        }
-        var f2 = Object.assign({}, o.body.fields);
-        ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].forEach(function (k) {
-          if (!(k in f2)) return;
-          r.count_override = r.count_override || {}; r.count_metabase = r.count_metabase || {};
-          if (r.count_metabase[k] == null) r.count_metabase[k] = r[k];
-          if (f2[k] == null) { delete r.count_override[k]; r[k] = r.count_metabase[k]; } else { r.count_override[k] = f2[k]; r[k] = f2[k]; }
-          delete f2[k];
-        });
-        if ('tl_email' in f2) r.tl_source = 'manual';
-        Object.assign(r, f2);
-        if ('actual_override' in o.body.fields && r.actual_metabase == null) r.actual_metabase = r.actual_mins;
-        (audit[r.date + '|' + r.emp_id] = audit[r.date + '|' + r.emp_id] || []).unshift({ at: new Date().toISOString(), by_email: who.email, action: 'edit', detail: o.body.fields });
-        return { row: Object.assign({}, r) };
-      }
-      if (p0 === '/api/approve') {
-        var done = 0, l2 = 0, mgr = who.role !== 'tl';
-        o.body.items.forEach(function (it) {
-          var r = rows.find(function (x) { return x.date === it.date && x.emp_id === it.emp_id; }); if (!r) return;
-          if (!o.body.approve) { r.approved = false; r.l2 = false; r.approved_by = null; done++; return; }
-          if (!mgr && TAG_RE.test(r.remarks || '')) { r.l2 = true; r.l1_by = who.email; r.data_changed = false; l2++; return; }
-          r.approved = true; r.l2 = false; r.approved_by = who.email; r.data_changed = false; done++;
-        });
-        return { done: done, l2: l2, skipped: [] };
-      }
-      if (p0 === '/api/pending') {
-        var by = {};
-        rows.forEach(function (r) {
-          if (r.source === 'sheet' || r.approved || r.date >= TODAY || (who.role === 'tl' && r.tl_email !== who.email)) return;
-          var x = by[r.date] = by[r.date] || { date: r.date, count: 0, l2: 0, tls: [] }; x.count++; if (r.l2) x.l2++; if (x.tls.indexOf(r.tl_email) < 0) x.tls.push(r.tl_email);
-        });
-        return { days: Object.keys(by).sort().reverse().map(function (k) { if (who.role === 'tl') by[k].tls = null; return by[k]; }) };
-      }
-      if (p0 === '/api/history') return { items: audit[q.date + '|' + q.emp_id] || [] };
-      if (p0 === '/api/rosters' && o.method === 'PUT') {
-        var b = JSON.parse(JSON.stringify(o.body));
-        if (!b.id) { b.id = 'r' + (rosters.length + 1); rosters.unshift(b); return { ok: true }; }
-        var i = rosters.findIndex(function (x) { return x.id === b.id; }), old = rosters[i];
-        if (old.status === 'closed' && who.role === 'tl') throw new Error('This roster is closed. Only a manager can change it now.');
-        if (old.status === 'closed' && b.apply_from && b.apply_from > old.from) {
-          var nid = 'r' + (rosters.length + 1); old.to = addDays(b.apply_from, -1);
-          rosters.unshift(Object.assign(b, { id: nid, from: b.apply_from, status: 'closed', closed_by: who.email, closed_at: new Date().toISOString() }));
-          return { ok: true, id: nid, rows: { moved: 0 } };
-        }
-        rosters[i] = b; return { ok: true };
-      }
-      if (p0 === '/api/tl-rosters' && o.method === 'PUT') {
-        if (who.role === 'tl') throw new Error('Only a manager can change the TL roster.');
-        var tb = JSON.parse(JSON.stringify(o.body)); tb.updated_by = who.email;
-        var ti = tlr.findIndex(function (x) { return x.id === tb.id; }), to = tlr[ti];
-        if (!tb.id) { tb.id = 't' + (tlr.length + 1); tlr.unshift(tb); }
-        else if (tb.apply_from && tb.apply_from > to.from) {
-          var keep = {}, mv = {}; Object.keys(to.days).forEach(function (d) { if (d < tb.apply_from) keep[d] = to.days[d]; }); Object.keys(tb.days).forEach(function (d) { if (d >= tb.apply_from) mv[d] = tb.days[d]; });
-          to.to = addDays(tb.apply_from, -1); to.days = keep;
-          tlr.unshift(Object.assign(tb, { id: 't' + (tlr.length + 1), from: tb.apply_from, days: mv }));
-        } else tlr[ti] = tb;
-        var moved = 0; rows.forEach(function (r) { var was = r.tl_email; setTl(r); if (r.tl_email !== was) moved++; });
-        return { ok: true, rows: { moved: moved } };
-      }
-      if (p0 === '/api/tl-rosters') return { rosters: JSON.parse(JSON.stringify(tlr)) };
-      if (p0 === '/api/rosters') {
-        var vis = who.role === 'tl' ? rosters.map(function (r) { return Object.assign({}, r, { people: r.people.filter(function (x) { return x.tl_email === who.email; }) }); }) : rosters;
-        return { rosters: JSON.parse(JSON.stringify(vis)), people: people.concat([{ emp_id: 'E6182', name: 'Bharat Bhushan Shukla', email: 'bharat.bhushan@spyne.co.in' }, { emp_id: 'E6530', name: 'Himanshu Upadhyaya', email: 'himanshu.upadhyaya@spyne.co.in' }]) };
-      }
-      var m = /^\/api\/rosters\/(\w+)\/(close|reopen)$/.exec(p0);
-      if (m) { var rr = rosters.find(function (x) { return x.id === m[1]; }); rr.status = m[2] === 'close' ? 'closed' : 'draft'; rr.closed_by = who.email; rr.closed_at = new Date().toISOString(); return { ok: true }; }
-      if (p0 === '/api/settings') {
-        if (who.role === 'tl') throw new Error('Managers and admin only.'); Object.assign(settings, o.body); return { settings: settings }; }
-      if (p0 === '/api/sync') return { ok: true };
-      if (p0 === '/api/sheet-import') return { result: { rows: 0 } };
-      throw new Error('Not in the preview: ' + p0);
-    }
-  };
-})() : null;
+/* ---------- preview sample: only when the preview loads throughput-demo.js (not shipped with the app) ---------- */
+var Mock = DEMO && window.TP_MOCK ? window.TP_MOCK({ addDays: addDays, toH: toH, t12: t12, STATUSES: STATUSES, TAG_RE: TAG_RE }) : null;
 
 boot();
 })();

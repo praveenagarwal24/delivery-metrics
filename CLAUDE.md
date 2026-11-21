@@ -326,8 +326,11 @@ Spyne Delivery Metrics dashboard.
 
 ## Production Throughput: /throughput (throughput.js, tools/throughput.html, 2026-11-22)
 
-- Replaces the Shift TLs' Google Sheet (daily work log per person). Roles in `public/access-throughput.json`
-  (page `throughput` in server.js): admin, manager, tl. A TL sees and approves only rows where `tl_email` is theirs.
+- Replaces the Shift TLs' Google Sheet (daily work log per person). No access list in the code or public/: admins =
+  APP_SECRETS.THROUGHPUT_ADMINS (comma list); managers / TLs = RDS `throughput.access`, added by the admin on the page
+  (Settings → Access, picked from the people list). server.js gates page `throughput` with `throughput.allowed()`.
+  A TL sees and approves only rows where `tl_email` is theirs. TL names reach the page via /api/me (`staff`).
+- The page has no sample data; the preview adds a separate demo script (`window.TP_MOCK`), not in the repo.
 - Data in RDS schema `throughput` (people, rosters, daily, settings, audit). The shared PG_USER is read-only, so set
   `THROUGHPUT_PG_USER` / `THROUGHPUT_PG_PASSWORD` in APP_SECRETS (a login that owns schema `throughput`); the page
   says "Database not ready" until then and retries every 10 min.
@@ -359,4 +362,3 @@ Spyne Delivery Metrics dashboard.
   (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
 - After approval (or at L2) only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
   back to pending with "Changed". The bell lists days not approved, from the day after.
-- `?demo=1` runs the page on built-in sample data (no API calls) for previews.

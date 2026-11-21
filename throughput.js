@@ -32,7 +32,9 @@
  * roster or a TL's usual hours applies from a chosen date: the roster is split there, so earlier days keep the old one.
  *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
- * Access: page 'throughput' in server.js — public/access-throughput.json (role admin | manager | tl).
+ * Access: page 'throughput' in server.js asks allowed(). Admins come from APP_SECRETS.THROUGHPUT_ADMINS (comma list);
+ * managers and TLs from RDS throughput.access, which the admin manages on the page (Settings → Access, picking people
+ * from the roster's people list). No access list lives in the code or in public/.
  */
 const fs = require('fs');
 const path = require('path');
@@ -77,17 +79,24 @@ function dateList(from, to, max) { const out = []; for (let d = from; d <= to &&
 
 /* ---------- access ---------- */
 
-const ROLES = (function () {
-  const roles = new Map();
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'access-throughput.json'), 'utf8'));
-    (j.users || []).forEach(function (u) {
-      const e = String(u.email || '').trim().toLowerCase();
-      if (e && ['admin', 'manager', 'tl'].indexOf(u.role) >= 0) roles.set(e, u.role);
-    });
-  } catch (e) { console.warn('[throughput] access-throughput.json unreadable: ' + e.message); }
-  return roles;
-})();
+// email -> role ('admin' | 'manager' | 'tl') and email -> name; rebuilt from secrets + RDS (refreshRoles).
+let ROLES = new Map(), NAMES = new Map(), ADMINS = new Set();
+function setAdmins(config) {
+  ADMINS = new Set(String(config.THROUGHPUT_ADMINS || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(function (x) { return x.indexOf('@') > 0; }));
+  if (!ADMINS.size) console.warn('[throughput] THROUGHPUT_ADMINS is not set: no one can manage access');
+  const m = new Map(); ADMINS.forEach(function (e) { m.set(e, 'admin'); }); ROLES = m;
+}
+async function refreshRoles(config) {
+  const p = getPool(config); if (!p || !state.ready) return;
+  const r = await p.query("SELECT a.email, a.role, COALESCE(a.name, pe.name) AS name FROM throughput.access a LEFT JOIN throughput.people pe ON lower(pe.email) = a.email WHERE a.active");
+  const ppl = await p.query('SELECT lower(email) AS email, name FROM throughput.people');
+  const m = new Map(), n = new Map();
+  ppl.rows.forEach(function (x) { n.set(x.email, x.name); });
+  r.rows.forEach(function (x) { m.set(x.email, x.role); if (x.name) n.set(x.email, x.name); });
+  ADMINS.forEach(function (e) { m.set(e, 'admin'); });
+  ROLES = m; NAMES = n;
+}
+function allowed(email) { return ROLES.has(String(email || '').toLowerCase()); }
 function emailOf(req) { return String((req.session && req.session.user && req.session.user.email) || '').toLowerCase(); }
 function roleOf(req) { return ROLES.get(emailOf(req)) || null; }
 const isMgr = function (role) { return role === 'admin' || role === 'manager'; };
@@ -129,6 +138,9 @@ CREATE TABLE IF NOT EXISTS throughput.tl_rosters (
   id serial PRIMARY KEY, from_date date NOT NULL, to_date date NOT NULL,
   base jsonb NOT NULL DEFAULT '{}', days jsonb NOT NULL DEFAULT '{}',
   created_by text, created_at timestamptz NOT NULL DEFAULT now(), updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS throughput.access (
+  email text PRIMARY KEY, name text, role text NOT NULL CHECK (role IN ('manager', 'tl')), active boolean NOT NULL DEFAULT true,
+  added_by text, added_at timestamptz NOT NULL DEFAULT now(), updated_by text, updated_at timestamptz);
 CREATE TABLE IF NOT EXISTS throughput.daily (
   work_date date NOT NULL, emp_id text NOT NULL, source text NOT NULL DEFAULT 'auto',
   name text, email text, team text, shift text, shift_time text, shift_start numeric, tl_email text, roster_id integer,
@@ -593,6 +605,7 @@ function rowOut(r, st) {
 
 function mount(app, config, deps) {
   const live = deps.live;
+  setAdmins(config);
   const json = require('express').json({ limit: '512kb' });
 
   function need(req, res) {
@@ -619,7 +632,8 @@ function mount(app, config, deps) {
     try {
       const st = await getSettings(ctx.p);
       const last = (await ctx.p.query("SELECT max(synced_at) AS t FROM throughput.daily WHERE source = 'auto'")).rows[0].t;
-      res.json({ email: ctx.email, role: ctx.role, today: todayIst(), settings: st, lastSynced: last, sync: state.sync, sheet: state.sheet, statuses: STATUSES });
+      const staff = Array.from(ROLES.entries()).map(function (e) { return { email: e[0], role: e[1], name: NAMES.get(e[0]) || e[0].split('@')[0] }; });
+      res.json({ email: ctx.email, role: ctx.role, today: todayIst(), settings: st, lastSynced: last, sync: state.sync, sheet: state.sheet, statuses: STATUSES, staff: staff });
     } catch (e) { fail(res, 'me')(e); }
   });
 
@@ -983,6 +997,54 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'tl roster delete')(e); }
   });
 
+  /* ----- access (admin): managers and TLs, picked from the people list ----- */
+
+  app.get(BASE + '/api/access', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const ctx = need(req, res); if (!ctx) return;
+    if (ctx.role !== 'admin') return res.status(403).json({ error: 'Admin only.' });
+    try {
+      const r = await ctx.p.query("SELECT a.email, a.role, COALESCE(a.name, pe.name) AS name, pe.emp_id, a.added_by, a.added_at FROM throughput.access a LEFT JOIN throughput.people pe ON lower(pe.email) = a.email WHERE a.active ORDER BY a.role, name");
+      res.json({ admins: Array.from(ADMINS).map(function (e) { return { email: e, name: NAMES.get(e) || e.split('@')[0] }; }), users: r.rows });
+    } catch (e) { fail(res, 'access')(e); }
+  });
+
+  // Add or change one: { emp_id } (from the people list) or { email, name } for someone not on it; role manager | tl.
+  app.put(BASE + '/api/access', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (ctx.role !== 'admin') return res.status(403).json({ error: 'Admin only.' });
+    const b = req.body || {};
+    if (['manager', 'tl'].indexOf(b.role) < 0) return res.status(400).json({ error: 'Role must be Manager or TL.' });
+    try {
+      let email = String(b.email || '').trim().toLowerCase(), name = String(b.name || '').trim();
+      if (b.emp_id) {
+        const pe = (await ctx.p.query('SELECT name, email FROM throughput.people WHERE emp_id = $1', [String(b.emp_id)])).rows[0];
+        if (!pe) return res.status(404).json({ error: 'No one with EMP ID ' + b.emp_id + ' in the people list.' });
+        email = pe.email.toLowerCase(); name = pe.name;
+      }
+      if (email.indexOf('@') < 1 || !name) return res.status(400).json({ error: 'Pick a person, or give a name and an email.' });
+      if (ADMINS.has(email)) return res.status(400).json({ error: email + ' is an admin already.' });
+      await ctx.p.query('INSERT INTO throughput.access (email, name, role, added_by) VALUES ($1,$2,$3,$4) ON CONFLICT (email) DO UPDATE SET name = $2, role = $3, active = true, updated_by = $4, updated_at = now()',
+        [email, name, b.role, ctx.email]);
+      await audit(ctx.p, ctx.email, null, null, 'access ' + b.role, { email: email, name: name });
+      await refreshRoles(config);
+      res.json({ ok: true });
+    } catch (e) { fail(res, 'access put')(e); }
+  });
+
+  app.delete(BASE + '/api/access', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (ctx.role !== 'admin') return res.status(403).json({ error: 'Admin only.' });
+    const email = String((req.body && req.body.email) || req.query.email || '').trim().toLowerCase();
+    try {
+      const r = await ctx.p.query('UPDATE throughput.access SET active = false, updated_by = $2, updated_at = now() WHERE email = $1 AND active', [email, ctx.email]);
+      if (!r.rowCount) return res.status(404).json({ error: 'Not on the list.' });
+      await audit(ctx.p, ctx.email, null, null, 'access removed', { email: email });
+      await refreshRoles(config);
+      res.json({ ok: true });
+    } catch (e) { fail(res, 'access delete')(e); }
+  });
+
   /* ----- settings, refresh, sheet ----- */
 
   app.put(BASE + '/api/settings', json, async function (req, res) {
@@ -1037,6 +1099,9 @@ function start(config, live) {
   migrate(config).then(async function () {
     state.ready = true; state.dbError = null;
     console.log('[throughput] database ready');
+    await refreshRoles(config);
+    console.log('[throughput] access: ' + ROLES.size + ' (admins ' + ADMINS.size + ')');
+    setInterval(function () { refreshRoles(config).catch(function (e) { console.warn('[throughput] access refresh: ' + e.message); }); }, 60000);
     const p = getPool(config);
     if (!(await p.query("SELECT 1 FROM throughput.daily WHERE source = 'sheet' LIMIT 1")).rows.length) {
       importSheet(config, 'first start').catch(function (e) { console.error('[throughput] sheet import failed: ' + e.message); });
@@ -1050,4 +1115,4 @@ function start(config, live) {
   });
 }
 
-module.exports = { mount: mount, start: start, BASE: BASE, _test: { tlAt: tlAt, windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
+module.exports = { mount: mount, start: start, allowed: allowed, BASE: BASE, _test: { tlAt: tlAt, windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
