@@ -13,8 +13,8 @@
  *   QC / Filteration  card 6480 Images              Autopix Editing   card 6450 image_count_done
  *   Auto/Ecom Editing card 6457 Images              360 QC / Editing  card 9258 QC_Done / edited_image_count
  *   Video             card 6454 qc_done             Actual Working Mins = the sum of every card's target minutes
- * A shift is read update_before_end minutes before it ends and again when its buffer ends; Refresh on the
- * page re-reads a date range; a catch-up run re-reads the last 2 days every morning.
+ * Work numbers are read update_before_end minutes before each shift ends, and when someone presses Sync on the
+ * page (a date range). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
  * beside Metabase's number, which the sync never overwrites it with), OT minutes, status and remarks; extra minutes
@@ -48,7 +48,6 @@ const TEAMS = ['images', '360', 'autopix', 'video'];
 const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10 };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
-const CATCHUP_IST = '09:30';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const IST_MS = 330 * 60 * 1000;
@@ -469,6 +468,7 @@ async function syncDate(config, live, client, date, st, only, who) {
       v.actual_mins = r1(MIN_FIELDS.reduce(function (s, k) { return s + (t[k] || 0); }, 0));
       const old = existing.get(a.emp_id);
       if (old && old.source === 'sheet') continue;   // the old sheet's rows stay as they were
+      if (old && (old.approved || old.l2)) continue;   // approved (or sent to L2): keeps what is in RDS
       const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source];
       if (!old) {
         await client.query(
@@ -540,8 +540,7 @@ async function runQueue(config, live) {
   state.sync.running = false; state.sync.progress = '';
 }
 
-// Every minute: read a shift update_before_end minutes before it ends and again when its buffer ends;
-// every morning re-read the last 2 days.
+// Every minute: read each shift update_before_end minutes before it ends.
 const fired = new Set();
 async function tick(config, live) {
   try {
@@ -553,15 +552,13 @@ async function tick(config, live) {
       const asg = await assignments(p, d, st);
       const due = new Map();
       asg.forEach(function (a) {
-        [['pre-end', a.shiftEnd - st.update_before_end * 60000], ['buffer-end', a.to]].forEach(function (x) {
+        [['pre-end', a.shiftEnd - st.update_before_end * 60000]].forEach(function (x) {
           const k = d + '|' + a.from + '-' + a.to + '|' + x[0];
           if (now >= x[1] && now < x[1] + 15 * 60000 && !fired.has(k)) { fired.add(k); due.set(a.from + '-' + a.to, x[0]); }
         });
       });
       if (due.size) enqueue(config, live, { dates: [d], only: new Set(due.keys()), who: 'auto', why: 'shift ' + Array.from(new Set(due.values())).join('/') });
     }
-    const ck = 'catchup|' + today;
-    if (istClock() >= CATCHUP_IST && !fired.has(ck)) { fired.add(ck); enqueue(config, live, { dates: [addDays(today, -2), addDays(today, -1)], who: 'auto', why: 'morning catch-up' }); }
     if (fired.size > 5000) fired.clear();
   } catch (e) { console.warn('[throughput] tick: ' + e.message); }
 }
