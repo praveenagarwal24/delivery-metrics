@@ -176,7 +176,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
       <div class="f"><label for="fTeam">Team</label><select id="fTeam"><option value="">All teams</option></select></div>
       <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
       <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
-      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
+      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
       <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or EMP ID"></div>
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
@@ -246,6 +246,7 @@ var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
 var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
 var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 var STATUS_CLS = { 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
+var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2 (manager)
 var TL_NAMES = { 'raj.tripathi@spyne.ai': 'Raj Tripathi', 'ajay.dev@spyne.ai': 'Ajay Devrani', 'rohit.chauhan@spyne.ai': 'Rohit Chauhan', 'dharmendra.kumar@spyne.co.in': 'Dharmendra', 'ranbir.manoranjan@spyne.ai': 'Ranbir Manoranjan' };
 
 var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null };
@@ -334,6 +335,7 @@ function fillShiftFilter() {
   sel.value = seen[cur] != null ? cur : '';
 }
 function pending(r) { return r.source !== 'sheet' && !r.approved; }
+function waitsForMe(r) { return pending(r) && canApprove(r); }
 function filtered() {
   var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = $('q').value.trim().toLowerCase();
   return S.rows.filter(function (r) {
@@ -344,24 +346,27 @@ function filtered() {
     if (ap === 'pending' && !pending(r)) return false;
     if (ap === 'approved' && !(r.approved || r.source === 'sheet')) return false;
     if (ap === 'changed' && !r.data_changed) return false;
+    if (ap === 'l2' && !r.l2) return false;
+    if (ap === 'pending' && r.l2 && !isMgr()) return false;
     if (S.kpi === 'full' && r.status !== 'Full Day') return false;
     if (S.kpi === 'half' && r.status !== 'Half Day') return false;
     if (S.kpi === 'off' && ['Leave', 'Absent'].indexOf(r.status) < 0) return false;
-    if (S.kpi === 'pend' && !pending(r)) return false;
+    if (S.kpi === 'pend' && !waitsForMe(r)) return false;
+    if (S.kpi === 'l2' && !r.l2) return false;
     if (S.kpi === 'ot' && !(r.ot_mins > 0)) return false;
     if (q && (r.name + ' ' + r.emp_id).toLowerCase().indexOf(q) < 0) return false;
     return true;
   });
 }
 // Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
-function canEdit(r) { if (r.source === 'sheet') return false; if (isMgr()) return true; return !r.approved && r.tl_email === S.me.email; }
-function canApprove(r) { return r.source !== 'sheet' && (isMgr() || r.tl_email === S.me.email); }
+function canEdit(r) { if (r.source === 'sheet') return false; if (isMgr()) return true; return !r.approved && !r.l2 && r.tl_email === S.me.email; }
+function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
 function render() {
   var rows = filtered();
   var base = S.rows;
-  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, ot: 0 };
-  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (pending(r)) c.pend++; c.ot += r.ot_mins || 0; });
-  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, 'Waiting for approval'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
+  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, l2: 0, ot: 0 };
+  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (waitsForMe(r)) c.pend++; if (r.l2) c.l2++; c.ot += r.ot_mins || 0; });
+  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, isMgr() ? 'Waiting for approval' : 'Waiting for you'], ['l2', c.l2, 'With manager (L2)'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
   $('kpis').innerHTML = k.map(function (x) { return '<button type="button" class="kpi' + (S.kpi === x[0] && x[0] ? ' on' : '') + '" data-k="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button>'; }).join('');
   $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
   $('count').textContent = rows.length + ' of ' + base.length + ' rows';
@@ -378,7 +383,7 @@ function render() {
     var tm = TEAMS[r.team] || { label: r.team || '', cls: '' };
     function num(v, dp) { return '<td class="n' + (v ? '' : ' z') + '">' + (v ? (dp ? n1(v) : n0(v)) : '–') + '</td>'; }
     h += '<tr class="' + cls + '" data-key="' + esc(key) + '">'
-      + '<td class="fz">' + (pending(r) && canApprove(r) ? '<input type="checkbox" class="sel" aria-label="Select" ' + (S.sel.has(key) ? 'checked' : '') + '>' : '') + '</td>'
+      + '<td class="fz">' + (waitsForMe(r) ? '<input type="checkbox" class="sel" aria-label="Select" ' + (S.sel.has(key) ? 'checked' : '') + '>' : '') + '</td>'
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
       + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
@@ -388,14 +393,15 @@ function render() {
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
           + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
-      + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
+      + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
       + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
       + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
       + '<td>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
         : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>') + '</td>'
-      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" placeholder="Add a remark" aria-label="Remarks">' : '<span class="mut">' + esc(r.remarks) + '</span>') + '</td>'
+      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" placeholder="Remark (@name sends it to the manager)" aria-label="Remarks">' : '<span class="mut">' + esc(r.remarks) + '</span>')
+        + (TAG_RE.test(r.remarks || '') && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags someone: approval goes to the manager</div>' : '') + '</td>'
       + '<td>' + apprCell(r) + '</td></tr>';
   });
   $('tw').innerHTML = h + '</tbody></table>';
@@ -405,8 +411,11 @@ function render() {
 function apprCell(r) {
   if (r.source === 'sheet') return '<span class="mut" style="font-size:12px">Sheet</span>';
   if (r.approved) return '<div class="okd">Approved' + (isMgr() ? ' <button class="ghost sm" data-act="unapprove" type="button">Undo</button>' : '') + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>' + esc((r.approved_by || '').split('@')[0]) + (isMgr() ? '' : ' · only a manager can change it now') + '</small></div>';
+  if (r.l2) return '<div class="okd" style="color:var(--a)">With manager (L2)' + (isMgr() ? ' <button class="sm" data-act="approve" type="button">Approve</button> <button class="ghost sm" data-act="unapprove" type="button">Send back</button>' : '')
+    + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>L1 ' + esc((r.l1_by || '').split('@')[0]) + '</small></div>';
   if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
-  return '<button class="sm" data-act="approve" type="button"' + (r.in_progress ? ' title="This shift day is still running"' : '') + '>Approve</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
+  var toL2 = !isMgr() && TAG_RE.test(r.remarks || '');
+  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="The remark tags someone, so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
 }
 // Freeze the columns up to EMP ID: each frozen cell sits at the summed width of the ones before it.
 function pinCols() {
@@ -434,8 +443,8 @@ function saveField(key, f, v) {
 }
 function approve(items, yes) {
   api('/api/approve', { method: 'POST', body: { items: items, approve: yes } }).then(function (j) {
-    items.forEach(function (it) { var r = rowByKey(it.date + '|' + it.emp_id); if (r && j.done) { r.approved = yes; r.approved_by = yes ? S.me.email : null; if (yes) r.data_changed = false; } });
-    S.sel.clear(); render(); loadPending(); toast(yes ? 'Approved ' + j.done + ' row' + (j.done === 1 ? '' : 's') : 'Approval removed');
+    S.sel.clear(); loadRows(); loadPending();
+    toast(!yes ? 'Sent back to pending' : [j.done ? 'Approved ' + j.done : '', j.l2 ? j.l2 + ' sent to the manager (L2)' : ''].filter(Boolean).join(' · ') || 'Nothing to approve');
   }).catch(function (e) { toast(e.message); });
 }
 function showHist(key) {
@@ -464,7 +473,7 @@ function loadPending() {
     $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
     $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
       + (S.pend.length ? S.pend.map(function (d) {
-        return '<button type="button" class="nitem" data-pd="' + d.date + '"><span><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b>' + (d.tls ? ' · ' + d.tls.map(tlName).join(', ') : '') + '</span>' + d.count + ' pending</button>';
+        return '<button type="button" class="nitem" data-pd="' + d.date + '"' + (d.l2 ? ' data-l2="1"' : '') + '><span><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b>' + (d.tls ? ' · ' + d.tls.map(tlName).join(', ') : '') + '</span>' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</button>';
       }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>');
   }).catch(function () { $('bellw').hidden = true; });
 }
@@ -473,7 +482,7 @@ document.addEventListener('click', function (e) { if (!e.target.closest('#bellw'
 $('npanel').addEventListener('click', function (e) {
   var b = e.target.closest('[data-pd]'); if (!b) return;
   var d = b.getAttribute('data-pd');
-  $('from').value = d; $('to').value = d; $('fAppr').value = 'pending'; S.kpi = '';
+  $('from').value = d; $('to').value = d; $('fAppr').value = b.getAttribute('data-l2') && isMgr() ? 'l2' : 'pending'; S.kpi = '';
   $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows();
 });
 
@@ -628,7 +637,7 @@ $('kpis').addEventListener('click', function (e) { var b = e.target.closest('.kp
 $('tw').addEventListener('change', function (e) {
   var tr = e.target.closest('tr'); if (!tr) return;
   var key = tr.getAttribute('data-key');
-  if (e.target.id === 'selAll') { filtered().forEach(function (r) { if (pending(r) && canApprove(r)) { if (e.target.checked) S.sel.add(r.date + '|' + r.emp_id); else S.sel.delete(r.date + '|' + r.emp_id); } }); render(); return; }
+  if (e.target.id === 'selAll') { filtered().forEach(function (r) { if (waitsForMe(r)) { if (e.target.checked) S.sel.add(r.date + '|' + r.emp_id); else S.sel.delete(r.date + '|' + r.emp_id); } }); render(); return; }
   if (e.target.classList.contains('sel')) { if (e.target.checked) S.sel.add(key); else S.sel.delete(key); updSel(); return; }
   var f = e.target.getAttribute('data-f'); if (f) saveField(key, f, e.target.value);
 });
@@ -736,7 +745,8 @@ var Mock = DEMO ? (function () {
         r.in_progress = d >= addDays(TODAY, -1);
         if (d === '2026-11-23' && rnd() < 0.85) { r.approved = true; r.approved_by = r.tl_email; }
         if (d === '2026-11-23' && p.emp_id === 'E6189') { r.approved = false; r.data_changed = true; audit[d + '|E6189'] = [{ at: '2026-11-24T05:10:00Z', by_email: 'auto-sync', action: 'data changed after approval', detail: { qc_images: [5874, 5921] } }, { at: '2026-11-23T14:02:00Z', by_email: 'ajay.dev@spyne.ai', action: 'approve' }]; }
-        if (d === '2026-11-24' && p.emp_id === 'E6524') { r.extra_mins = 60; r.remarks = '360 queue empty 13:00–14:00, approved by manager'; }
+        if (d === '2026-11-24' && p.emp_id === 'E6524') { r.extra_mins = 60; r.remarks = '360 queue empty 13:00–14:00 @ranbir please check'; r.l2 = true; r.l1_by = 'dharmendra.kumar@spyne.co.in'; }
+        if (d === '2026-11-24' && p.emp_id === 'E6189') { r.remarks = 'Worked 2 h after shift @ranbir'; }
       }
       rows.push(r);
     });
@@ -755,21 +765,28 @@ var Mock = DEMO ? (function () {
       if (p0 === '/api/rows') return { rows: rowsFor(q.from, q.to) };
       if (p0 === '/api/row') {
         var r = rows.find(function (x) { return x.date === o.body.date && x.emp_id === o.body.emp_id; });
-        if (r.approved && who.role === 'tl') throw new Error('Approved rows can be changed only by a manager.');
+        if ((r.approved || r.l2) && who.role === 'tl') throw new Error('Only a manager can change this day now.');
+        if ('extra_mins' in o.body.fields && who.role === 'tl') throw new Error('Extra minutes: managers only.');
         Object.assign(r, o.body.fields);
         if ('actual_override' in o.body.fields && r.actual_metabase == null) r.actual_metabase = r.actual_mins;
         (audit[r.date + '|' + r.emp_id] = audit[r.date + '|' + r.emp_id] || []).unshift({ at: new Date().toISOString(), by_email: who.email, action: 'edit', detail: o.body.fields });
         return { row: Object.assign({}, r) };
       }
       if (p0 === '/api/approve') {
-        o.body.items.forEach(function (it) { var r = rows.find(function (x) { return x.date === it.date && x.emp_id === it.emp_id; }); if (r) { r.approved = o.body.approve; r.approved_by = who.email; if (o.body.approve) r.data_changed = false; } });
-        return { done: o.body.items.length, skipped: [] };
+        var done = 0, l2 = 0, mgr = who.role !== 'tl';
+        o.body.items.forEach(function (it) {
+          var r = rows.find(function (x) { return x.date === it.date && x.emp_id === it.emp_id; }); if (!r) return;
+          if (!o.body.approve) { r.approved = false; r.l2 = false; r.approved_by = null; done++; return; }
+          if (!mgr && TAG_RE.test(r.remarks || '')) { r.l2 = true; r.l1_by = who.email; r.data_changed = false; l2++; return; }
+          r.approved = true; r.l2 = false; r.approved_by = who.email; r.data_changed = false; done++;
+        });
+        return { done: done, l2: l2, skipped: [] };
       }
       if (p0 === '/api/pending') {
         var by = {};
         rows.forEach(function (r) {
-          if (r.source === 'sheet' || r.approved || r.date >= TODAY || (who.role === 'tl' && r.tl_email !== who.email)) return;
-          var x = by[r.date] = by[r.date] || { date: r.date, count: 0, tls: [] }; x.count++; if (x.tls.indexOf(r.tl_email) < 0) x.tls.push(r.tl_email);
+          if (r.source === 'sheet' || r.approved || r.date >= TODAY || (who.role === 'tl' && (r.tl_email !== who.email || r.l2))) return;
+          var x = by[r.date] = by[r.date] || { date: r.date, count: 0, l2: 0, tls: [] }; x.count++; if (r.l2 && who.role !== 'tl') x.l2++; if (x.tls.indexOf(r.tl_email) < 0) x.tls.push(r.tl_email);
         });
         return { days: Object.keys(by).sort().reverse().map(function (k) { if (who.role === 'tl') by[k].tls = null; return by[k]; }) };
       }

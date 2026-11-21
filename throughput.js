@@ -17,7 +17,9 @@
  * page re-reads a date range; a catch-up run re-reads the last 2 days every morning.
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
- * beside Metabase's number, which the sync never overwrites it with), extra minutes, OT minutes, status and remarks; after approval only managers/admin (the approval stays, the change is logged).
+ * beside Metabase's number, which the sync never overwrites it with), OT minutes, status and remarks; extra minutes
+ * only managers/admin. A TL's approval of a row whose remarks tag someone (@name) goes to L2 (l2 = true): a manager
+ * approves it. After approval / at L2 only managers/admin edit (the approval stays, the change is logged).
  * If Metabase's numbers change after approval the row goes back to pending, marked "changed".
  *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
@@ -51,6 +53,7 @@ const CARDS = [
 const COUNT_FIELDS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];
 const MIN_FIELDS = ['mins_qc', 'mins_autopix', 'mins_edit', 'mins_360', 'mins_video'];
 const METRICS = COUNT_FIELDS.concat(MIN_FIELDS, ['actual_mins']);
+const TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2
 
 /* ---------- small helpers ---------- */
 
@@ -127,6 +130,9 @@ CREATE TABLE IF NOT EXISTS throughput.daily (
   data_changed boolean NOT NULL DEFAULT false, synced_at timestamptz, updated_by text, updated_at timestamptz,
   PRIMARY KEY (work_date, emp_id));
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS actual_override numeric;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l2 boolean NOT NULL DEFAULT false;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_by text;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_at timestamptz;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -367,16 +373,17 @@ async function syncDate(config, live, client, date, st, only, who) {
       const diff = {};
       METRICS.forEach(function (k) { if (Math.abs(Number(old[k]) - v[k]) > 0.05) diff[k] = [Number(old[k]), v[k]]; });
       // An unapproved row follows the roster (shift / TL changes); an approved one keeps what was approved.
-      const setRoster = old.approved ? '' : ', name = $3, email = $4, team = $5, shift = $6, shift_time = $7, shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12';
+      const locked = old.approved || old.l2;
+      const setRoster = locked ? '' : ', name = $3, email = $4, team = $5, shift = $6, shift_time = $7, shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12';
       if (!Object.keys(diff).length) {
-        await client.query('UPDATE throughput.daily SET synced_at = now()' + setRoster + ' WHERE work_date = $1 AND emp_id = $2', [date, a.emp_id].concat(old.approved ? [] : roster));
+        await client.query('UPDATE throughput.daily SET synced_at = now()' + setRoster + ' WHERE work_date = $1 AND emp_id = $2', [date, a.emp_id].concat(locked ? [] : roster));
         continue;
       }
-      const reopen = old.approved;
-      const base = old.approved ? 3 : 13;
+      const reopen = old.approved || old.l2;
+      const base = locked ? 3 : 13;
       await client.query('UPDATE throughput.daily SET ' + METRICS.map(function (k, i) { return k + ' = $' + (i + base); }).join(', ') + ', synced_at = now()' + setRoster +
-        (reopen ? ', approved = false, approved_by = NULL, approved_at = NULL, data_changed = true' : '') + ' WHERE work_date = $1 AND emp_id = $2',
-        [date, a.emp_id].concat(old.approved ? [] : roster, METRICS.map(function (k) { return v[k]; })));
+        (reopen ? ', approved = false, approved_by = NULL, approved_at = NULL, l2 = false, data_changed = true' : '') + ' WHERE work_date = $1 AND emp_id = $2',
+        [date, a.emp_id].concat(locked ? [] : roster, METRICS.map(function (k) { return v[k]; })));
       if (reopen) await audit(client, who, date, a.emp_id, 'data changed after approval', diff);
       changed++;
     }
@@ -472,6 +479,7 @@ function rowOut(r, st) {
     actual_mins: r.actual_override != null ? Number(r.actual_override) : Number(r.actual_mins), actual_metabase: Number(r.actual_mins),
     actual_override: r.actual_override == null ? null : Number(r.actual_override), extra_mins: Number(r.extra_mins), ot_override: r.ot_override == null ? null : Number(r.ot_override),
     status_override: r.status_override, remarks: r.remarks || '', approved: r.approved, approved_by: r.approved_by, approved_at: r.approved_at,
+    l2: !!r.l2, l1_by: r.l1_by, l1_at: r.l1_at,
     data_changed: r.data_changed, synced_at: r.synced_at, updated_by: r.updated_by, updated_at: r.updated_at,
     in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now()
   };
@@ -500,7 +508,7 @@ function mount(app, config, deps) {
   }
   const fail = function (res, tag) { return function (e) { console.error('[throughput] ' + tag + ': ' + e.message); if (!res.headersSent) res.status(500).json({ error: e.message }); }; };
   const ownTeam = function (ctx, row) { return row && String(row.tl_email || '').toLowerCase() === ctx.email; };
-  const mayEdit = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || (!row.approved && ownTeam(ctx, row))); };
+  const mayEdit = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || (!row.approved && !row.l2 && ownTeam(ctx, row))); };
   const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || ownTeam(ctx, row)); };
 
   app.get([BASE, BASE + '/'], function (req, res) {
@@ -542,7 +550,7 @@ function mount(app, config, deps) {
     Object.keys(b.fields || {}).forEach(function (k) {
       let v = b.fields[k];
       if (k === 'status_override') { v = v ? String(v) : null; if (v && STATUSES.indexOf(v) < 0) return bad.push(k); }
-      else if (k === 'extra_mins') { v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
+      else if (k === 'extra_mins') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
       else if (k === 'ot_override' || k === 'actual_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
       else if (k === 'remarks') v = String(v || '').slice(0, 500);
       else return bad.push(k);
@@ -557,7 +565,7 @@ function mount(app, config, deps) {
       if (!cur || (!isMgr(ctx.role) && !ownTeam(ctx, cur))) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Row not found.' }); }
       if (!mayEdit(ctx, cur)) {
         await client.query('ROLLBACK');
-        return res.status(403).json({ error: cur.source === 'sheet' ? 'Rows from the old sheet cannot be changed.' : 'This day is approved. Only a manager can change it now.' });
+        return res.status(403).json({ error: cur.source === 'sheet' ? 'Rows from the old sheet cannot be changed.' : cur.l2 ? 'This day is with the manager (L2). Only a manager can change it now.' : 'This day is approved. Only a manager can change it now.' });
       }
       const keys = Object.keys(sets);
       const diff = {};
@@ -565,7 +573,7 @@ function mount(app, config, deps) {
       await client.query('UPDATE throughput.daily SET ' + keys.map(function (k, i) { return k + ' = $' + (i + 3); }).join(', ') +
         ', updated_by = $' + (keys.length + 3) + ', updated_at = now() WHERE work_date = $1 AND emp_id = $2',
         [b.date, b.emp_id].concat(keys.map(function (k) { return sets[k]; }), [ctx.email]));
-      await audit(client, ctx.email, b.date, b.emp_id, cur.approved ? 'edit after approval' : 'edit', diff);
+      await audit(client, ctx.email, b.date, b.emp_id, cur.approved ? 'edit after approval' : cur.l2 ? 'edit at L2' : 'edit', diff);
       await client.query('COMMIT');
       const st = await getSettings(ctx.p);
       const r = (await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [b.date, b.emp_id])).rows[0];
@@ -573,7 +581,8 @@ function mount(app, config, deps) {
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'edit')(e); } finally { client.release(); }
   });
 
-  // Approve rows [{date, emp_id}] (TL: own team; manager: anyone). Taking an approval back: managers only.
+  // Approve rows [{date, emp_id}] (TL: own team; manager: anyone). A TL's approval of a row whose remarks tag
+  // someone goes to L2 for a manager. Taking an approval (or L2) back: managers only.
   app.post(BASE + '/api/approve', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
     const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 5000) : [];
@@ -581,23 +590,34 @@ function mount(app, config, deps) {
     if (!items.length) return res.status(400).json({ error: 'No rows given.' });
     if (!approve && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can take an approval back.' });
     const client = await ctx.p.connect();
-    let done = 0; const skipped = [];
+    let done = 0, toL2 = 0; const skipped = [];
     try {
       await client.query('BEGIN');
       for (const it of items) {
         if (!DATE_RE.test(String(it.date || '')) || !it.emp_id) continue;
-        const cur = (await client.query('SELECT source, tl_email, approved FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
+        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
         if (!cur || !mayApprove(ctx, cur)) { skipped.push(it.emp_id + ' ' + it.date); continue; }
-        if (cur.approved === approve) continue;
-        await client.query(approve
-          ? 'UPDATE throughput.daily SET approved = true, approved_by = $3, approved_at = now(), data_changed = false WHERE work_date = $1 AND emp_id = $2'
-          : 'UPDATE throughput.daily SET approved = false, approved_by = NULL, approved_at = NULL, updated_by = $3, updated_at = now() WHERE work_date = $1 AND emp_id = $2',
-        [it.date, it.emp_id, ctx.email]);
-        await audit(client, ctx.email, it.date, it.emp_id, approve ? 'approve' : 'unapprove', null);
+        if (!approve) {
+          if (!cur.approved && !cur.l2) continue;
+          await client.query('UPDATE throughput.daily SET approved = false, approved_by = NULL, approved_at = NULL, l2 = false, updated_by = $3, updated_at = now() WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
+          await audit(client, ctx.email, it.date, it.emp_id, 'unapprove', null);
+          done++; continue;
+        }
+        if (cur.approved) continue;
+        if (!isMgr(ctx.role)) {
+          if (cur.l2) continue;   // already with the manager
+          if (TAG_RE.test(cur.remarks || '')) {
+            await client.query('UPDATE throughput.daily SET l2 = true, l1_by = $3, l1_at = now(), data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
+            await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, remark tags someone', { remarks: cur.remarks });
+            toL2++; continue;
+          }
+        }
+        await client.query('UPDATE throughput.daily SET approved = true, approved_by = $3, approved_at = now(), l2 = false, data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
+        await audit(client, ctx.email, it.date, it.emp_id, cur.l2 ? 'approve (L2)' : 'approve', null);
         done++;
       }
       await client.query('COMMIT');
-      res.json({ ok: true, done: done, skipped: skipped });
+      res.json({ ok: true, done: done, l2: toL2, skipped: skipped });
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'approve')(e); } finally { client.release(); }
   });
 
@@ -607,10 +627,10 @@ function mount(app, config, deps) {
     const ctx = need(req, res); if (!ctx) return;
     const args = [todayIst()];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
-    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
-    ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
+    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND NOT l2 AND lower(tl_email) = $2'; }
+    ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
       ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args)
-      .then(function (r) { res.json({ days: r.rows.map(function (x) { return { date: x.date, count: x.count, tls: isMgr(ctx.role) ? x.tls : null }; }) }); })
+      .then(function (r) { res.json({ days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: isMgr(ctx.role) ? x.l2 : 0, tls: isMgr(ctx.role) ? x.tls : null }; }) }); })
       .catch(fail(res, 'pending'));
   });
 

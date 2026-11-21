@@ -345,6 +345,8 @@ Spyne Delivery Metrics dashboard.
   number stays in `actual_mins` and the sync never touches the override.
 - Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
   OT minutes; status ≥ full_from Full Day, ≥ half_from Half Day, else Leave, unless set by hand.
-- After approval only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
+- Extra minutes: managers/admin only. A TL's Approve on a row whose remarks tag someone (`@name`) sends it to L2
+  (`l2 = true`, `l1_by`); a manager approves it from there. The TL's bell skips L2 rows; managers' bell counts them.
+- After approval (or at L2) only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
   back to pending with "Changed". The bell lists days not approved, from the day after.
 - `?demo=1` runs the page on built-in sample data (no API calls) for previews.
