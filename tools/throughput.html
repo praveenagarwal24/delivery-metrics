@@ -191,7 +191,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
           <div class="acts"><button class="ghost" id="drCancel" type="button">Cancel</button><button id="drApply" type="button">Apply</button></div>
         </div>
       </div>
-      <button class="ghost" id="syncBtn" type="button" title="Read these dates again from Metabase now">&#8635; Sync from Metabase</button>
+      <button class="ghost" id="syncBtn" type="button" title="Read these dates again from Metabase now">&#8635; Sync</button>
       <span class="sp"></span>
       <span class="upd" id="syncInfo"></span>
     </div>
@@ -936,7 +936,7 @@ $('tw').addEventListener('click', function (e) {
 });
 $('apprSel').addEventListener('click', function () { approve(Array.from(S.sel).map(function (k) { var p = k.split('|'); return { date: p[0], emp_id: p[1] }; }), true); });
 $('syncBtn').addEventListener('click', function () {
-  var b = $('syncBtn'), label = '&#8635; Sync from Metabase';
+  var b = $('syncBtn'), label = '&#8635; Sync';
   b.disabled = true; b.textContent = 'Syncing ' + $('drSub').textContent + '…';
   api('/api/sync', { method: 'POST', body: { from: S.range.from, to: S.range.to } }).then(function (j) {
     toast(j && j.note ? j.note : 'Reading ' + $('drSub').textContent + ' from Metabase. Rows update in a minute or two.');
