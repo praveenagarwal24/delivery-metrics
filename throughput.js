@@ -649,7 +649,7 @@ function mount(app, config, deps) {
     if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $3'; }
     try {
       const st = await getSettings(ctx.p);
-      const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE ' + where + ' ORDER BY work_date DESC, team, shift_start NULLS LAST, name LIMIT 20000', args);
+      const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
       res.json({ rows: r.rows.map(function (x) { return rowOut(x, st); }) });
     } catch (e) { fail(res, 'rows')(e); }
   });
@@ -793,7 +793,7 @@ function mount(app, config, deps) {
     try {
       const people = (await ctx.p.query('SELECT emp_id, name, email, default_tl FROM throughput.people ORDER BY name')).rows;
       const byId = new Map(people.map(function (p) { return [p.emp_id, p]; }));
-      const rs = (await ctx.p.query('SELECT *, from_date::text AS from_date, to_date::text AS to_date FROM throughput.rosters ORDER BY from_date DESC, id DESC LIMIT 60')).rows;
+      const rs = (await ctx.p.query('SELECT *, from_date::text AS from_date, to_date::text AS to_date FROM throughput.rosters r ORDER BY r.from_date DESC, r.id DESC LIMIT 60')).rows;
       res.json({
         rosters: rs.map(function (r) {
           const o = rosterOut(r, ctx);
