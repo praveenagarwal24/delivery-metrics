@@ -342,8 +342,9 @@ Spyne Delivery Metrics dashboard.
 - Numbers = Metabase dashboard 1093 Efficiency cards 6480 / 6450 / 6457 / 9258 / 6454 from `sql/production/cards.json`
   (+ optimized.json while its md5 matches), date filter set to the window. Actual Working Mins = sum of the cards'
   target minutes. Checked 2026-11-21 against the sheet: same numbers for the same windows.
-- Updates: `update_before_end` min before each shift ends and again when its buffer ends (minute ticker), a 09:30 IST
-  catch-up of the last 2 days, Refresh on the page (TL 7 days, managers 31). One run at a time (pg advisory lock).
+- Updates: `update_before_end` min before each shift ends (minute ticker) and the page's Sync from Metabase (TL 7 days,
+  managers 31). Rows approved by a TL or at L2 are never re-read: they keep what is in RDS (user's rule, 2026-11-22).
+  One run at a time (pg advisory lock).
 - Actual Working can be typed over (`actual_override`, same edit rules) when someone worked outside the window; Metabase's
   number stays in `actual_mins` and the sync never touches the override.
 - Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
@@ -360,5 +361,5 @@ Spyne Delivery Metrics dashboard.
   is split there (old one ends the day before), so earlier days keep the old shift time / TL.
 - Extra minutes: managers/admin only. A TL's Approve on a row whose remarks tag someone (`@name`) sends it to L2
   (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
-- After approval (or at L2) only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
-  back to pending with "Changed". The bell lists days not approved, from the day after.
+- After approval (or at L2) only managers/admin edit (approval kept, logged); the sync leaves such rows alone. The bell
+  lists days not approved, from the day after.
