@@ -291,7 +291,7 @@ function api(path, opts) {
 /* ---------- derived numbers (same rules as the server) ---------- */
 function derive(r) {
   var st = S.me.settings;
-  if (r.source === 'sheet') return r;   // old sheet rows: shown exactly as entered
+  if (r.source === 'sheet' && !r.sheet_edited) return r;   // old sheet rows: shown exactly as entered until a manager edits one
   if (r.actual_metabase == null) r.actual_metabase = r.actual_mins;
   r.actual_mins = r.actual_override != null ? r.actual_override : r.actual_metabase;
   var total = (r.actual_mins || 0) + (r.extra_mins || 0);
@@ -310,7 +310,7 @@ function boot() {
   api('/api/me').then(function (me) {
     S.me = me;
     $('who').innerHTML = '<span>' + esc(me.email) + '</span><span class="role">' + esc(me.role === 'tl' ? 'Shift TL' : me.role) + '</span>';
-    $('tab-settings').hidden = me.role !== 'admin';
+    $('tab-settings').hidden = !isMgr();
     $('newRoster').hidden = !isMgr() && me.role !== 'tl';
     $('lgBuf').textContent = me.settings.buffer_before + ' h'; $('lgBuf2').textContent = me.settings.buffer_after + ' h';
     $('sub').textContent = me.role === 'tl' ? 'Your team: ' + tlName(me.email) + '. Check each day, fix status or remarks, then approve.'
@@ -372,7 +372,8 @@ function filtered() {
   });
 }
 // Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
-function canEdit(r) { if (r.source === 'sheet') return false; if (isMgr()) return true; return !r.approved && !r.l2 && r.tl_email === S.me.email; }
+// Managers/admin edit every row, old sheet rows too.
+function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2 && r.tl_email === S.me.email; }
 function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
 function render() {
   var rows = filtered();
@@ -400,9 +401,14 @@ function render() {
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
       + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
-      + '<td class="fz">' + esc(tlName(r.tl_email)) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz k">' + esc(r.name)
-      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet, kept as it was">Sheet</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
-      + num(r.qc_images) + num(r.autopix) + num(r.auto_edit) + num(r.qc360) + num(r.edit360) + num(r.video)
+      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz k">' + esc(r.name)
+      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
+      + ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].map(function (k) {
+          var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
+          if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
+          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (ov ? r[k] : '') + '" placeholder="' + (n0(mb) || '0').replace(/,/g, '') + '" aria-label="' + k + '" title="Metabase: ' + (n0(mb) || 0) + '. Type to correct; clear to go back to Metabase.">'
+            + (ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div>' : '') + '</td>';
+        }).join('')
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
           + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
@@ -450,7 +456,8 @@ function updSel() {
 function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
 function saveField(key, f, v) {
   var r = rowByKey(key); if (!r) return;
-  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : ((f === 'ot_override' || f === 'actual_override') ? (v === '' ? null : Number(v)) : v);
+  var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];
+  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (numeric.indexOf(f) >= 0 ? (v === '' ? null : Number(v)) : v);
   api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
     var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
   }).catch(function (e) { toast(e.message); render(); });
@@ -524,7 +531,7 @@ function renderRosters() {
   }).join('') || '<div class="msg">No roster yet.</div>';
   var r = S.rosters.find(function (x) { return x.id === S.roster; });
   if (!r) { $('rmain').innerHTML = '<div class="card msg">Make the first roster with <b>New roster</b>: pick the dates, put each person in a shift, then close it.</div>'; return; }
-  var draft = r.status === 'draft', can = draft && (isMgr() || S.me.role === 'tl');
+  var draft = r.status === 'draft', can = (draft && (isMgr() || S.me.role === 'tl')) || (!draft && isMgr());
   var st = rosterStatus(r);
   var h = '<div class="rhead"><div><h2>Roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + ' ' + r.from.slice(0, 4) + '</h2><div class="note">'
     + (draft ? 'Draft. Data is not read with this roster until it is closed.' : 'Closed by ' + esc(r.closed_by || '') + ' on ' + (r.closed_at ? new Date(r.closed_at).toLocaleDateString('en-GB') : '') + '. Each person’s days in this range are read from their shift time below.')
@@ -557,8 +564,26 @@ function renderRosters() {
   $('rmain').innerHTML = h;
 }
 function curRoster() { return S.rosters.find(function (x) { return x.id === S.roster; }); }
-function saveRoster(r, msg) {
-  return api('/api/rosters', { method: 'PUT', body: r }).then(function () { toast(msg || 'Roster saved'); return loadRosters(); }).catch(function (e) { toast(e.message); });
+// A change to a closed roster asks from which date it applies; days before keep the old roster.
+function saveRoster(r, msg, noAsk) {
+  function put(body) {
+    return api('/api/rosters', { method: 'PUT', body: body }).then(function (j) {
+      if (j && j.id) S.roster = j.id;
+      toast((msg || 'Roster saved') + (j && j.rows && (j.rows.made || j.rows.moved) ? ' · ' + ((j.rows.made || 0) + (j.rows.moved || 0)) + ' rows updated' : ''));
+      loadRows(); return loadRosters();
+    }).catch(function (e) { toast(e.message); return loadRosters(); });
+  }
+  if (r.status !== 'closed' || !r.id || noAsk) return put(r);
+  var def = S.me.today > r.from ? S.me.today : r.from;
+  dialog('<h3>Apply this change from</h3><div class="f"><label for="dAf">Date</label><input id="dAf" type="date" min="' + r.from + '" max="' + r.to + '" value="' + def + '"></div>'
+    + '<p class="note">Days before this date keep the roster as it was. From this date the rows not approved yet take the new shift time / TL; numbers already read are read again at the next update.</p>'
+    + '<div class="acts"><button class="ghost" data-dact="cancel" type="button">Cancel</button><button data-dact="save" type="button">Apply</button></div>',
+  function (act, box) {
+    if (act !== 'save') return loadRosters();
+    var af = box.querySelector('#dAf').value;
+    if (!af || af < r.from || af > r.to) { toast('Pick a date inside ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '.'); return false; }
+    return put(Object.assign({}, r, { apply_from: af }));
+  });
 }
 function personDialog(r, p, team, shift) {
   var isNew = !p;
@@ -614,7 +639,7 @@ function datesDialog(r, copy) {
     var f = box.querySelector('#dF').value, t = box.querySelector('#dT').value;
     if (!f || !t || f > t) { toast('Pick a From date on or before the To date.'); return false; }
     if (copy) { var n = JSON.parse(JSON.stringify(r)); n.id = null; n.status = 'draft'; n.from = f; n.to = t; n.team_ranges = null; n.closed_by = null; n.closed_at = null; return saveRoster(n, 'Draft created').then(function () { S.roster = S.rosters[0] && S.rosters[0].id; renderRosters(); }); }
-    r.from = f; r.to = t; return saveRoster(r);
+    r.from = f; r.to = t; return saveRoster(r, 'Dates saved', true);
   });
 }
 function closeDialog(r) {
@@ -702,7 +727,7 @@ function renderTl() {
 }
 function dateList(a, b) { var o = []; for (var d = a; d <= b && o.length < 100; d = addDays(d, 1)) o.push(d); return o; }
 function saveTl(r, msg) {
-  return api('/api/tl-rosters', { method: 'PUT', body: r }).then(function (j) { toast((msg || 'TL roster saved') + (j.rows && j.rows.moved ? ' · ' + j.rows.moved + ' rows got a new Shift TL' : '')); loadRows(); return loadTlRosters(); }).catch(function (e) { toast(e.message); return loadTlRosters(); });
+  return api('/api/tl-rosters', { method: 'PUT', body: r }).then(function (j) { if (r.apply_from && r.apply_from > r.from) S.tlrSel = null; toast((msg || 'TL roster saved') + (j.rows && j.rows.moved ? ' · ' + j.rows.moved + ' rows got a new Shift TL' : '')); loadRows(); return loadTlRosters(); }).catch(function (e) { toast(e.message); return loadTlRosters(); });
 }
 function tlDayDialog(r, tl, d) {
   var t = tlTime(r, d, tl), base = r.base[tl], changed = (r.days[d] || {})[tl] !== undefined;
@@ -731,9 +756,12 @@ function tlBaseDialog(r, tl) {
   dialog('<h3>' + (isNew ? 'Add a TL' : esc(tlName(tl)) + ' · usual hours') + '</h3>'
     + (isNew ? '<div class="f"><label for="dT2">TL</label><select id="dT2">' + opts + '</select></div>' : '')
     + '<div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + b[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + b[1] + '"></div></div>'
+    + '<div class="f"><label for="dAf">Apply from</label><input id="dAf" type="date" min="' + r.from + '" max="' + r.to + '" value="' + (S.me.today > r.from ? S.me.today : r.from) + '"></div>'
+    + '<p class="note">Days before this date keep the old hours. Single-day changes stay as they are.</p>'
     + '<div class="acts">' + (isNew ? '' : '<button class="ghost" data-dact="remove" type="button" style="margin-right:auto;color:var(--r)">Remove TL</button>') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
   function (act, box) {
-    if (act === 'remove') { delete r.base[tl]; Object.keys(r.days).forEach(function (d) { delete r.days[d][tl]; }); return saveTl(r, tlName(tl) + ' removed'); }
+    r.apply_from = box.querySelector('#dAf').value;
+    if (act === 'remove') { delete r.base[tl]; Object.keys(r.days).forEach(function (d) { if (d >= r.apply_from) delete r.days[d][tl]; }); return saveTl(r, tlName(tl) + ' removed from ' + fmtDate(r.apply_from)); }
     if (act !== 'save') return;
     var who = isNew ? box.querySelector('#dT2').value : tl; if (!who) return;
     r.base[who] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
@@ -939,9 +967,23 @@ var Mock = DEMO ? (function () {
       if (p0 === '/api/rows') return { rows: rowsFor(q.from, q.to) };
       if (p0 === '/api/row') {
         var r = rows.find(function (x) { return x.date === o.body.date && x.emp_id === o.body.emp_id; });
-        if ((r.approved || r.l2) && who.role === 'tl') throw new Error('Only a manager can change this day now.');
+        if ((r.approved || r.l2 || r.source === 'sheet') && who.role === 'tl') throw new Error('Only a manager can change this day now.');
         if ('extra_mins' in o.body.fields && who.role === 'tl') throw new Error('Extra minutes: managers only.');
-        Object.assign(r, o.body.fields);
+        if (r.source === 'sheet' && !r.sheet_edited) {
+          r.sheet_edited = true; r.actual_metabase = r.actual_mins;
+          if (STATUSES.indexOf(r.status) >= 0 && !('status_override' in o.body.fields)) r.status_override = r.status;
+          if (r.ot_mins && !('ot_override' in o.body.fields)) r.ot_override = r.ot_mins;
+        }
+        var f2 = Object.assign({}, o.body.fields);
+        ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].forEach(function (k) {
+          if (!(k in f2)) return;
+          r.count_override = r.count_override || {}; r.count_metabase = r.count_metabase || {};
+          if (r.count_metabase[k] == null) r.count_metabase[k] = r[k];
+          if (f2[k] == null) { delete r.count_override[k]; r[k] = r.count_metabase[k]; } else { r.count_override[k] = f2[k]; r[k] = f2[k]; }
+          delete f2[k];
+        });
+        if ('tl_email' in f2) r.tl_source = 'manual';
+        Object.assign(r, f2);
         if ('actual_override' in o.body.fields && r.actual_metabase == null) r.actual_metabase = r.actual_mins;
         (audit[r.date + '|' + r.emp_id] = audit[r.date + '|' + r.emp_id] || []).unshift({ at: new Date().toISOString(), by_email: who.email, action: 'edit', detail: o.body.fields });
         return { row: Object.assign({}, r) };
@@ -966,24 +1008,39 @@ var Mock = DEMO ? (function () {
       }
       if (p0 === '/api/history') return { items: audit[q.date + '|' + q.emp_id] || [] };
       if (p0 === '/api/rosters' && o.method === 'PUT') {
-        var b = o.body; if (!b.id) { b.id = 'r' + (rosters.length + 1); rosters.unshift(b); } else { var i = rosters.findIndex(function (x) { return x.id === b.id; }); rosters[i] = b; }
-        return { ok: true };
+        var b = JSON.parse(JSON.stringify(o.body));
+        if (!b.id) { b.id = 'r' + (rosters.length + 1); rosters.unshift(b); return { ok: true }; }
+        var i = rosters.findIndex(function (x) { return x.id === b.id; }), old = rosters[i];
+        if (old.status === 'closed' && who.role === 'tl') throw new Error('This roster is closed. Only a manager can change it now.');
+        if (old.status === 'closed' && b.apply_from && b.apply_from > old.from) {
+          var nid = 'r' + (rosters.length + 1); old.to = addDays(b.apply_from, -1);
+          rosters.unshift(Object.assign(b, { id: nid, from: b.apply_from, status: 'closed', closed_by: who.email, closed_at: new Date().toISOString() }));
+          return { ok: true, id: nid, rows: { moved: 0 } };
+        }
+        rosters[i] = b; return { ok: true };
       }
       if (p0 === '/api/tl-rosters' && o.method === 'PUT') {
         if (who.role === 'tl') throw new Error('Only a manager can change the TL roster.');
         var tb = JSON.parse(JSON.stringify(o.body)); tb.updated_by = who.email;
-        if (!tb.id) { tb.id = 't' + (tlr.length + 1); tlr.unshift(tb); } else { tlr[tlr.findIndex(function (x) { return x.id === tb.id; })] = tb; }
+        var ti = tlr.findIndex(function (x) { return x.id === tb.id; }), to = tlr[ti];
+        if (!tb.id) { tb.id = 't' + (tlr.length + 1); tlr.unshift(tb); }
+        else if (tb.apply_from && tb.apply_from > to.from) {
+          var keep = {}, mv = {}; Object.keys(to.days).forEach(function (d) { if (d < tb.apply_from) keep[d] = to.days[d]; }); Object.keys(tb.days).forEach(function (d) { if (d >= tb.apply_from) mv[d] = tb.days[d]; });
+          to.to = addDays(tb.apply_from, -1); to.days = keep;
+          tlr.unshift(Object.assign(tb, { id: 't' + (tlr.length + 1), from: tb.apply_from, days: mv }));
+        } else tlr[ti] = tb;
         var moved = 0; rows.forEach(function (r) { var was = r.tl_email; setTl(r); if (r.tl_email !== was) moved++; });
         return { ok: true, rows: { moved: moved } };
       }
       if (p0 === '/api/tl-rosters') return { rosters: JSON.parse(JSON.stringify(tlr)) };
       if (p0 === '/api/rosters') {
         var vis = who.role === 'tl' ? rosters.map(function (r) { return Object.assign({}, r, { people: r.people.filter(function (x) { return x.tl_email === who.email; }) }); }) : rosters;
-        return { rosters: vis, people: people.concat([{ emp_id: 'E6182', name: 'Bharat Bhushan Shukla', email: 'bharat.bhushan@spyne.co.in' }, { emp_id: 'E6530', name: 'Himanshu Upadhyaya', email: 'himanshu.upadhyaya@spyne.co.in' }]) };
+        return { rosters: JSON.parse(JSON.stringify(vis)), people: people.concat([{ emp_id: 'E6182', name: 'Bharat Bhushan Shukla', email: 'bharat.bhushan@spyne.co.in' }, { emp_id: 'E6530', name: 'Himanshu Upadhyaya', email: 'himanshu.upadhyaya@spyne.co.in' }]) };
       }
       var m = /^\/api\/rosters\/(\w+)\/(close|reopen)$/.exec(p0);
       if (m) { var rr = rosters.find(function (x) { return x.id === m[1]; }); rr.status = m[2] === 'close' ? 'closed' : 'draft'; rr.closed_by = who.email; rr.closed_at = new Date().toISOString(); return { ok: true }; }
-      if (p0 === '/api/settings') { Object.assign(settings, o.body); return { settings: settings }; }
+      if (p0 === '/api/settings') {
+        if (who.role === 'tl') throw new Error('Managers and admin only.'); Object.assign(settings, o.body); return { settings: settings }; }
       if (p0 === '/api/sync') return { ok: true };
       if (p0 === '/api/sheet-import') return { result: { rows: 0 } };
       throw new Error('Not in the preview: ' + p0);

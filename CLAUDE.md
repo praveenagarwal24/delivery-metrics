@@ -351,6 +351,10 @@ Spyne Delivery Metrics dashboard.
 - TL roster (`throughput.tl_rosters`, managers/admin only, live when saved): usual hours per TL + per-day changes
   (`days[date][tl]` = 'off' or [start, end]). A row's Shift TL = the TL on duty when the person's shift ends
   (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
+  page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
+  rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster
+  is split there (old one ends the day before), so earlier days keep the old shift time / TL.
 - Extra minutes: managers/admin only. A TL's Approve on a row whose remarks tag someone (`@name`) sends it to L2
   (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
 - After approval (or at L2) only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it

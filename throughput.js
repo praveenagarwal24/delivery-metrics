@@ -27,6 +27,10 @@
  * ends (on a handover, the TL whose duty ends then). The TL roster has a usual time per TL plus per-day corrections
  * (off, or other hours); it is live as soon as it is saved. With no TL on duty, the TL set in the team roster is used.
  *
+ * Managers/admin may edit everything: any row (also old sheet rows, which then follow the same minutes / status rules),
+ * work counts (count_override, beside Metabase's), Shift TL, closed rosters and the TL roster. A change to a closed
+ * roster or a TL's usual hours applies from a chosen date: the roster is split there, so earlier days keep the old one.
+ *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
  * Access: page 'throughput' in server.js — public/access-throughput.json (role admin | manager | tl).
  */
@@ -143,6 +147,8 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l2 boolean NOT NULL DEFAUL
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_by text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_at timestamptz;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS tl_source text;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS count_override jsonb;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS sheet_edited boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -235,7 +241,7 @@ async function importSheet(config, who) {
         'ON CONFLICT (work_date, emp_id) DO UPDATE SET name = EXCLUDED.name, team = EXCLUDED.team, shift = EXCLUDED.shift, shift_time = EXCLUDED.shift_time, tl_email = EXCLUDED.tl_email, ' +
         COUNT_FIELDS.map(function (k) { return k + ' = EXCLUDED.' + k; }).join(', ') +
         ', actual_mins = EXCLUDED.actual_mins, extra_mins = EXCLUDED.extra_mins, remarks = EXCLUDED.remarks, sheet = EXCLUDED.sheet, synced_at = now() ' +
-        "WHERE throughput.daily.source = 'sheet'",
+        "WHERE throughput.daily.source = 'sheet' AND NOT throughput.daily.sheet_edited",
         [date, emp, name, people.get(emp) || null, team, sheet.shift, SHEET_TL[sheet.tl.toLowerCase()] || sheet.tl.toLowerCase()].concat(
           COUNT_FIELDS.map(function (k) { return Math.round(counts[k]); }), [m || 0, extra, String(x[18] || '').trim(), JSON.stringify(sheet), 'google-sheet']));
       n += res.rowCount;
@@ -373,6 +379,28 @@ async function assignments(db, date, st) {
     });
   });
   return Array.from(out.values());
+}
+
+// A closed roster may not cover one team's day twice. Returns an error message or null.
+async function rosterClash(db, r, excludeIds) {
+  const others = (await db.query("SELECT id, from_date::text AS from_date, to_date::text AS to_date, team_ranges, people FROM throughput.rosters WHERE status = 'closed' AND NOT (id = ANY($1::int[]))", [excludeIds])).rows;
+  const teams = Array.from(new Set((r.people || []).map(function (p) { return p.team; })));
+  for (const o of others) {
+    const oteams = new Set((o.people || []).map(function (p) { return p.team; }));
+    for (const t of teams) {
+      if (!oteams.has(t)) continue;
+      const a = teamRange(r, t), c = teamRange(o, t);
+      if (a[0] <= c[1] && c[0] <= a[1]) return 'The ' + t + ' team already has a closed roster for ' + c[0] + ' – ' + c[1] + '. Change the dates so they do not overlap.';
+    }
+  }
+  return null;
+}
+// team_ranges cut to [lo, hi] (null when nothing is left to say)
+function clipRanges(tr, lo, hi) {
+  if (!tr) return null;
+  const out = {};
+  Object.keys(tr).forEach(function (t) { const a = tr[t][0] > lo ? tr[t][0] : lo, b = tr[t][1] < hi ? tr[t][1] : hi; if (a <= b) out[t] = [a, b]; });
+  return Object.keys(out).length ? out : null;
 }
 
 /* ---------- rows ahead of time ---------- */
@@ -549,8 +577,11 @@ function rowOut(r, st) {
     data_changed: r.data_changed, synced_at: r.synced_at, updated_by: r.updated_by, updated_at: r.updated_at,
     in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now()
   };
-  COUNT_FIELDS.forEach(function (k) { o[k] = Number(r[k]); });
-  if (r.source === 'sheet') {
+  const co = r.count_override || {};
+  o.count_metabase = {};
+  COUNT_FIELDS.forEach(function (k) { o.count_metabase[k] = Number(r[k]); o[k] = co[k] != null ? Number(co[k]) : Number(r[k]); });
+  o.count_override = co; o.sheet_edited = !!r.sheet_edited;
+  if (r.source === 'sheet' && !r.sheet_edited) {
     const s = r.sheet || {};
     return Object.assign(o, { status: s.status, wo_ot_mins: s.wo_ot, ot_mins: s.ot, ot_days: s.ot_days, final_mins: s.final,
       actual_mins: typeof s.actual === 'number' ? s.actual : 0 });
@@ -574,7 +605,7 @@ function mount(app, config, deps) {
   }
   const fail = function (res, tag) { return function (e) { console.error('[throughput] ' + tag + ': ' + e.message); if (!res.headersSent) res.status(500).json({ error: e.message }); }; };
   const ownTeam = function (ctx, row) { return row && String(row.tl_email || '').toLowerCase() === ctx.email; };
-  const mayEdit = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || (!row.approved && !row.l2 && ownTeam(ctx, row))); };
+  const mayEdit = function (ctx, row) { return isMgr(ctx.role) || (row.source !== 'sheet' && !row.approved && !row.l2 && ownTeam(ctx, row)); };
   const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || ownTeam(ctx, row)); };
 
   app.get([BASE, BASE + '/'], function (req, res) {
@@ -619,6 +650,8 @@ function mount(app, config, deps) {
       else if (k === 'extra_mins') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
       else if (k === 'ot_override' || k === 'actual_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
       else if (k === 'remarks') v = String(v || '').slice(0, 500);
+      else if (k === 'tl_email') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = String(v || '').trim().toLowerCase(); if (!ROLES.has(v)) return bad.push(k); }
+      else if (COUNT_FIELDS.indexOf(k) >= 0) { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = (v === '' || v == null) ? null : Math.round(Number(v)); if (v != null && (!isFinite(v) || v < 0 || v > 1e6)) return bad.push(k); }
       else return bad.push(k);
       sets[k] = v;
     });
@@ -633,13 +666,29 @@ function mount(app, config, deps) {
         await client.query('ROLLBACK');
         return res.status(403).json({ error: cur.source === 'sheet' ? 'Rows from the old sheet cannot be changed.' : cur.l2 ? 'This day is with the manager (L2). Only a manager can change it now.' : 'This day is approved. Only a manager can change it now.' });
       }
-      const keys = Object.keys(sets);
       const diff = {};
-      keys.forEach(function (k) { diff[k] = [cur[k] == null ? null : (k === 'extra_mins' || k === 'ot_override' || k === 'actual_override' ? Number(cur[k]) : cur[k]), sets[k]]; });
+      // work counts go into count_override (Metabase's numbers stay in their columns)
+      const co = Object.assign({}, cur.count_override || {});
+      COUNT_FIELDS.forEach(function (k) {
+        if (!(k in sets)) return;
+        diff[k] = [co[k] != null ? co[k] : Number(cur[k]), sets[k] == null ? Number(cur[k]) : sets[k]];
+        if (sets[k] == null) delete co[k]; else co[k] = sets[k];
+        delete sets[k];
+      });
+      if (Object.keys(diff).length) sets.count_override = Object.keys(co).length ? JSON.stringify(co) : null;
+      // the first edit of an old sheet row keeps what the sheet said for status and OT, then follows the page's rules
+      if (cur.source === 'sheet' && !cur.sheet_edited) {
+        const sh = cur.sheet || {};
+        sets.sheet_edited = true;
+        if (!('status_override' in sets) && STATUSES.indexOf(sh.status) >= 0) sets.status_override = sh.status;
+        if (!('ot_override' in sets) && sh.ot != null) sets.ot_override = sh.ot;
+      }
+      const keys = Object.keys(sets);
+      keys.forEach(function (k) { if (k !== 'count_override' && k !== 'sheet_edited') diff[k] = [cur[k] == null ? null : (k === 'extra_mins' || k === 'ot_override' || k === 'actual_override' ? Number(cur[k]) : cur[k]), sets[k]]; });
       await client.query('UPDATE throughput.daily SET ' + keys.map(function (k, i) { return k + ' = $' + (i + 3); }).join(', ') +
         ', updated_by = $' + (keys.length + 3) + ', updated_at = now() WHERE work_date = $1 AND emp_id = $2',
         [b.date, b.emp_id].concat(keys.map(function (k) { return sets[k]; }), [ctx.email]));
-      await audit(client, ctx.email, b.date, b.emp_id, cur.approved ? 'edit after approval' : cur.l2 ? 'edit at L2' : 'edit', diff);
+      await audit(client, ctx.email, b.date, b.emp_id, cur.source === 'sheet' ? 'edit (old sheet row)' : cur.approved ? 'edit after approval' : cur.l2 ? 'edit at L2' : 'edit', diff);
       await client.query('COMMIT');
       const st = await getSettings(ctx.p);
       const r = (await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [b.date, b.emp_id])).rows[0];
@@ -777,7 +826,7 @@ function mount(app, config, deps) {
       if (b.id) {
         old = (await client.query('SELECT * FROM throughput.rosters WHERE id = $1 FOR UPDATE', [Number(b.id)])).rows[0];
         if (!old) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Roster not found.' }); }
-        if (old.status !== 'draft') { await client.query('ROLLBACK'); return res.status(409).json({ error: 'This roster is closed. A manager can reopen it first.' }); }
+        if (old.status !== 'draft' && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'This roster is closed. Only a manager can change it now.' }); }
         if (!isMgr(ctx.role)) {
           // TL: everyone else's people stay as they are
           if (sent.some(function (p) { return p.tl_email !== ctx.email; })) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'A TL can put people only under their own name.' }); }
@@ -785,8 +834,36 @@ function mount(app, config, deps) {
           const dup = people.find(function (p, i) { return people.findIndex(function (q) { return q.emp_id === p.emp_id; }) !== i; });
           if (dup) { await client.query('ROLLBACK'); return res.status(400).json({ error: dup.emp_id + ' is already in this roster under another TL.' }); }
         }
+        const oldFrom = old.from_date.toISOString().slice(0, 10), oldTo = old.to_date.toISOString().slice(0, 10);
+        const from = String(b.apply_from || '');
+        if (old.status === 'closed' && DATE_RE.test(from) && from > oldFrom && from <= oldTo) {
+          // a closed roster changed from a date on: it ends the day before, and the change becomes a new closed roster
+          const next = { from_date: from, to_date: b.to, team_ranges: clipRanges(b.team_ranges, from, b.to), people: people };
+          const clash = await rosterClash(client, next, [old.id]);
+          if (clash) { await client.query('ROLLBACK'); return res.status(409).json({ error: clash }); }
+          await client.query('UPDATE throughput.rosters SET to_date = $2, team_ranges = $3, updated_by = $4, updated_at = now() WHERE id = $1',
+            [old.id, addDays(from, -1), JSON.stringify(clipRanges(old.team_ranges, oldFrom, addDays(from, -1))), ctx.email]);
+          const ins = await client.query("INSERT INTO throughput.rosters (from_date, to_date, status, shifts, team_ranges, people, created_by, updated_by, closed_by, closed_at) VALUES ($1,$2,'closed',$3,$4,$5,$6,$6,$6, now()) RETURNING id",
+            [from, b.to, JSON.stringify(shifts), JSON.stringify(next.team_ranges), JSON.stringify(people), ctx.email]);
+          await audit(client, ctx.email, null, null, 'roster change from ' + from, { old: old.id, new: ins.rows[0].id, to: b.to, people: people.length });
+          await client.query('COMMIT');
+          const st = await getSettings(ctx.p);
+          const rows = await materialize(ctx.p, dateList(from, b.to > oldTo ? b.to : oldTo, 93), st, ctx.email);
+          return res.json({ ok: true, id: String(ins.rows[0].id), rows: rows });
+        }
+        if (old.status === 'closed') {
+          const clash = await rosterClash(client, { from_date: b.from, to_date: b.to, team_ranges: b.team_ranges, people: people }, [old.id]);
+          if (clash) { await client.query('ROLLBACK'); return res.status(409).json({ error: clash }); }
+        }
         await client.query('UPDATE throughput.rosters SET from_date = $2, to_date = $3, shifts = $4, team_ranges = $5, people = $6, updated_by = $7, updated_at = now() WHERE id = $1',
           [old.id, b.from, b.to, JSON.stringify(shifts), JSON.stringify(b.team_ranges || null), JSON.stringify(people), ctx.email]);
+        if (old.status === 'closed') {
+          await audit(client, ctx.email, null, null, 'roster edit (closed)', { id: old.id, from: b.from, to: b.to, people: people.length });
+          await client.query('COMMIT');
+          const lo = oldFrom < b.from ? oldFrom : b.from, hi = oldTo > b.to ? oldTo : b.to;
+          const rows = await materialize(ctx.p, dateList(lo, hi, 93), await getSettings(ctx.p), ctx.email);
+          return res.json({ ok: true, rows: rows });
+        }
       } else {
         await client.query("INSERT INTO throughput.rosters (from_date, to_date, status, shifts, team_ranges, people, created_by, updated_by) VALUES ($1,$2,'draft',$3,$4,$5,$6,$6)",
           [b.from, b.to, JSON.stringify(shifts), JSON.stringify(b.team_ranges || null), JSON.stringify(people), ctx.email]);
@@ -805,16 +882,8 @@ function mount(app, config, deps) {
       if (!r) return res.status(404).json({ error: 'Roster not found.' });
       if (r.status !== 'draft') return res.status(409).json({ error: 'Already closed.' });
       if (!(r.people || []).length) return res.status(400).json({ error: 'Put at least one person in the roster first.' });
-      const others = (await ctx.p.query("SELECT id, from_date::text AS from_date, to_date::text AS to_date, team_ranges, people FROM throughput.rosters WHERE status = 'closed' AND id <> $1", [r.id])).rows;
-      const teams = Array.from(new Set(r.people.map(function (p) { return p.team; })));
-      for (const o of others) {
-        const oteams = new Set((o.people || []).map(function (p) { return p.team; }));
-        for (const t of teams) {
-          if (!oteams.has(t)) continue;
-          const a = teamRange(r, t), c = teamRange(o, t);
-          if (a[0] <= c[1] && c[0] <= a[1]) return res.status(409).json({ error: 'The ' + t + ' team already has a closed roster for ' + c[0] + ' – ' + c[1] + '. Change the dates so they do not overlap.' });
-        }
-      }
+      const clash = await rosterClash(ctx.p, r, [r.id]);
+      if (clash) return res.status(409).json({ error: clash });
       await ctx.p.query("UPDATE throughput.rosters SET status = 'closed', closed_by = $2, closed_at = now() WHERE id = $1", [r.id, ctx.email]);
       await audit(ctx.p, ctx.email, null, null, 'roster close', { id: r.id, from: r.from_date, to: r.to_date });
       // rows for the whole range now; then read the days that have already started
@@ -868,12 +937,25 @@ function mount(app, config, deps) {
       }
     }
     try {
-      const clash = (await ctx.p.query('SELECT from_date::text AS f, to_date::text AS t FROM throughput.tl_rosters WHERE id <> $1 AND from_date <= $3::date AND to_date >= $2::date', [Number(b.id) || 0, b.from, b.to])).rows[0];
+      const af = DATE_RE.test(String(b.apply_from || '')) ? b.apply_from : b.from;
+      const clash = (await ctx.p.query('SELECT from_date::text AS f, to_date::text AS t FROM throughput.tl_rosters WHERE id <> $1 AND from_date <= $3::date AND to_date >= $2::date', [Number(b.id) || 0, af > b.from ? af : b.from, b.to])).rows[0];
       if (clash) return res.status(409).json({ error: 'Another TL roster already covers ' + clash.f + ' – ' + clash.t + '. Change the dates so they do not overlap.' });
       let old = null;
       if (b.id) {
-        old = (await ctx.p.query('SELECT from_date::text AS from_date, to_date::text AS to_date FROM throughput.tl_rosters WHERE id = $1', [Number(b.id)])).rows[0];
+        old = (await ctx.p.query('SELECT from_date::text AS from_date, to_date::text AS to_date, base, days FROM throughput.tl_rosters WHERE id = $1', [Number(b.id)])).rows[0];
         if (!old) return res.status(404).json({ error: 'TL roster not found.' });
+        const from = String(b.apply_from || '');
+        if (DATE_RE.test(from) && from > old.from_date && from <= old.to_date) {
+          // usual hours changed from a date on: the old roster ends the day before (keeping its days), the new one starts there
+          const keep = {}, move = {};
+          Object.keys(old.days || {}).forEach(function (d) { if (d < from) keep[d] = old.days[d]; });
+          Object.keys(days).forEach(function (d) { if (d >= from) move[d] = days[d]; });
+          await ctx.p.query('UPDATE throughput.tl_rosters SET to_date = $2, days = $3, updated_by = $4, updated_at = now() WHERE id = $1', [Number(b.id), addDays(from, -1), JSON.stringify(keep), ctx.email]);
+          await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, base, days, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)', [from, b.to, JSON.stringify(base), JSON.stringify(move), ctx.email]);
+          await audit(ctx.p, ctx.email, null, null, 'tl roster change from ' + from, { tls: Object.keys(base) });
+          const rows = await materialize(ctx.p, dateList(addDays(from, -1), addDays(b.to > old.to_date ? b.to : old.to_date, 1), 95), await getSettings(ctx.p), ctx.email);
+          return res.json({ ok: true, rows: rows });
+        }
         await ctx.p.query('UPDATE throughput.tl_rosters SET from_date = $2, to_date = $3, base = $4, days = $5, updated_by = $6, updated_at = now() WHERE id = $1',
           [Number(b.id), b.from, b.to, JSON.stringify(base), JSON.stringify(days), ctx.email]);
       } else {
@@ -905,7 +987,7 @@ function mount(app, config, deps) {
 
   app.put(BASE + '/api/settings', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
-    if (ctx.role !== 'admin') return res.status(403).json({ error: 'Admin only.' });
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Managers and admin only.' });
     try {
       const cur = await getSettings(ctx.p);
       const b = req.body || {};
@@ -946,7 +1028,7 @@ function mount(app, config, deps) {
 
   app.post(BASE + '/api/sheet-import', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
-    if (ctx.role !== 'admin') return res.status(403).json({ error: 'Admin only.' });
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Managers and admin only.' });
     try { res.json({ ok: true, result: await importSheet(config, ctx.email) }); } catch (e) { fail(res, 'sheet import')(e); }
   });
 }
