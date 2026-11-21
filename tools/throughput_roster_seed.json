@@ -1,0 +1,396 @@
+{
+ "from": "2026-11-23",
+ "to": "2026-12-20",
+ "team_ranges": {
+  "video": [
+   "2026-11-22",
+   "2026-12-19"
+  ]
+ },
+ "shifts": {
+  "images": {
+   "Shift 1": [
+    "00:00",
+    "09:00"
+   ],
+   "Shift 2": [
+    "06:00",
+    "15:00"
+   ],
+   "Shift 3": [
+    "15:00",
+    "00:00"
+   ],
+   "Shift 4": [
+    "19:00",
+    "04:00"
+   ],
+   "Shift 5": [
+    "21:00",
+    "06:00"
+   ]
+  },
+  "360": {
+   "Shift 1": [
+    "02:00",
+    "11:00"
+   ],
+   "Shift 3": [
+    "11:00",
+    "20:00"
+   ],
+   "Shift 4": [
+    "19:00",
+    "04:00"
+   ],
+   "Shift 5": [
+    "21:00",
+    "06:00"
+   ]
+  },
+  "autopix": {
+   "Shift 3": [
+    "09:00",
+    "18:00"
+   ],
+   "Shift 5": [
+    "20:00",
+    "05:00"
+   ]
+  },
+  "video": {
+   "Shift 2": [
+    "06:00",
+    "15:00"
+   ],
+   "Shift 3": [
+    "12:00",
+    "21:00"
+   ],
+   "Shift 5": [
+    "21:00",
+    "06:00"
+   ]
+  }
+ },
+ "people": [
+  {
+   "emp_id": "E6185",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6241",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6181",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6189",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6419",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6500",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6211",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6540",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6205",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "rohit.chauhan@spyne.ai"
+  },
+  {
+   "emp_id": "E6238",
+   "team": "images",
+   "shift": "Shift 1",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6184",
+   "team": "images",
+   "shift": "Shift 2",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6634",
+   "team": "images",
+   "shift": "Shift 2",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6370",
+   "team": "images",
+   "shift": "Shift 2",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6460",
+   "team": "images",
+   "shift": "Shift 2",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6506",
+   "team": "images",
+   "shift": "Shift 3",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6633",
+   "team": "images",
+   "shift": "Shift 3",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6579",
+   "team": "images",
+   "shift": "Shift 3",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6640",
+   "team": "images",
+   "shift": "Shift 3",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6576",
+   "team": "images",
+   "shift": "Shift 3",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6636",
+   "team": "images",
+   "shift": "Shift 4",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6526",
+   "team": "images",
+   "shift": "Shift 4",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6581",
+   "team": "images",
+   "shift": "Shift 4",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6190",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6473",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6613",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6562",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6595",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6232",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6539",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6270",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6632",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6505",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6435",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6459",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6485",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6517",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6341",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6619",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6547",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6391",
+   "team": "images",
+   "shift": "Shift 5",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6524",
+   "team": "360",
+   "shift": "Shift 1",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6518",
+   "team": "360",
+   "shift": "Shift 1",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6257",
+   "team": "360",
+   "shift": "Shift 3",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6191",
+   "team": "360",
+   "shift": "Shift 4",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6352",
+   "team": "360",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6567",
+   "team": "360",
+   "shift": "Shift 5",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6396",
+   "team": "autopix",
+   "shift": "Shift 3",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6558",
+   "team": "autopix",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6387",
+   "team": "video",
+   "shift": "Shift 2",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6461",
+   "team": "video",
+   "shift": "Shift 2",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  },
+  {
+   "emp_id": "E6507",
+   "team": "video",
+   "shift": "Shift 3",
+   "tl_email": "ajay.dev@spyne.ai"
+  },
+  {
+   "emp_id": "E6193",
+   "team": "video",
+   "shift": "Shift 5",
+   "tl_email": "raj.tripathi@spyne.ai"
+  },
+  {
+   "emp_id": "E6580",
+   "team": "video",
+   "shift": "Shift 5",
+   "tl_email": "dharmendra.kumar@spyne.co.in"
+  }
+ ]
+}

@@ -323,3 +323,26 @@ Spyne Delivery Metrics dashboard.
 - **The URL `/production-dashboard` is reserved for this page**: `production.mount` serves it explicitly before
   `express.static`, so a `public/production-dashboard/` folder (e.g. the Sheet-based attendance page in PR #25) can never
   take it over — such a page needs its own path.
+
+## Production Throughput: /throughput (throughput.js, tools/throughput.html, 2026-11-22)
+
+- Replaces the Shift TLs' Google Sheet (daily work log per person). Roles in `public/access-throughput.json`
+  (page `throughput` in server.js): admin, manager, tl. A TL sees and approves only rows where `tl_email` is theirs.
+- Data in RDS schema `throughput` (people, rosters, daily, settings, audit). The shared PG_USER is read-only, so set
+  `THROUGHPUT_PG_USER` / `THROUGHPUT_PG_PASSWORD` in APP_SECRETS (a login that owns schema `throughput`); the page
+  says "Database not ready" until then and retries every 10 min.
+- Days before `settings.auto_from` (2026-11-23) are the old sheet rows (`source = 'sheet'`), imported at first start
+  from the sheet's CSV export and shown exactly as entered, read-only. Settings → Re-import refreshes only those rows.
+- From `auto_from` on, rows come from **closed** rosters (date range; team → shift time → people with a Shift TL;
+  `team_ranges` lets one team run on other dates). Work is read for each person's shift time with
+  `buffer_before` / `buffer_after` hours around it and filed under the day the shift starts.
+- Numbers = Metabase dashboard 1093 Efficiency cards 6480 / 6450 / 6457 / 9258 / 6454 from `sql/production/cards.json`
+  (+ optimized.json while its md5 matches), date filter set to the window. Actual Working Mins = sum of the cards'
+  target minutes. Checked 2026-11-21 against the sheet: same numbers for the same windows.
+- Updates: `update_before_end` min before each shift ends and again when its buffer ends (minute ticker), a 09:30 IST
+  catch-up of the last 2 days, Refresh on the page (TL 7 days, managers 31). One run at a time (pg advisory lock).
+- Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
+  OT minutes; status ≥ full_from Full Day, ≥ half_from Half Day, else Leave, unless set by hand.
+- After approval only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
+  back to pending with "Changed". The bell lists days not approved, from the day after.
+- `?demo=1` runs the page on built-in sample data (no API calls) for previews.

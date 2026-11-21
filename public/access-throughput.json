@@ -1,0 +1,11 @@
+{
+  "users": [
+    { "email": "kishor@spyne.ai", "role": "admin" },
+    { "email": "ranbir.manoranjan@spyne.ai", "role": "manager" },
+    { "email": "nitin.kumar@spyne.ai", "role": "manager" },
+    { "email": "raj.tripathi@spyne.ai", "role": "tl" },
+    { "email": "ajay.dev@spyne.ai", "role": "tl" },
+    { "email": "rohit.chauhan@spyne.ai", "role": "tl" },
+    { "email": "dharmendra.kumar@spyne.co.in", "role": "tl" }
+  ]
+}

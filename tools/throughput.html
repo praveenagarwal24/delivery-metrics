@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Production Throughput</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+/* Layout: one working sheet — filters, a summary strip, then the day log table; Roster and Settings as tabs. */
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1b2130;--mut:#667085;--line:#e2e5eb;--acc:#3b5bdb;--accbg:#e8edff;
+ --g:#16794c;--gbg:#e3f6ec;--r:#b42318;--rbg:#fde8e6;--a:#9a5b00;--abg:#fff1d6;--b:#1d4ed8;--bbg:#e3ecff;--p:#6d28d9;--pbg:#efe7ff;--n:#475467;--nbg:#eceff3;
+ --t-img:#0e7490;--t-img-bg:#dff4f8;--t-360:#7c3aed;--t-360-bg:#efe7ff;--t-ap:#b45309;--t-ap-bg:#fdefd9;--t-vid:#be185d;--t-vid-bg:#fce4ef;
+ --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1218;--card:#171b24;--ink:#e6e9f0;--mut:#98a2b3;--line:#283040;--acc:#8ea6ff;--accbg:#1b2650;
+ --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36;
+ --t-img:#67d4ea;--t-img-bg:#0f2f37;--t-360:#c4a5ff;--t-360-bg:#2a1a4d;--t-ap:#f5b05a;--t-ap-bg:#36240c;--t-vid:#f58bbd;--t-vid-bg:#3b1328;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1218;--card:#171b24;--ink:#e6e9f0;--mut:#98a2b3;--line:#283040;--acc:#8ea6ff;--accbg:#1b2650;
+ --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36;
+ --t-img:#67d4ea;--t-img-bg:#0f2f37;--t-360:#c4a5ff;--t-360-bg:#2a1a4d;--t-ap:#f5b05a;--t-ap-bg:#36240c;--t-vid:#f58bbd;--t-vid-bg:#3b1328;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{overflow-x:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{min-width:0;max-width:1480px;margin:0 auto;padding-block:18px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.demo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--abg);color:var(--a);border:1px solid color-mix(in srgb,var(--a) 30%,transparent);border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:13px}
+.demo b{font-weight:650}.demo .sp{flex:1}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+h1{font-size:21px;margin:0;text-wrap:balance}.sub{color:var(--mut);font-size:13px}
+.who{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.role{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--accbg);color:var(--acc)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.tab[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
+.tab .cnt{font-size:11px;background:var(--nbg);color:var(--n);border-radius:999px;padding:1px 7px;margin-left:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:120px}.f label{font-size:11.5px;color:var(--mut);letter-spacing:.02em}
+.f.grow{flex:1;min-width:160px}
+input,select,textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;min-height:36px}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer;min-height:36px;white-space:nowrap}
+:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip){color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}}
+:root[data-theme=dark] button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+button.sm{min-height:28px;padding:3px 10px;font-size:12.5px}
+button[disabled]{opacity:.5;cursor:not-allowed}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums;font-weight:650}.kpi span{font-size:12px;color:var(--mut)}
+.kpi.on{outline:2px solid var(--acc)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--mut)}
+.bar .sp{flex:1}
+.tw{overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:12px;background:var(--card);max-height:68vh}
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
+thead th{position:sticky;top:0;background:var(--card);font-size:11.5px;color:var(--mut);font-weight:600;z-index:2}
+thead tr.grp th{top:0;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;text-align:center;border-bottom:0;padding-bottom:0}
+thead tr.cols th{top:22px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.z{color:color-mix(in srgb,var(--mut) 55%,transparent)}
+td.k{font-weight:650}
+tbody tr:hover td{background:color-mix(in srgb,var(--acc) 5%,var(--card))}
+tr.sheet td{background:color-mix(in srgb,var(--nbg) 55%,var(--card))}
+tr.live td:first-child{box-shadow:inset 3px 0 0 var(--a)}
+.wgrp{background:color-mix(in srgb,var(--accbg) 50%,var(--card))!important}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.s-full{background:var(--gbg);color:var(--g)}.s-half{background:var(--abg);color:var(--a)}.s-leave{background:var(--bbg);color:var(--b)}
+.s-absent{background:var(--rbg);color:var(--r)}.s-holiday{background:var(--pbg);color:var(--p)}.s-weekoff{background:var(--nbg);color:var(--n)}
+.t-img{background:var(--t-img-bg);color:var(--t-img)}.t-360{background:var(--t-360-bg);color:var(--t-360)}.t-ap{background:var(--t-ap-bg);color:var(--t-ap)}.t-vid{background:var(--t-vid-bg);color:var(--t-vid)}
+.tag{font-size:11px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.tag.chg{color:var(--r);border-color:color-mix(in srgb,var(--r) 40%,transparent);background:var(--rbg)}
+.cell-in{width:72px;min-height:30px;padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums}
+.cell-sel{min-height:30px;padding:2px 6px}
+.cell-rm{width:190px;min-height:30px;padding:3px 7px}
+.fz{position:sticky;background:var(--card);z-index:1}
+thead th.fz{z-index:4}
+.fz.last{box-shadow:6px 0 6px -6px color-mix(in srgb,var(--ink) 35%,transparent)}
+tbody tr:hover td.fz{background:color-mix(in srgb,var(--acc) 5%,var(--card))}
+tr.sheet td.fz{background:color-mix(in srgb,var(--nbg) 55%,var(--card))}
+select.cell-sel{font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid transparent}
+select.s-full{background:var(--gbg);color:var(--g)}select.s-half{background:var(--abg);color:var(--a)}select.s-leave{background:var(--bbg);color:var(--b)}
+select.s-absent{background:var(--rbg);color:var(--r)}select.s-holiday{background:var(--pbg);color:var(--p)}select.s-weekoff{background:var(--nbg);color:var(--n)}
+select.cell-sel option{background:var(--card);color:var(--ink)}
+.bellw{position:relative}
+.bell{position:relative;background:transparent;border:1px solid var(--line);color:var(--ink);min-height:34px;padding:4px 10px;font-weight:500}
+.bell svg{width:17px;height:17px;vertical-align:-3px}
+.bell .bd{position:absolute;top:-7px;right:-7px;background:var(--r);color:#fff;border-radius:999px;font-size:11px;font-weight:700;min-width:19px;height:19px;line-height:19px;padding:0 5px;text-align:center}
+.npanel{position:absolute;right:0;top:calc(100% + 6px);width:min(340px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);z-index:30;padding:10px;display:flex;flex-direction:column;gap:6px}
+.npanel h4{margin:2px 4px 4px;font-size:13px}
+.nitem{display:flex;justify-content:space-between;gap:8px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto}
+.nitem span{color:var(--ink)}
+.nempty{color:var(--mut);font-size:13px;padding:6px 4px}
+.okd{color:var(--g);font-size:12.5px;font-weight:600}
+.okd small{display:block;color:var(--mut);font-weight:400;font-size:11px}
+.mut{color:var(--mut)}.err{color:var(--r)}
+.msg{padding:18px;color:var(--mut);text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+/* roster */
+.rgrid{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;align-items:start}
+@media (max-width:820px){.rgrid{grid-template-columns:1fr}}
+.rlist{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ritem{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;color:var(--ink);font:inherit}
+.ritem.on{outline:2px solid var(--acc)}
+.ritem .rt{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:650}
+.ritem .rd{font-size:12.5px;color:var(--mut);margin-top:3px}
+.rmain{min-width:0;display:flex;flex-direction:column;gap:12px}
+.rhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.rhead h2{font-size:17px;margin:0}
+.team{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.team>header{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:650}
+.shifts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(160px,1fr);overflow-x:auto}
+.sh{border-right:1px solid var(--line);min-width:150px;display:flex;flex-direction:column}
+.sh:last-child{border-right:0}
+.sh .sn{padding:8px 10px 2px;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+.sh .st{padding:10px 10px 4px;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.sh .sw{padding:0 10px 8px;font-size:11.5px;color:var(--mut);border-bottom:1px dashed var(--line)}
+.sh .ppl{display:flex;flex-direction:column;gap:5px;padding:8px 10px 10px;flex:1}
+.sh.empty .st{color:var(--mut);font-weight:400}
+.chip{display:flex;justify-content:space-between;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit;font-size:13px;cursor:pointer;text-align:left;min-height:30px}
+.chip small{color:var(--mut);font-size:11px}
+.chip:hover{border-color:var(--acc)}
+.add{border:1px dashed var(--line);background:transparent;color:var(--mut);font-weight:500;font-size:12.5px;min-height:30px;padding:3px 8px}
+.note{font-size:12.5px;color:var(--mut);line-height:1.5}
+.dlg{position:fixed;inset:0;background:color-mix(in srgb,#000 40%,transparent);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.dlg .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(440px,100%);display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto}
+.dlg h3{margin:0;font-size:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.hist{font-size:12.5px;display:flex;flex-direction:column;gap:8px}
+.hist div{border-left:2px solid var(--line);padding-left:9px}
+.set{display:grid;gap:14px;max-width:720px}
+.toast{position:fixed;bottom:max(16px,env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:13px;z-index:60}
+@media (prefers-reduced-motion:no-preference){.toast{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="demo" id="demo" hidden>
+    <b>Preview with sample data.</b> Numbers and dates are examples, nothing is saved.
+    <span class="sp"></span>
+    <label for="asRole">View as</label>
+    <select id="asRole">
+      <option value="admin|kishor@spyne.ai">Admin · kishor@spyne.ai</option>
+      <option value="manager|ranbir.manoranjan@spyne.ai">Manager · Ranbir</option>
+      <option value="tl|ajay.dev@spyne.ai">TL · Ajay Devrani</option>
+      <option value="tl|dharmendra.kumar@spyne.co.in">TL · Dharmendra</option>
+    </select>
+  </div>
+
+  <div class="top">
+    <div>
+      <h1>Production Throughput</h1>
+      <div class="sub" id="sub">Loading…</div>
+    </div>
+    <div class="who"><span id="who" class="who"></span>
+      <div class="bellw" id="bellw" hidden><button class="bell" id="bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Days waiting for approval">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-5 5v3.2L3.6 13.4a.8.8 0 0 0 .7 1.2h11.4a.8.8 0 0 0 .7-1.2L15 10.7V7.5a5 5 0 0 0-5-5Zm-2 13.2a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="bd" id="bellN" hidden></span></button>
+        <div class="npanel" id="npanel" hidden></div></div></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-log" aria-selected="true" data-v="log">Daily log<span class="cnt" id="cnt-pend" hidden></span></button>
+    <button class="tab" role="tab" id="tab-roster" aria-selected="false" data-v="roster">Roster</button>
+    <button class="tab" role="tab" id="tab-settings" aria-selected="false" data-v="settings" hidden>Settings</button>
+  </div>
+
+  <!-- ================= Daily log ================= -->
+  <section id="v-log">
+    <div class="card filters">
+      <div class="f"><label for="from">From</label><input type="date" id="from"></div>
+      <div class="f"><label for="to">To</label><input type="date" id="to"></div>
+      <div class="f"><label for="fTl">Shift TL</label><select id="fTl"><option value="">All TLs</option></select></div>
+      <div class="f"><label for="fTeam">Team</label><select id="fTeam"><option value="">All teams</option></select></div>
+      <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
+      <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
+      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
+      <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or EMP ID"></div>
+      <button class="ghost" id="csv" type="button">Download CSV</button>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="bar">
+      <span id="count"></span>
+      <span class="sp"></span>
+      <span id="syncInfo"></span>
+      <button class="ghost sm" id="syncBtn" type="button" title="Read the latest numbers from Metabase for the dates shown">&#8635; Refresh</button>
+      <button class="sm" id="apprSel" type="button" disabled>Approve selected</button>
+    </div>
+    <div class="tw" id="tw"><div class="msg">Loading…</div></div>
+    <div class="legend">
+      <span><i style="background:var(--nbg)"></i>From the old Google Sheet (kept as it was, read-only)</span>
+      <span><i style="background:var(--a)"></i>Shift day not finished yet, numbers still growing</span>
+      <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Each shift updates 10 min before it ends and once more when the buffer ends.</span>
+    </div>
+  </section>
+
+  <!-- ================= Roster ================= -->
+  <section id="v-roster" hidden>
+    <div class="rgrid">
+      <div class="rlist">
+        <button id="newRoster" type="button" hidden>+ New roster</button>
+        <div id="rlist"></div>
+      </div>
+      <div class="rmain" id="rmain"></div>
+    </div>
+  </section>
+
+  <!-- ================= Settings ================= -->
+  <section id="v-settings" hidden>
+    <div class="card set">
+      <div class="row2">
+        <div class="f"><label for="bufB">Buffer before shift start (hours)</label><input id="bufB" type="number" min="0" max="4" step="0.5"></div>
+        <div class="f"><label for="bufA">Buffer after shift end (hours)</label><input id="bufA" type="number" min="0" max="4" step="0.5"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sFull">Full Day from (minutes)</label><input id="sFull" type="number" min="0"></div>
+        <div class="f"><label for="sHalf">Half Day from (minutes)</label><input id="sHalf" type="number" min="0"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sDay">Working day (minutes, OT starts after)</label><input id="sDay" type="number" min="0"></div>
+        <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sCut">Auto data starts on</label><input id="sCut" type="date" disabled></div>
+        <div class="f"><label for="sheetBtn">Old data (before the start date)</label><button class="ghost" id="sheetBtn" type="button">Re-import from the Google Sheet</button></div>
+      </div>
+      <p class="note">Below the Half Day mark the day shows as Leave. TLs and managers can still change any day's status by hand.
+        Days before the start date stay exactly as they were in the Google Sheet.</p>
+      <div class="acts"><button id="saveSet" type="button">Save settings</button></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+'use strict';
+var BASE = '/throughput';
+var DEMO = !!window.TP_DEMO || /[?&]demo=1/.test(location.search);
+var TEAMS = { images: { label: 'Images', cls: 't-img' }, '360': { label: '360', cls: 't-360' }, autopix: { label: 'Autopix', cls: 't-ap' }, video: { label: 'Video', cls: 't-vid' } };
+var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
+var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
+var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
+var STATUS_CLS = { 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
+var TL_NAMES = { 'raj.tripathi@spyne.ai': 'Raj Tripathi', 'ajay.dev@spyne.ai': 'Ajay Devrani', 'rohit.chauhan@spyne.ai': 'Rohit Chauhan', 'dharmendra.kumar@spyne.co.in': 'Dharmendra', 'ranbir.manoranjan@spyne.ai': 'Ranbir Manoranjan' };
+
+var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null };
+var $ = function (id) { return document.getElementById(id); };
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function n0(v) { return v ? Math.round(v).toLocaleString('en-IN') : ''; }
+function n1(v) { return v ? (Math.round(v * 10) / 10).toFixed(1) : ''; }
+function addDays(d, k) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); }
+function fmtDate(d) { var x = new Date(d + 'T00:00:00Z'); return x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }); }
+function dow(d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }); }
+function tlName(e) { return TL_NAMES[e] || e; }
+function isMgr() { return S.me && (S.me.role === 'admin' || S.me.role === 'manager'); }
+function toast(m) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+function hm(h) { var hh = Math.floor(h), mm = Math.round((h - hh) * 60); return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); }
+function t12(s) { var p = s.split(':'), h = +p[0], m = p[1]; return ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+function toH(s) { var p = s.split(':'); return +p[0] + (+p[1]) / 60; }
+
+/* ---------- data access: real API, or the in-page sample in preview ---------- */
+function api(path, opts) {
+  if (DEMO) return Promise.resolve(Mock.handle(path, opts || {}));
+  opts = opts || {};
+  return fetch(BASE + path, { method: opts.method || 'GET', headers: opts.body ? { 'Content-Type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: 'same-origin' })
+    .then(function (r) {
+      if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+    });
+}
+
+/* ---------- derived numbers (same rules as the server) ---------- */
+function derive(r) {
+  var st = S.me.settings;
+  if (r.source === 'sheet') return r;   // old sheet rows: shown exactly as entered
+  var total = (r.actual_mins || 0) + (r.extra_mins || 0);
+  var auto = total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
+  var status = r.status_override || auto;
+  var off = status === 'Holiday' || status === 'Week Off';
+  var wo = off ? 0 : Math.min(total, st.day_mins);
+  var ot = r.ot_override != null ? r.ot_override : (off ? total : Math.max(0, total - st.day_mins));
+  r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
+  return r;
+}
+
+/* ---------- boot ---------- */
+function boot() {
+  if (DEMO) $('demo').hidden = false;
+  api('/api/me').then(function (me) {
+    S.me = me;
+    $('who').innerHTML = '<span>' + esc(me.email) + '</span><span class="role">' + esc(me.role === 'tl' ? 'Shift TL' : me.role) + '</span>';
+    $('tab-settings').hidden = me.role !== 'admin';
+    $('newRoster').hidden = !isMgr() && me.role !== 'tl';
+    $('lgBuf').textContent = me.settings.buffer_before + ' h'; $('lgBuf2').textContent = me.settings.buffer_after + ' h';
+    $('sub').textContent = me.role === 'tl' ? 'Your team: ' + tlName(me.email) + '. Check each day, fix status or remarks, then approve.'
+      : 'Daily work per person from Metabase dashboard 1093 (Efficiency), by roster shift. Old days come from the Google Sheet.';
+    fillFilters();
+    if (!$('from').value) { $('to').value = me.today; $('from').value = addDays(me.today, -6); }
+    loadRows(); loadRosters(); loadPending();
+    $('syncInfo').textContent = (me.lastSynced ? 'Updated ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
+    var st = me.settings;
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
+  }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function fillFilters() {
+  var tl = $('fTl'); tl.length = 1;
+  Object.keys(TL_NAMES).forEach(function (e) { if (S.me.role === 'tl' && e !== S.me.email) return; var o = document.createElement('option'); o.value = e; o.textContent = TL_NAMES[e]; tl.appendChild(o); });
+  tl.parentNode.hidden = S.me.role === 'tl';
+  var tm = $('fTeam'); tm.length = 1; TEAM_ORDER.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = TEAMS[k].label; tm.appendChild(o); });
+  var fs = $('fStatus'); fs.length = 1; STATUSES.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = k; fs.appendChild(o); });
+}
+
+/* ---------- daily log ---------- */
+function loadRows() {
+  $('tw').innerHTML = '<div class="msg">Loading…</div>';
+  api('/api/rows?from=' + $('from').value + '&to=' + $('to').value).then(function (j) {
+    S.rows = j.rows.map(derive); S.sel.clear(); fillShiftFilter(); render();
+  }).catch(function (e) { $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+// Shift timings change with the roster, so a shift is shown and filtered by its time, not its slot number.
+function shiftLabel(r) { return r.shift_time || r.shift || ''; }
+function fillShiftFilter() {
+  var sel = $('fShift'), cur = sel.value, seen = {};
+  S.rows.forEach(function (r) { var l = shiftLabel(r); if (l && !seen[l]) seen[l] = r.shift_start != null ? r.shift_start : 99; });
+  sel.length = 1;
+  Object.keys(seen).sort(function (a, b) { return seen[a] - seen[b] || a.localeCompare(b); }).forEach(function (l) { var o = document.createElement('option'); o.value = l; o.textContent = l; sel.appendChild(o); });
+  sel.value = seen[cur] != null ? cur : '';
+}
+function pending(r) { return r.source !== 'sheet' && !r.approved; }
+function filtered() {
+  var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = $('q').value.trim().toLowerCase();
+  return S.rows.filter(function (r) {
+    if (tl && r.tl_email !== tl) return false;
+    if (tm && r.team !== tm) return false;
+    if (sh && shiftLabel(r) !== sh) return false;
+    if (st && r.status !== st) return false;
+    if (ap === 'pending' && !pending(r)) return false;
+    if (ap === 'approved' && !(r.approved || r.source === 'sheet')) return false;
+    if (ap === 'changed' && !r.data_changed) return false;
+    if (S.kpi === 'full' && r.status !== 'Full Day') return false;
+    if (S.kpi === 'half' && r.status !== 'Half Day') return false;
+    if (S.kpi === 'off' && ['Leave', 'Absent'].indexOf(r.status) < 0) return false;
+    if (S.kpi === 'pend' && !pending(r)) return false;
+    if (S.kpi === 'ot' && !(r.ot_mins > 0)) return false;
+    if (q && (r.name + ' ' + r.emp_id).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+}
+// Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
+function canEdit(r) { if (r.source === 'sheet') return false; if (isMgr()) return true; return !r.approved && r.tl_email === S.me.email; }
+function canApprove(r) { return r.source !== 'sheet' && (isMgr() || r.tl_email === S.me.email); }
+function render() {
+  var rows = filtered();
+  var base = S.rows;
+  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, ot: 0 };
+  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (pending(r)) c.pend++; c.ot += r.ot_mins || 0; });
+  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, 'Waiting for approval'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
+  $('kpis').innerHTML = k.map(function (x) { return '<button type="button" class="kpi' + (S.kpi === x[0] && x[0] ? ' on' : '') + '" data-k="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button>'; }).join('');
+  $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
+  $('count').textContent = rows.length + ' of ' + base.length + ' rows';
+  if (!rows.length) { $('tw').innerHTML = '<div class="msg">No rows for these filters. Change the dates or clear a filter.</div>'; updSel(); return; }
+  var h = '<table id="tbl"><thead><tr class="grp"><th colspan="7" class="fz last" style="left:0"></th><th colspan="6" class="wgrp">Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
+    + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz">Name</th><th class="fz last">EMP ID</th>'
+    + '<th class="n wgrp">QC / Filteration</th><th class="n wgrp">Autopix Editing</th><th class="n wgrp">Auto/Ecom Editing</th><th class="n wgrp">360 QC</th><th class="n wgrp">360 Editing</th><th class="n wgrp">Video</th>'
+    + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
+    + '<th>Status</th><th>Remarks</th><th>Approval</th></tr></thead><tbody>';
+  rows.forEach(function (r) {
+    var ed = canEdit(r), mg = ed;
+    var key = r.date + '|' + r.emp_id;
+    var cls = r.source === 'sheet' ? 'sheet' : (r.in_progress ? 'live' : '');
+    var tm = TEAMS[r.team] || { label: r.team || '', cls: '' };
+    function num(v, dp) { return '<td class="n' + (v ? '' : ' z') + '">' + (v ? (dp ? n1(v) : n0(v)) : '–') + '</td>'; }
+    h += '<tr class="' + cls + '" data-key="' + esc(key) + '">'
+      + '<td class="fz">' + (pending(r) && canApprove(r) ? '<input type="checkbox" class="sel" aria-label="Select" ' + (S.sel.has(key) ? 'checked' : '') + '>' : '') + '</td>'
+      + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
+      + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
+      + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
+      + '<td class="fz">' + esc(tlName(r.tl_email)) + '</td><td class="fz k">' + esc(r.name)
+      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet, kept as it was">Sheet</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
+      + num(r.qc_images) + num(r.autopix) + num(r.auto_edit) + num(r.qc360) + num(r.edit360) + num(r.video)
+      + num(r.actual_mins, 1)
+      + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
+      + num(r.wo_ot_mins, 1)
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
+      + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
+      + '<td>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
+          + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
+        : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>') + '</td>'
+      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" placeholder="Add a remark" aria-label="Remarks">' : '<span class="mut">' + esc(r.remarks) + '</span>') + '</td>'
+      + '<td>' + apprCell(r) + '</td></tr>';
+  });
+  $('tw').innerHTML = h + '</tbody></table>';
+  pinCols();
+  updSel();
+}
+function apprCell(r) {
+  if (r.source === 'sheet') return '<span class="mut" style="font-size:12px">Sheet</span>';
+  if (r.approved) return '<div class="okd">Approved' + (isMgr() ? ' <button class="ghost sm" data-act="unapprove" type="button">Undo</button>' : '') + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>' + esc((r.approved_by || '').split('@')[0]) + (isMgr() ? '' : ' · only a manager can change it now') + '</small></div>';
+  if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
+  return '<button class="sm" data-act="approve" type="button"' + (r.in_progress ? ' title="This shift day is still running"' : '') + '>Approve</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
+}
+// Freeze the columns up to EMP ID: each frozen cell sits at the summed width of the ones before it.
+function pinCols() {
+  var t = $('tbl'); if (!t) return;
+  var head = t.querySelectorAll('thead tr.cols th.fz'), lefts = [], x = 0;
+  head.forEach(function (th) { lefts.push(x); x += th.getBoundingClientRect().width; });
+  t.querySelectorAll('tr.cols, tbody tr').forEach(function (tr) {
+    tr.querySelectorAll('.fz').forEach(function (c, i) { c.style.left = (lefts[i] || 0) + 'px'; });
+  });
+}
+if (window.ResizeObserver) new ResizeObserver(function () { pinCols(); }).observe(document.getElementById('tw'));
+window.addEventListener('resize', pinCols);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(pinCols);
+function updSel() {
+  $('apprSel').disabled = !S.sel.size;
+  $('apprSel').textContent = S.sel.size ? 'Approve selected (' + S.sel.size + ')' : 'Approve selected';
+}
+function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
+function saveField(key, f, v) {
+  var r = rowByKey(key); if (!r) return;
+  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (f === 'ot_override' ? (v === '' ? null : Number(v)) : v);
+  api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
+    var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
+  }).catch(function (e) { toast(e.message); render(); });
+}
+function approve(items, yes) {
+  api('/api/approve', { method: 'POST', body: { items: items, approve: yes } }).then(function (j) {
+    items.forEach(function (it) { var r = rowByKey(it.date + '|' + it.emp_id); if (r && j.done) { r.approved = yes; r.approved_by = yes ? S.me.email : null; if (yes) r.data_changed = false; } });
+    S.sel.clear(); render(); loadPending(); toast(yes ? 'Approved ' + j.done + ' row' + (j.done === 1 ? '' : 's') : 'Approval removed');
+  }).catch(function (e) { toast(e.message); });
+}
+function showHist(key) {
+  var r = rowByKey(key);
+  api('/api/history?date=' + r.date + '&emp_id=' + encodeURIComponent(r.emp_id)).then(function (j) {
+    var items = j.items.length ? j.items.map(function (a) { return '<div><b>' + esc(a.action) + '</b> · ' + esc(a.by_email) + '<br><span class="mut">' + new Date(a.at).toLocaleString('en-GB') + '</span>' + (a.detail ? '<br><span class="mut">' + esc(JSON.stringify(a.detail)) + '</span>' : '') + '</div>'; }).join('') : '<div class="mut">No changes yet.</div>';
+    dialog('<h3>' + esc(r.name) + ' · ' + fmtDate(r.date) + '</h3><div class="hist">' + items + '</div><div class="acts"><button class="ghost" data-close type="button">Close</button></div>');
+  }).catch(function (e) { toast(e.message); });
+}
+function csv() {
+  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
+  var lines = [cols.map(function (c) { return c[1]; }).join(',')].concat(filtered().map(function (r) {
+    return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
+  }));
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = 'throughput_' + $('from').value + '_' + $('to').value + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- approvals waiting (bell) ---------- */
+// A day shows here from the day after it, until every row of it in your team is approved.
+function loadPending() {
+  api('/api/pending').then(function (j) {
+    S.pend = j.days || [];
+    var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0);
+    $('bellw').hidden = false;
+    $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
+    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
+      + (S.pend.length ? S.pend.map(function (d) {
+        return '<button type="button" class="nitem" data-pd="' + d.date + '"><span><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b>' + (d.tls ? ' · ' + d.tls.map(tlName).join(', ') : '') + '</span>' + d.count + ' pending</button>';
+      }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>');
+  }).catch(function () { $('bellw').hidden = true; });
+}
+$('bell').addEventListener('click', function (e) { e.stopPropagation(); var p = $('npanel'); p.hidden = !p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); });
+document.addEventListener('click', function (e) { if (!e.target.closest('#bellw')) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); } });
+$('npanel').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-pd]'); if (!b) return;
+  var d = b.getAttribute('data-pd');
+  $('from').value = d; $('to').value = d; $('fAppr').value = 'pending'; S.kpi = '';
+  $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows();
+});
+
+/* ---------- roster ---------- */
+function loadRosters() {
+  return api('/api/rosters').then(function (j) {
+    S.rosters = j.rosters; S.people = j.people || [];
+    if (!S.roster || !S.rosters.some(function (r) { return r.id === S.roster; })) S.roster = S.rosters.length ? S.rosters[0].id : null;
+    renderRosters();
+  }).catch(function (e) { $('rmain').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function rosterStatus(r) {
+  var t = S.me.today;
+  if (r.status === 'draft') return ['Draft', 's-half'];
+  if (r.to < t) return ['Finished', 's-weekoff'];
+  if (r.from > t) return ['Closed · upcoming', 's-leave'];
+  return ['Closed · in use', 's-full'];
+}
+function renderRosters() {
+  $('rlist').innerHTML = S.rosters.map(function (r) {
+    var st = rosterStatus(r), n = r.people.length;
+    var teams = Array.from(new Set(r.people.map(function (p) { return p.team; })));
+    return '<button type="button" class="ritem' + (r.id === S.roster ? ' on' : '') + '" data-rid="' + r.id + '"><div class="rt"><span>' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '</span><span class="pill ' + st[1] + '">' + st[0] + '</span></div>'
+      + '<div class="rd">' + n + ' people · ' + teams.map(function (t) { return TEAMS[t] ? TEAMS[t].label : t; }).join(', ') + '</div></button>';
+  }).join('') || '<div class="msg">No roster yet.</div>';
+  var r = S.rosters.find(function (x) { return x.id === S.roster; });
+  if (!r) { $('rmain').innerHTML = '<div class="card msg">Make the first roster with <b>New roster</b>: pick the dates, put each person in a shift, then close it.</div>'; return; }
+  var draft = r.status === 'draft', can = draft && (isMgr() || S.me.role === 'tl');
+  var st = rosterStatus(r);
+  var h = '<div class="rhead"><div><h2>Roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + ' ' + r.from.slice(0, 4) + '</h2><div class="note">'
+    + (draft ? 'Draft. Data is not read with this roster until it is closed.' : 'Closed by ' + esc(r.closed_by || '') + ' on ' + (r.closed_at ? new Date(r.closed_at).toLocaleDateString('en-GB') : '') + '. Each person’s days in this range are read from their shift time below.')
+    + '</div></div><div class="acts">'
+    + (draft && (isMgr() || S.me.role === 'tl') ? '<button class="ghost" data-ract="dates" type="button">Change dates</button><button data-ract="close" type="button">Close roster</button>' : '')
+    + (!draft && isMgr() ? '<button class="ghost" data-ract="reopen" type="button">Reopen</button>' : '')
+    + (isMgr() || S.me.role === 'tl' ? '<button class="ghost" data-ract="copy" type="button">Copy to next period</button>' : '')
+    + '</div></div>';
+  TEAM_ORDER.forEach(function (tk) {
+    var ppl = r.people.filter(function (p) { return p.team === tk; });
+    var shifts = r.shifts[tk] || {};
+    if (!ppl.length && !can && !Object.keys(shifts).length) return;
+    var range = r.team_ranges && r.team_ranges[tk];
+    h += '<div class="team"><header><span><span class="pill ' + TEAMS[tk].cls + '">' + TEAMS[tk].label + '</span>'
+      + (range ? ' <span class="mut" style="font-weight:400;font-size:12.5px">' + fmtDate(range[0]) + ' – ' + fmtDate(range[1]) + '</span>' : '') + '</span><span class="mut" style="font-weight:500">' + ppl.length + '</span></header><div class="shifts">';
+    SHIFTS.forEach(function (sk) {
+      var t = shifts[sk];
+      var inShift = ppl.filter(function (p) { return p.shift === sk; });
+      var b = S.me.settings.buffer_before, a = S.me.settings.buffer_after;
+      if (!t && !can) return;
+      h += '<div class="sh' + (t ? '' : ' empty') + '"><div class="st">' + (t ? t12(t[0]) + ' – ' + t12(t[1]) : 'Add a shift time') + (can ? ' <button class="ghost sm" data-ract="time" data-team="' + tk + '" data-shift="' + sk + '" type="button" aria-label="Edit time">' + (t ? 'Edit' : 'Set') + '</button>' : '') + '</div>'
+        + (t ? '<div class="sw">Counts ' + hm((toH(t[0]) - b + 24) % 24) + ' → ' + hm((toH(t[1]) + a) % 24) + '<br>Updates ' + hm((toH(t[1]) - S.me.settings.update_before_end / 60 + 24) % 24) + ' and ' + hm((toH(t[1]) + a) % 24) + '</div>' : '<div class="sw">&nbsp;<br>&nbsp;</div>')
+        + '<div class="ppl">' + inShift.map(function (p) {
+          return '<button type="button" class="chip" data-pid="' + esc(p.emp_id) + '" ' + (can ? '' : 'disabled') + '><span>' + esc(p.name) + '</span><small>' + esc(tlName(p.tl_email).split(' ')[0]) + '</small></button>';
+        }).join('') + (can && t ? '<button type="button" class="add" data-ract="add" data-team="' + tk + '" data-shift="' + sk + '">+ Add person</button>' : '') + '</div></div>';
+    });
+    h += '</div></div>';
+  });
+  h += '<p class="note">The small name on each person is their Shift TL. A TL sees and approves only their own people. People who work outside their shift time plus the buffer are not counted for that day, so keep the roster up to date when someone changes shift.</p>';
+  $('rmain').innerHTML = h;
+}
+function curRoster() { return S.rosters.find(function (x) { return x.id === S.roster; }); }
+function saveRoster(r, msg) {
+  return api('/api/rosters', { method: 'PUT', body: r }).then(function () { toast(msg || 'Roster saved'); return loadRosters(); }).catch(function (e) { toast(e.message); });
+}
+function personDialog(r, p, team, shift) {
+  var isNew = !p;
+  var taken = new Set(r.people.map(function (x) { return x.emp_id; }));
+  var opts = isNew ? S.people.filter(function (x) { return !taken.has(x.emp_id); }) : [];
+  var tlOpts = Object.keys(TL_NAMES).filter(function (e) { return isMgr() || e === S.me.email; }).map(function (e) { return '<option value="' + e + '"' + (p && p.tl_email === e ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('');
+  var shOpts = SHIFTS.filter(function (s) { return (r.shifts[team] || {})[s]; }).map(function (s) { var tt = r.shifts[team][s]; return '<option value="' + s + '"' + ((p ? p.shift : shift) === s ? ' selected' : '') + '>' + t12(tt[0]) + ' – ' + t12(tt[1]) + '</option>'; }).join('');
+  var teamOpts = TEAM_ORDER.map(function (t) { return '<option value="' + t + '"' + (t === team ? ' selected' : '') + '>' + TEAMS[t].label + '</option>'; }).join('');
+  var stt = (r.shifts[team] || {})[shift];
+  dialog('<h3>' + (isNew ? 'Add person to ' + TEAMS[team].label + (stt ? ' · ' + t12(stt[0]) + ' – ' + t12(stt[1]) : '') : esc(p.name)) + '</h3>'
+    + (isNew ? '<div class="f"><label for="dP">Person</label><select id="dP">' + opts.map(function (x) { return '<option value="' + esc(x.emp_id) + '">' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('') + '<option value="__new">New joiner (not in the list)…</option></select></div>'
+      + '<div id="dNew" hidden><div class="row2"><div class="f"><label for="dNid">EMP ID</label><input id="dNid" placeholder="E6650"></div><div class="f"><label for="dNname">Name</label><input id="dNname"></div></div>'
+      + '<div class="f"><label for="dNmail">Spyne email (the one used for QC / editing)</label><input id="dNmail" type="email" placeholder="first.last@spyne.co.in"></div></div>'
+      : '<div class="mut">' + esc(p.emp_id) + ' · ' + esc(p.email) + '</div>')
+    + '<div class="row2"><div class="f"><label for="dTeam">Team</label><select id="dTeam"' + (isNew ? ' disabled' : '') + '>' + teamOpts + '</select></div><div class="f"><label for="dS">Shift time</label><select id="dS">' + shOpts + '</select></div></div>'
+    + '<div class="f"><label for="dTl">Shift TL</label><select id="dTl">' + tlOpts + '</select></div>'
+    + '<div class="acts">' + (isNew ? '' : '<button class="ghost" data-dact="remove" type="button" style="margin-right:auto;color:var(--r)">Remove from roster</button>') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (isNew ? 'Add' : 'Save') + '</button></div>',
+  function (act, box) {
+    if (act === 'remove') { r.people = r.people.filter(function (x) { return x.emp_id !== p.emp_id; }); return saveRoster(r, p.name + ' removed'); }
+    if (act !== 'save') return;
+    if (isNew) {
+      var pick = S.people.find(function (x) { return x.emp_id === box.querySelector('#dP').value; });
+      if (box.querySelector('#dP').value === '__new') {
+        pick = { emp_id: box.querySelector('#dNid').value.trim().toUpperCase(), name: box.querySelector('#dNname').value.trim(), email: box.querySelector('#dNmail').value.trim().toLowerCase() };
+        if (!/^E\d+$/.test(pick.emp_id) || !pick.name || pick.email.indexOf('@') < 1) { toast('Fill EMP ID (like E6650), name and email.'); return false; }
+      }
+      if (!pick) return;
+      r.people.push({ emp_id: pick.emp_id, name: pick.name, email: pick.email, team: team, shift: box.querySelector('#dS').value, tl_email: box.querySelector('#dTl').value });
+      return saveRoster(r, pick.name + ' added');
+    }
+    p.team = box.querySelector('#dTeam').value; p.shift = box.querySelector('#dS').value; p.tl_email = box.querySelector('#dTl').value;
+    return saveRoster(r);
+  });
+}
+function timeDialog(r, team, shift) {
+  var t = (r.shifts[team] || {})[shift] || ['09:00', '18:00'];
+  dialog('<h3>' + TEAMS[team].label + ' shift time</h3><div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + t[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + t[1] + '"></div></div>'
+    + '<p class="note">An end time earlier than the start runs past midnight. The day is filed under the date the shift starts.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    r.shifts[team] = r.shifts[team] || {}; r.shifts[team][shift] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
+    return saveRoster(r);
+  });
+}
+function datesDialog(r, copy) {
+  var from = copy ? addDays(r.to, 1) : r.from, to = copy ? addDays(r.to, 28) : r.to;
+  dialog('<h3>' + (copy ? 'New roster from this one' : 'Roster dates') + '</h3><div class="row2"><div class="f"><label for="dF">From</label><input id="dF" type="date" value="' + from + '"></div><div class="f"><label for="dT">To</label><input id="dT" type="date" value="' + to + '"></div></div>'
+    + (copy ? '<p class="note">Copies every person, shift and TL as a draft. Change what moved, then close it.</p>' : '')
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (copy ? 'Create draft' : 'Save') + '</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var f = box.querySelector('#dF').value, t = box.querySelector('#dT').value;
+    if (!f || !t || f > t) { toast('Pick a From date on or before the To date.'); return false; }
+    if (copy) { var n = JSON.parse(JSON.stringify(r)); n.id = null; n.status = 'draft'; n.from = f; n.to = t; n.team_ranges = null; n.closed_by = null; n.closed_at = null; return saveRoster(n, 'Draft created').then(function () { S.roster = S.rosters[0] && S.rosters[0].id; renderRosters(); }); }
+    r.from = f; r.to = t; return saveRoster(r);
+  });
+}
+function closeDialog(r) {
+  dialog('<h3>Close roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '?</h3><p class="note">From then on every person’s days in this range are read with these shift times (' + S.me.settings.buffer_before + ' h buffer before, ' + S.me.settings.buffer_after + ' h after). Days already approved are not touched. A manager can reopen it later.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Close roster</button></div>',
+  function (act) { if (act !== 'save') return; return api('/api/rosters/' + r.id + '/close', { method: 'POST', body: {} }).then(function () { toast('Roster closed'); return loadRosters(); }).catch(function (e) { toast(e.message); }); });
+}
+function dialog(html, onAct) {
+  var d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = '<div class="box" role="dialog" aria-modal="true">' + html + '</div>';
+  document.body.appendChild(d);
+  var f = d.querySelector('select,input,button'); if (f) f.focus();
+  var dp = d.querySelector('#dP'); if (dp) dp.addEventListener('change', function () { d.querySelector('#dNew').hidden = dp.value !== '__new'; });
+  d.addEventListener('click', function (e) {
+    if (e.target === d || e.target.closest('[data-close]')) return d.remove();
+    var b = e.target.closest('[data-dact]'); if (!b || !onAct) return;
+    var res = onAct(b.getAttribute('data-dact'), d.querySelector('.box'));
+    if (res !== false) d.remove();
+  });
+  d.addEventListener('keydown', function (e) { if (e.key === 'Escape') d.remove(); });
+}
+
+/* ---------- events ---------- */
+document.querySelector('.tabs').addEventListener('click', function (e) {
+  var b = e.target.closest('.tab'); if (!b) return;
+  S.view = b.getAttribute('data-v');
+  document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t === b)); });
+  ['log', 'roster', 'settings'].forEach(function (v) { $('v-' + v).hidden = v !== S.view; });
+});
+['from', 'to'].forEach(function (id) { $(id).addEventListener('change', loadRows); });
+['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr'].forEach(function (id) { $(id).addEventListener('change', render); });
+$('q').addEventListener('input', render);
+$('csv').addEventListener('click', csv);
+$('kpis').addEventListener('click', function (e) { var b = e.target.closest('.kpi'); if (!b) return; var k = b.getAttribute('data-k'); S.kpi = S.kpi === k ? '' : k; render(); });
+$('tw').addEventListener('change', function (e) {
+  var tr = e.target.closest('tr'); if (!tr) return;
+  var key = tr.getAttribute('data-key');
+  if (e.target.id === 'selAll') { filtered().forEach(function (r) { if (pending(r) && canApprove(r)) { if (e.target.checked) S.sel.add(r.date + '|' + r.emp_id); else S.sel.delete(r.date + '|' + r.emp_id); } }); render(); return; }
+  if (e.target.classList.contains('sel')) { if (e.target.checked) S.sel.add(key); else S.sel.delete(key); updSel(); return; }
+  var f = e.target.getAttribute('data-f'); if (f) saveField(key, f, e.target.value);
+});
+$('tw').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-act]'); if (!b) return;
+  var key = b.closest('tr').getAttribute('data-key'), r = rowByKey(key);
+  var act = b.getAttribute('data-act');
+  if (act === 'approve' || act === 'unapprove') approve([{ date: r.date, emp_id: r.emp_id }], act === 'approve');
+  if (act === 'hist') showHist(key);
+});
+$('apprSel').addEventListener('click', function () { approve(Array.from(S.sel).map(function (k) { var p = k.split('|'); return { date: p[0], emp_id: p[1] }; }), true); });
+$('syncBtn').addEventListener('click', function () {
+  var b = $('syncBtn'); b.disabled = true; b.textContent = 'Refreshing…';
+  api('/api/sync', { method: 'POST', body: { from: $('from').value, to: $('to').value } }).then(function () { toast('Refreshing from Metabase. Rows update in a minute or two.'); setTimeout(function () { b.disabled = false; b.innerHTML = '&#8635; Refresh'; loadRows(); }, DEMO ? 1200 : 60000); }).catch(function (e) { b.disabled = false; b.innerHTML = '&#8635; Refresh'; toast(e.message); });
+});
+$('rlist').addEventListener('click', function (e) { var b = e.target.closest('[data-rid]'); if (!b) return; S.roster = b.getAttribute('data-rid'); renderRosters(); });
+$('newRoster').addEventListener('click', function () { var r = curRoster(); if (r) datesDialog(r, true); else datesDialog({ from: S.me.today, to: addDays(S.me.today, 27), shifts: {}, people: [] }, true); });
+$('rmain').addEventListener('click', function (e) {
+  var r = curRoster(); if (!r) return;
+  var chip = e.target.closest('[data-pid]');
+  if (chip) { var p = r.people.find(function (x) { return x.emp_id === chip.getAttribute('data-pid'); }); return personDialog(r, p, p.team); }
+  var b = e.target.closest('[data-ract]'); if (!b) return;
+  var a = b.getAttribute('data-ract');
+  if (a === 'add') personDialog(r, null, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'time') timeDialog(r, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'dates') datesDialog(r, false);
+  if (a === 'copy') datesDialog(r, true);
+  if (a === 'close') closeDialog(r);
+  if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
+});
+$('saveSet').addEventListener('click', function () {
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value) };
+  api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); S.rows.forEach(derive); render(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
+});
+$('sheetBtn').addEventListener('click', function () {
+  var b = this; b.disabled = true; b.textContent = 'Importing…';
+  api('/api/sheet-import', { method: 'POST', body: {} }).then(function (j) { toast('Imported ' + ((j.result && j.result.rows) || 0) + ' rows from the sheet'); loadRows(); })
+    .catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; b.textContent = 'Re-import from the Google Sheet'; });
+});
+$('asRole').addEventListener('change', function () { var p = this.value.split('|'); Mock.as(p[0], p[1]); S.kpi = ''; boot(); });
+
+/* ---------- preview sample (only used with ?demo=1 / TP_DEMO) ---------- */
+var Mock = DEMO ? (function () {
+  var who = { role: 'admin', email: 'kishor@spyne.ai' };
+  var settings = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10 };
+  var TODAY = '2026-11-25';
+  var TL = { A: 'ajay.dev@spyne.ai', R: 'raj.tripathi@spyne.ai', D: 'dharmendra.kumar@spyne.co.in', C: 'rohit.chauhan@spyne.ai' };
+  // Roster 23 Nov – 20 Dec 2026 (Images, 360, Autopix) and Video 22 Nov – 19 Dec, as shared.
+  var SH = {
+    images: { 'Shift 1': ['00:00', '09:00'], 'Shift 2': ['06:00', '15:00'], 'Shift 3': ['15:00', '00:00'], 'Shift 4': ['19:00', '04:00'], 'Shift 5': ['21:00', '06:00'] },
+    '360': { 'Shift 1': ['02:00', '11:00'], 'Shift 3': ['11:00', '20:00'], 'Shift 4': ['19:00', '04:00'], 'Shift 5': ['21:00', '06:00'] },
+    autopix: { 'Shift 3': ['09:00', '18:00'], 'Shift 5': ['20:00', '05:00'] },
+    video: { 'Shift 2': ['06:00', '15:00'], 'Shift 3': ['12:00', '21:00'], 'Shift 5': ['21:00', '06:00'] }
+  };
+  var P = [
+    ['images', 'Shift 1', [['E6185', 'Dinesh Kumar', 'A'], ['E6241', 'Rambha', 'A'], ['E6181', 'Ajeet Kumar', 'A'], ['E6189', 'Manoj Kumar Punn', 'A'], ['E6419', 'Sahil Malik', 'D'], ['E6500', 'Sandeep Manola', 'D'], ['E6211', 'Rashid Rehan Khan', 'R'], ['E6540', 'Shailender Singh', 'D'], ['E6205', 'Bashishth', 'C'], ['E6238', 'Chhotu Singh', 'A']]],
+    ['images', 'Shift 2', [['E6184', 'Dev Mani Pandey', 'A'], ['E6634', 'Preet', 'D'], ['E6370', 'Neeraj Gaur', 'D'], ['E6460', 'Ankesh Raj', 'D']]],
+    ['images', 'Shift 3', [['E6506', 'Tejas', 'A'], ['E6633', 'Kavita Bhardwaj', 'D'], ['E6579', 'Gaurav Saroj', 'D'], ['E6640', 'Rihan Malik', 'D'], ['E6576', 'Dheer Singh', 'R']]],
+    ['images', 'Shift 4', [['E6636', 'Manisha Sharma', 'D'], ['E6526', 'Lalit Shukla', 'D'], ['E6581', 'Moseem Siddiqui', 'D']]],
+    ['images', 'Shift 5', [['E6190', 'Meena Kumari', 'A'], ['E6473', 'Yash Solanki', 'A'], ['E6613', 'Shubham Sharma', 'D'], ['E6562', 'Omprakash Prajapati', 'R'], ['E6595', 'Shabnam', 'R'], ['E6232', 'Mukul Ray', 'D'], ['E6539', 'Akshay Kumar Jha', 'A'], ['E6270', 'Rahul Ranjan', 'D'], ['E6632', 'Abhay Singh', 'D'], ['E6505', 'Jashoda Kumari', 'D'], ['E6435', 'Sahil Kumar', 'D'], ['E6459', 'Sneha Swami', 'A'], ['E6485', 'Samir Ansari', 'D'], ['E6517', 'Rafil Khan', 'D'], ['E6341', 'Raushan Kumar1', 'D'], ['E6619', 'Sachin', 'D'], ['E6547', 'Mohit Sharma1', 'A'], ['E6391', 'Kavi Singh', 'R']]],
+    ['360', 'Shift 1', [['E6524', 'Drishti Taliyan', 'D'], ['E6518', 'Sarika Rawat', 'D']]],
+    ['360', 'Shift 3', [['E6257', 'Bhanu Solanki', 'A']]],
+    ['360', 'Shift 4', [['E6191', 'Mukesh Kumar Koli', 'A']]],
+    ['360', 'Shift 5', [['E6352', 'Lavi Vashisth', 'D'], ['E6567', 'Girish Chandra', 'R']]],
+    ['autopix', 'Shift 3', [['E6396', 'Anoop Rawat', 'R']]],
+    ['autopix', 'Shift 5', [['E6558', 'Adarsh Singh', 'D']]],
+    ['video', 'Shift 2', [['E6387', 'Vikas Gupta', 'A'], ['E6461', 'Jivesh Sharma', 'D']]],
+    ['video', 'Shift 3', [['E6507', 'Dinesh Singh Rawat', 'A']]],
+    ['video', 'Shift 5', [['E6193', 'Rahul Kumar', 'R'], ['E6580', 'Ankul Kumar', 'D']]]
+  ];
+  var people = [];
+  P.forEach(function (g) { g[2].forEach(function (x) { people.push({ emp_id: x[0], name: x[1], email: x[1].toLowerCase().replace(/[^a-z0-9]+/g, '.') + '@spyne.co.in', team: g[0], shift: g[1], tl_email: TL[x[2]] }); }); });
+  var rosters = [
+    { id: 'r2', from: '2026-11-23', to: '2026-12-20', status: 'closed', closed_by: 'ranbir.manoranjan@spyne.ai', closed_at: '2026-11-21T12:30:00Z', shifts: SH, people: people, team_ranges: { video: ['2026-11-22', '2026-12-19'] } },
+    { id: 'r1', from: '2026-10-26', to: '2026-11-22', status: 'closed', closed_by: 'nitin.kumar@spyne.ai', closed_at: '2026-10-24T10:00:00Z', shifts: SH, people: people.slice(0, 40), team_ranges: null }
+  ];
+  // Seeded pseudo-random numbers so the sample stays the same on every load.
+  var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  function between(a, b) { return a + rnd() * (b - a); }
+  var rows = [], audit = {};
+  for (var d = '2026-11-19'; d <= TODAY; d = addDays(d, 1)) {
+    var sheet = d < settings.auto_from;
+    people.forEach(function (p) {
+      var r = { date: d, emp_id: p.emp_id, name: p.name, email: p.email, team: p.team, shift: p.shift, tl_email: p.tl_email, source: sheet ? 'sheet' : 'auto',
+        qc_images: 0, autopix: 0, auto_edit: 0, qc360: 0, edit360: 0, video: 0, actual_mins: 0, extra_mins: 0, ot_override: null, status_override: null, remarks: '', approved: false, data_changed: false };
+      var t = (SH[p.team] || {})[p.shift]; r.shift_time = t ? t12(t[0]) + ' – ' + t12(t[1]) : ''; r.shift_start = t ? toH(t[0]) : null;
+      var roll = rnd();
+      if (roll < 0.1) { r.status_override = roll < 0.06 ? 'Week Off' : null; }
+      else {
+        var f = roll > 0.93 ? between(1.1, 1.45) : roll < 0.16 ? between(0.45, 0.8) : between(0.92, 1.12);
+        if (p.team === 'images') { r.qc_images = Math.round(between(5200, 7200) * f); if (rnd() < 0.25) r.auto_edit = Math.round(between(20, 140)); r.actual_mins = r.qc_images * 0.064 + between(40, 120) + r.auto_edit * 1.26; }
+        if (p.team === '360') { r.qc360 = Math.round(between(480, 700) * f); r.edit360 = Math.round(between(150, 420) * f); r.actual_mins = r.qc360 * 0.623 + r.edit360 * 0.333 + between(8, 30); }
+        if (p.team === 'autopix') { r.autopix = Math.round(between(130, 170) * f); r.actual_mins = r.autopix * 3.1; }
+        if (p.team === 'video') { r.video = Math.round(between(150, 210) * f); r.actual_mins = r.video * between(2.5, 2.9); }
+        r.actual_mins = Math.round(r.actual_mins * 10) / 10;
+      }
+      if (sheet) {
+        // what the old sheet held: entered by hand, shown as is
+        var tot = r.actual_mins;
+        r.status = r.status_override || (tot ? 'Full Day' : 'Leave');
+        r.wo_ot_mins = r.status === 'Week Off' ? 0 : Math.min(tot, 480); r.ot_mins = tot > 560 ? Math.round((tot - 480) * 10) / 10 : 0; r.ot_days = Math.round(r.ot_mins / 48) / 10;
+        if (!r.ot_mins) r.wo_ot_mins = tot; r.final_mins = r.wo_ot_mins + r.ot_mins; r.remarks = r.ot_mins ? 'OT for workload' : tot && tot < 420 ? 'Less Target' : '';
+        r.approved = true;
+      } else {
+        r.in_progress = d >= addDays(TODAY, -1);
+        if (d === '2026-11-23' && rnd() < 0.85) { r.approved = true; r.approved_by = r.tl_email; }
+        if (d === '2026-11-23' && p.emp_id === 'E6189') { r.approved = false; r.data_changed = true; audit[d + '|E6189'] = [{ at: '2026-11-24T05:10:00Z', by_email: 'auto-sync', action: 'data changed after approval', detail: { qc_images: [5874, 5921] } }, { at: '2026-11-23T14:02:00Z', by_email: 'ajay.dev@spyne.ai', action: 'approve' }]; }
+        if (d === '2026-11-24' && p.emp_id === 'E6524') { r.extra_mins = 60; r.remarks = '360 queue empty 13:00–14:00, approved by manager'; }
+      }
+      rows.push(r);
+    });
+  }
+  function rowsFor(from, to) {
+    return rows.filter(function (r) { return r.date >= from && r.date <= to && (who.role !== 'tl' || r.tl_email === who.email); })
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.team + a.shift + a.name).localeCompare(b.team + b.shift + b.name); })
+      .map(function (r) { return Object.assign({}, r); });
+  }
+  return {
+    as: function (role, email) { who = { role: role, email: email }; },
+    handle: function (path, o) {
+      var q = {}; (path.split('?')[1] || '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) q[p[0]] = decodeURIComponent(p[1] || ''); });
+      var p0 = path.split('?')[0];
+      if (p0 === '/api/me') return { email: who.email, role: who.role, today: TODAY, settings: settings, lastSynced: '2026-11-25T06:05:00Z' };
+      if (p0 === '/api/rows') return { rows: rowsFor(q.from, q.to) };
+      if (p0 === '/api/row') {
+        var r = rows.find(function (x) { return x.date === o.body.date && x.emp_id === o.body.emp_id; });
+        if (r.approved && who.role === 'tl') throw new Error('Approved rows can be changed only by a manager.');
+        Object.assign(r, o.body.fields);
+        (audit[r.date + '|' + r.emp_id] = audit[r.date + '|' + r.emp_id] || []).unshift({ at: new Date().toISOString(), by_email: who.email, action: 'edit', detail: o.body.fields });
+        return { row: Object.assign({}, r) };
+      }
+      if (p0 === '/api/approve') {
+        o.body.items.forEach(function (it) { var r = rows.find(function (x) { return x.date === it.date && x.emp_id === it.emp_id; }); if (r) { r.approved = o.body.approve; r.approved_by = who.email; if (o.body.approve) r.data_changed = false; } });
+        return { done: o.body.items.length, skipped: [] };
+      }
+      if (p0 === '/api/pending') {
+        var by = {};
+        rows.forEach(function (r) {
+          if (r.source === 'sheet' || r.approved || r.date >= TODAY || (who.role === 'tl' && r.tl_email !== who.email)) return;
+          var x = by[r.date] = by[r.date] || { date: r.date, count: 0, tls: [] }; x.count++; if (x.tls.indexOf(r.tl_email) < 0) x.tls.push(r.tl_email);
+        });
+        return { days: Object.keys(by).sort().reverse().map(function (k) { if (who.role === 'tl') by[k].tls = null; return by[k]; }) };
+      }
+      if (p0 === '/api/history') return { items: audit[q.date + '|' + q.emp_id] || [] };
+      if (p0 === '/api/rosters' && o.method === 'PUT') {
+        var b = o.body; if (!b.id) { b.id = 'r' + (rosters.length + 1); rosters.unshift(b); } else { var i = rosters.findIndex(function (x) { return x.id === b.id; }); rosters[i] = b; }
+        return { ok: true };
+      }
+      if (p0 === '/api/rosters') {
+        var vis = who.role === 'tl' ? rosters.map(function (r) { return Object.assign({}, r, { people: r.people.filter(function (x) { return x.tl_email === who.email; }) }); }) : rosters;
+        return { rosters: vis, people: people.concat([{ emp_id: 'E6182', name: 'Bharat Bhushan Shukla', email: 'bharat.bhushan@spyne.co.in' }, { emp_id: 'E6530', name: 'Himanshu Upadhyaya', email: 'himanshu.upadhyaya@spyne.co.in' }]) };
+      }
+      var m = /^\/api\/rosters\/(\w+)\/(close|reopen)$/.exec(p0);
+      if (m) { var rr = rosters.find(function (x) { return x.id === m[1]; }); rr.status = m[2] === 'close' ? 'closed' : 'draft'; rr.closed_by = who.email; rr.closed_at = new Date().toISOString(); return { ok: true }; }
+      if (p0 === '/api/settings') { Object.assign(settings, o.body); return { settings: settings }; }
+      if (p0 === '/api/sync') return { ok: true };
+      if (p0 === '/api/sheet-import') return { result: { rows: 0 } };
+      throw new Error('Not in the preview: ' + p0);
+    }
+  };
+})() : null;
+
+boot();
+})();
+</script>
+</body>
+</html>
