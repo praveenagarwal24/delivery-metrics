@@ -345,8 +345,14 @@ Spyne Delivery Metrics dashboard.
   number stays in `actual_mins` and the sync never touches the override.
 - Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
   OT minutes; status ≥ full_from Full Day, ≥ half_from Half Day, else Leave, unless set by hand.
+- Closing a team roster writes a row for every person and day of its range at once (`materialize`; no numbers until
+  read, `synced_at` NULL). Rows not approved follow later roster / TL roster changes; empty untouched rows of people
+  taken off are removed.
+- TL roster (`throughput.tl_rosters`, managers/admin only, live when saved): usual hours per TL + per-day changes
+  (`days[date][tl]` = 'off' or [start, end]). A row's Shift TL = the TL on duty when the person's shift ends
+  (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
 - Extra minutes: managers/admin only. A TL's Approve on a row whose remarks tag someone (`@name`) sends it to L2
-  (`l2 = true`, `l1_by`); a manager approves it from there. The TL's bell skips L2 rows; managers' bell counts them.
+  (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
 - After approval (or at L2) only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it
   back to pending with "Changed". The bell lists days not approved, from the day after.
 - `?demo=1` runs the page on built-in sample data (no API calls) for previews.

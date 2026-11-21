@@ -22,6 +22,11 @@
  * approves it. After approval / at L2 only managers/admin edit (the approval stays, the change is logged).
  * If Metabase's numbers change after approval the row goes back to pending, marked "changed".
  *
+ * Rows for a closed roster's whole date range are written as soon as it closes (no numbers yet: synced_at is NULL
+ * until the shift is read). Each row's Shift TL comes from the TL roster: the TL on duty when the person's shift
+ * ends (on a handover, the TL whose duty ends then). The TL roster has a usual time per TL plus per-day corrections
+ * (off, or other hours); it is live as soon as it is saved. With no TL on duty, the TL set in the team roster is used.
+ *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
  * Access: page 'throughput' in server.js — public/access-throughput.json (role admin | manager | tl).
  */
@@ -116,6 +121,10 @@ CREATE TABLE IF NOT EXISTS throughput.rosters (
   shifts jsonb NOT NULL DEFAULT '{}', team_ranges jsonb, people jsonb NOT NULL DEFAULT '[]',
   created_by text, created_at timestamptz NOT NULL DEFAULT now(), updated_by text, updated_at timestamptz NOT NULL DEFAULT now(),
   closed_by text, closed_at timestamptz);
+CREATE TABLE IF NOT EXISTS throughput.tl_rosters (
+  id serial PRIMARY KEY, from_date date NOT NULL, to_date date NOT NULL,
+  base jsonb NOT NULL DEFAULT '{}', days jsonb NOT NULL DEFAULT '{}',
+  created_by text, created_at timestamptz NOT NULL DEFAULT now(), updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS throughput.daily (
   work_date date NOT NULL, emp_id text NOT NULL, source text NOT NULL DEFAULT 'auto',
   name text, email text, team text, shift text, shift_time text, shift_start numeric, tl_email text, roster_id integer,
@@ -133,6 +142,7 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS actual_override numeric;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l2 boolean NOT NULL DEFAULT false;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_by text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_at timestamptz;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS tl_source text;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -312,8 +322,35 @@ function rosterRow(x) {
     to_date: typeof x.to_date === 'string' ? x.to_date : x.to_date.toISOString().slice(0, 10) });
 }
 
+// TL duty windows (UTC ms) around a date: [{ tl, from, to }] from the TL rosters, days date-1 .. date+1.
+async function tlDuty(db, date) {
+  const rs = (await db.query('SELECT from_date::text AS from_date, to_date::text AS to_date, base, days FROM throughput.tl_rosters WHERE from_date <= $2::date AND to_date >= $1::date',
+    [addDays(date, -1), addDays(date, 1)])).rows;
+  const out = [];
+  [addDays(date, -1), date, addDays(date, 1)].forEach(function (d) {
+    rs.forEach(function (r) {
+      if (d < r.from_date || d > r.to_date) return;
+      const day = (r.days || {})[d] || {};
+      Object.keys(Object.assign({}, r.base || {}, day)).forEach(function (tl) {
+        const t = day[tl] !== undefined ? day[tl] : (r.base || {})[tl];
+        if (!Array.isArray(t)) return;   // 'off'
+        const s = toH(t[0]); let e = toH(t[1]); if (e <= s) e += 24;
+        out.push({ tl: tl, from: istMs(d, s), to: istMs(d, e) });
+      });
+    });
+  });
+  return out;
+}
+// The TL on duty at moment ms: start < ms <= end (on a handover, the TL whose duty ends then); latest start wins.
+function tlAt(duty, ms) {
+  let best = null;
+  duty.forEach(function (w) { if (w.from < ms && ms <= w.to && (!best || w.from > best.from)) best = w; });
+  return best ? best.tl : null;
+}
+
 // [{ emp_id, name, email, team, shift, start, end, tl_email, roster_id, from, to, label }] for one date, from closed rosters.
 async function assignments(db, date, st) {
+  const duty = await tlDuty(db, date);
   const rs = (await db.query("SELECT id, from_date::text AS from_date, to_date::text AS to_date, shifts, team_ranges, people FROM throughput.rosters WHERE status = 'closed' ORDER BY closed_at DESC")).rows;
   const people = new Map((await db.query('SELECT emp_id, name, email FROM throughput.people')).rows.map(function (x) { return [x.emp_id, x]; }));
   const out = new Map();
@@ -326,14 +363,43 @@ async function assignments(db, date, st) {
       const who = people.get(p.emp_id);
       if (!t || !who) return;
       const s = toH(t[0]); let e = toH(t[1]); if (e <= s) e += 24;
+      const onDuty = tlAt(duty, istMs(date, e));
       out.set(p.emp_id, {
-        emp_id: p.emp_id, name: who.name, email: who.email, team: p.team, shift: p.shift, tl_email: p.tl_email, roster_id: r.id,
+        emp_id: p.emp_id, name: who.name, email: who.email, team: p.team, shift: p.shift, roster_id: r.id,
+        tl_email: onDuty || p.tl_email, tl_source: onDuty ? 'tl-roster' : 'team-roster',
         start: s, end: e, label: t12(t[0]) + ' – ' + t12(t[1]),
         from: istMs(date, s - st.buffer_before), to: istMs(date, e + st.buffer_after), shiftEnd: istMs(date, e)
       });
     });
   });
   return Array.from(out.values());
+}
+
+/* ---------- rows ahead of time ---------- */
+
+// Write a row (no numbers yet) for everyone in a closed roster on each date; rows not approved follow roster / TL
+// roster changes; untouched empty rows of people no longer on the roster are removed. Approved rows stay as they are.
+async function materialize(db, dates, st, who) {
+  let made = 0, moved = 0, dropped = 0;
+  for (const date of dates) {
+    if (date < st.auto_from) continue;
+    const asg = await assignments(db, date, st);
+    const ids = asg.map(function (a) { return a.emp_id; });
+    for (const a of asg) {
+      const v = [date, a.emp_id, a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source];
+      const r = await db.query(
+        'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source) ' +
+        'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (work_date, emp_id) DO UPDATE SET name = $3, email = $4, team = $5, shift = $6, shift_time = $7, ' +
+        "shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12, tl_source = $13 WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
+        'AND (throughput.daily.tl_email IS DISTINCT FROM $9 OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11) ' +
+        'RETURNING (xmax = 0) AS inserted', v);
+      if (r.rows[0]) { if (r.rows[0].inserted) made++; else moved++; }
+    }
+    const d = await db.query("DELETE FROM throughput.daily WHERE work_date = $1 AND source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NULL AND updated_by IS NULL AND NOT (emp_id = ANY($2::text[]))", [date, ids]);
+    dropped += d.rowCount;
+  }
+  if (made || moved || dropped) console.log('[throughput] rows ahead (' + who + '): ' + made + ' new, ' + moved + ' updated, ' + dropped + ' removed');
+  return { made: made, moved: moved, dropped: dropped };
 }
 
 /* ---------- sync ---------- */
@@ -361,11 +427,11 @@ async function syncDate(config, live, client, date, st, only, who) {
       v.actual_mins = r1(MIN_FIELDS.reduce(function (s, k) { return s + (t[k] || 0); }, 0));
       const old = existing.get(a.emp_id);
       if (old && old.source === 'sheet') continue;   // the old sheet's rows stay as they were
-      const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to)];
+      const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source];
       if (!old) {
         await client.query(
-          'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, ' +
-          METRICS.join(', ') + ', synced_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,' + METRICS.map(function (_, i) { return '$' + (i + 13); }).join(',') + ', now()) ON CONFLICT DO NOTHING',
+          'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source, ' +
+          METRICS.join(', ') + ', synced_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,' + METRICS.map(function (_, i) { return '$' + (i + 14); }).join(',') + ', now()) ON CONFLICT DO NOTHING',
           [date, a.emp_id].concat(roster, METRICS.map(function (k) { return v[k]; })));
         created++;
         continue;
@@ -374,13 +440,13 @@ async function syncDate(config, live, client, date, st, only, who) {
       METRICS.forEach(function (k) { if (Math.abs(Number(old[k]) - v[k]) > 0.05) diff[k] = [Number(old[k]), v[k]]; });
       // An unapproved row follows the roster (shift / TL changes); an approved one keeps what was approved.
       const locked = old.approved || old.l2;
-      const setRoster = locked ? '' : ', name = $3, email = $4, team = $5, shift = $6, shift_time = $7, shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12';
+      const setRoster = locked ? '' : ', name = $3, email = $4, team = $5, shift = $6, shift_time = $7, shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12, tl_source = $13';
       if (!Object.keys(diff).length) {
         await client.query('UPDATE throughput.daily SET synced_at = now()' + setRoster + ' WHERE work_date = $1 AND emp_id = $2', [date, a.emp_id].concat(locked ? [] : roster));
         continue;
       }
       const reopen = old.approved || old.l2;
-      const base = locked ? 3 : 13;
+      const base = locked ? 3 : 14;
       await client.query('UPDATE throughput.daily SET ' + METRICS.map(function (k, i) { return k + ' = $' + (i + base); }).join(', ') + ', synced_at = now()' + setRoster +
         (reopen ? ', approved = false, approved_by = NULL, approved_at = NULL, l2 = false, data_changed = true' : '') + ' WHERE work_date = $1 AND emp_id = $2',
         [date, a.emp_id].concat(locked ? [] : roster, METRICS.map(function (k) { return v[k]; })));
@@ -479,7 +545,7 @@ function rowOut(r, st) {
     actual_mins: r.actual_override != null ? Number(r.actual_override) : Number(r.actual_mins), actual_metabase: Number(r.actual_mins),
     actual_override: r.actual_override == null ? null : Number(r.actual_override), extra_mins: Number(r.extra_mins), ot_override: r.ot_override == null ? null : Number(r.ot_override),
     status_override: r.status_override, remarks: r.remarks || '', approved: r.approved, approved_by: r.approved_by, approved_at: r.approved_at,
-    l2: !!r.l2, l1_by: r.l1_by, l1_at: r.l1_at,
+    l2: !!r.l2, l1_by: r.l1_by, l1_at: r.l1_at, tl_source: r.tl_source, read: r.source === 'sheet' || !!r.synced_at,
     data_changed: r.data_changed, synced_at: r.synced_at, updated_by: r.updated_by, updated_at: r.updated_at,
     in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now()
   };
@@ -621,16 +687,17 @@ function mount(app, config, deps) {
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'approve')(e); } finally { client.release(); }
   });
 
-  // Days with rows not approved yet, shown from the day after (the bell). TL: own team.
+  // Days with rows not approved yet, shown from the day after (the bell). TL: own team, L2 rows included
+  // (a day stays pending for the TL until the manager approves it).
   app.get(BASE + '/api/pending', function (req, res) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
     const args = [todayIst()];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
-    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND NOT l2 AND lower(tl_email) = $2'; }
+    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
     ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
       ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args)
-      .then(function (r) { res.json({ days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: isMgr(ctx.role) ? x.l2 : 0, tls: isMgr(ctx.role) ? x.tls : null }; }) }); })
+      .then(function (r) { res.json({ days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }) }); })
       .catch(fail(res, 'pending'));
   });
 
@@ -750,10 +817,12 @@ function mount(app, config, deps) {
       }
       await ctx.p.query("UPDATE throughput.rosters SET status = 'closed', closed_by = $2, closed_at = now() WHERE id = $1", [r.id, ctx.email]);
       await audit(ctx.p, ctx.email, null, null, 'roster close', { id: r.id, from: r.from_date, to: r.to_date });
-      // read the days of it that have already started
+      // rows for the whole range now; then read the days that have already started
+      const st = await getSettings(ctx.p);
+      const made = await materialize(ctx.p, dateList(r.from_date, r.to_date, 62), st, ctx.email);
       const t = todayIst();
       if (live.configured(config) && r.from_date <= t) enqueue(config, live, { dates: dateList(r.from_date > addDays(t, -6) ? r.from_date : addDays(t, -6), r.to_date < t ? r.to_date : t, 7), who: ctx.email, why: 'roster closed' });
-      res.json({ ok: true });
+      res.json({ ok: true, rows: made });
     } catch (e) { fail(res, 'roster close')(e); }
   });
 
@@ -766,6 +835,70 @@ function mount(app, config, deps) {
       await audit(ctx.p, ctx.email, null, null, 'roster reopen', { id: Number(req.params.id) });
       res.json({ ok: true });
     } catch (e) { fail(res, 'roster reopen')(e); }
+  });
+
+  /* ----- TL roster: usual time per TL + per-day corrections (managers); live as soon as it is saved ----- */
+
+  app.get(BASE + '/api/tl-rosters', function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const ctx = need(req, res); if (!ctx) return;
+    ctx.p.query('SELECT id, from_date::text AS from_date, to_date::text AS to_date, base, days, updated_by, updated_at FROM throughput.tl_rosters ORDER BY from_date DESC LIMIT 60')
+      .then(function (r) { res.json({ rosters: r.rows.map(function (x) { return { id: String(x.id), from: x.from_date, to: x.to_date, base: x.base, days: x.days, updated_by: x.updated_by, updated_at: x.updated_at }; }) }); })
+      .catch(fail(res, 'tl rosters'));
+  });
+
+  app.put(BASE + '/api/tl-rosters', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can change the TL roster.' });
+    const b = req.body || {};
+    if (!DATE_RE.test(String(b.from || '')) || !DATE_RE.test(String(b.to || '')) || b.from > b.to) return res.status(400).json({ error: 'Pick a From date on or before the To date.' });
+    if (dateList(b.from, b.to, 93).length > 92) return res.status(400).json({ error: 'A TL roster can cover at most 92 days.' });
+    const okT = function (v) { return Array.isArray(v) && TIME_RE.test(v[0]) && TIME_RE.test(v[1]) && v[0] !== v[1]; };
+    const base = {}, days = {};
+    for (const tl of Object.keys(b.base || {})) {
+      if (ROLES.get(tl) !== 'tl' && !isMgr(ROLES.get(tl))) return res.status(400).json({ error: tl + ' is not on the page as a TL or manager.' });
+      if (!okT(b.base[tl])) return res.status(400).json({ error: 'Usual time for ' + tl + ' must be HH:MM – HH:MM.' });
+      base[tl] = [b.base[tl][0], b.base[tl][1]];
+    }
+    for (const d of Object.keys(b.days || {})) {
+      if (!DATE_RE.test(d) || d < b.from || d > b.to) continue;
+      for (const tl of Object.keys(b.days[d] || {})) {
+        const v = b.days[d][tl];
+        if (v === 'off' || okT(v)) { days[d] = days[d] || {}; days[d][tl] = v === 'off' ? 'off' : [v[0], v[1]]; }
+      }
+    }
+    try {
+      const clash = (await ctx.p.query('SELECT from_date::text AS f, to_date::text AS t FROM throughput.tl_rosters WHERE id <> $1 AND from_date <= $3::date AND to_date >= $2::date', [Number(b.id) || 0, b.from, b.to])).rows[0];
+      if (clash) return res.status(409).json({ error: 'Another TL roster already covers ' + clash.f + ' – ' + clash.t + '. Change the dates so they do not overlap.' });
+      let old = null;
+      if (b.id) {
+        old = (await ctx.p.query('SELECT from_date::text AS from_date, to_date::text AS to_date FROM throughput.tl_rosters WHERE id = $1', [Number(b.id)])).rows[0];
+        if (!old) return res.status(404).json({ error: 'TL roster not found.' });
+        await ctx.p.query('UPDATE throughput.tl_rosters SET from_date = $2, to_date = $3, base = $4, days = $5, updated_by = $6, updated_at = now() WHERE id = $1',
+          [Number(b.id), b.from, b.to, JSON.stringify(base), JSON.stringify(days), ctx.email]);
+      } else {
+        await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, base, days, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)',
+          [b.from, b.to, JSON.stringify(base), JSON.stringify(days), ctx.email]);
+      }
+      await audit(ctx.p, ctx.email, null, null, b.id ? 'tl roster edit' : 'tl roster create', { from: b.from, to: b.to, tls: Object.keys(base).length, days: Object.keys(days).length });
+      // move the Shift TL on rows not approved yet (a day either side: night shifts end the next morning)
+      const lo = old && old.from_date < b.from ? old.from_date : b.from, hi = old && old.to_date > b.to ? old.to_date : b.to;
+      const st = await getSettings(ctx.p);
+      const moved = await materialize(ctx.p, dateList(addDays(lo, -1), addDays(hi, 1), 95), st, ctx.email);
+      res.json({ ok: true, rows: moved });
+    } catch (e) { fail(res, 'tl roster put')(e); }
+  });
+
+  app.delete(BASE + '/api/tl-rosters/:id', async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can change the TL roster.' });
+    try {
+      const r = (await ctx.p.query('DELETE FROM throughput.tl_rosters WHERE id = $1 RETURNING from_date::text AS f, to_date::text AS t', [Number(req.params.id)])).rows[0];
+      if (!r) return res.status(404).json({ error: 'TL roster not found.' });
+      await audit(ctx.p, ctx.email, null, null, 'tl roster delete', r);
+      await materialize(ctx.p, dateList(addDays(r.f, -1), addDays(r.t, 1), 95), await getSettings(ctx.p), ctx.email);
+      res.json({ ok: true });
+    } catch (e) { fail(res, 'tl roster delete')(e); }
   });
 
   /* ----- settings, refresh, sheet ----- */
@@ -835,4 +968,4 @@ function start(config, live) {
   });
 }
 
-module.exports = { mount: mount, start: start, BASE: BASE, _test: { windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
+module.exports = { mount: mount, start: start, BASE: BASE, _test: { tlAt: tlAt, windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
