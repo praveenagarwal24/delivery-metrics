@@ -33,6 +33,7 @@ const guidelines = require('./guidelines');
 const efficiency = require('./efficiency');
 const vinassignTokens = require('./vinassign_tokens');
 const production = require('./production');
+const throughput = require('./throughput');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -125,7 +126,8 @@ const PAGES = {
   qc:      { file: 'access-qc.json',      failOpen: false },
   vinassign:      { file: 'access-vinassign.json',       failOpen: false }, // /vin-assign — approved users (focused flow)
   vinassignadmin: { file: 'access-vinassign-admin.json', failOpen: false }, // /vin-assign-admin — admins (full dashboard)
-  production:     { file: 'access-production.json',      failOpen: false }  // /production-dashboard (+ runtime-approved, production.js)
+  production:     { file: 'access-production.json',      failOpen: false }, // /production-dashboard (+ runtime-approved, production.js)
+  throughput:     { file: null,                          failOpen: false }  // /throughput: roles in RDS + THROUGHPUT_ADMINS (throughput.allowed)
 };
 // Who may approve/deny/grant/revoke /production-dashboard access (read once at startup).
 const PRODUCTION_ADMINS = (function () {
@@ -175,7 +177,7 @@ function refreshApprovedProduction() {
 // Load each page's list once at startup (as today). page -> Set<email> | null.
 const PAGE_EMAILS = {};
 Object.keys(PAGES).forEach(function (page) {
-  PAGE_EMAILS[page] = ENFORCE_ACCESS_LIST ? loadEmailSet(PAGES[page].file) : null;
+  PAGE_EMAILS[page] = ENFORCE_ACCESS_LIST && PAGES[page].file ? loadEmailSet(PAGES[page].file) : null;
   const set = PAGE_EMAILS[page];
   console.log('[auth] ' + page + ' access: ' + (set
     ? set.size + ' approved addresses (enforced)'
@@ -198,6 +200,7 @@ if (HAS_CROSS_DOMAIN_ALLOWED) console.log('[auth] cross-domain approved email pr
 function pageForPath(p) {
   if (p.indexOf('/qc_team_performance') === 0) return 'qc';
   if (p.indexOf('/production-dashboard') === 0) return 'production';
+  if (p === throughput.BASE || p.indexOf(throughput.BASE + '/') === 0) return 'throughput';
   if (p.indexOf('/vin-assign-admin') === 0) return 'vinassignadmin';  // check before /vin-assign (prefix)
   if (p.indexOf('/vin-assign') === 0) return 'vinassign';
   return p.indexOf('/catalog-dashboard') === 0 ? 'catalog' : 'main';
@@ -209,6 +212,7 @@ function emailAllowedForPage(email, page) {
   // Runtime-approved users (request->approve flow) can open /vin-assign.
   if (page === 'vinassign' && email && APPROVED_VINASSIGN.has(String(email).toLowerCase())) return true;
   if (page === 'production' && email && (APPROVED_PRODUCTION.has(String(email).toLowerCase()) || PRODUCTION_ADMINS.has(String(email).toLowerCase()))) return true;
+  if (page === 'throughput') return throughput.allowed(email);
   const set = PAGE_EMAILS[page];
   if (set) return set.has(email);
   return !!(PAGES[page] && PAGES[page].failOpen); // no list loaded -> page's fallback
@@ -228,6 +232,7 @@ function firstAllowedPath(email) {
   if (emailAllowedForPage(email, 'vinassign')) return '/vin-assign';
   if (emailAllowedForPage(email, 'vinassignadmin')) return '/vin-assign-admin';
   if (emailAllowedForPage(email, 'production')) return '/production-dashboard';
+  if (emailAllowedForPage(email, 'throughput')) return throughput.BASE;
   return '/';
 }
 
@@ -407,6 +412,7 @@ app.use(function requireAuth(req, res, next) {
   // the guidelines / efficiency pages' own requests get a 401 (the page reloads into sign-in), not a redirect
   if (req.path.indexOf(guidelines.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   if (req.path.indexOf(efficiency.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
+  if (req.path.indexOf(throughput.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   // Remember where they were headed so the callback can send them back.
   if (req.method === 'GET') req.session.returnTo = req.originalUrl;
   return res.redirect('/api/auth/login');
@@ -576,6 +582,7 @@ function deniedHtml(email, page, links) {
     : page === 'vinassignadmin' ? 'the VIN Assign admin dashboard'
     : page === 'qc' ? 'the QC Team Performance page'
     : page === 'production' ? 'the Production Dashboard'
+    : page === 'throughput' ? 'the Production Throughput page'
     : page === 'catalog' ? 'the Catalog dashboard' : 'this page';
   var head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>Access needed</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">'
@@ -648,7 +655,7 @@ app.use(function requirePageAccess(req, res, next) {
   if (req.method === 'GET' && req.accepts('html')) {
     const links = Object.keys(PAGES)
       .filter(function (pg) { return emailAllowedForPage(email, pg); })
-      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : pg === 'vinassignadmin' ? '/vin-assign-admin' : pg === 'production' ? '/production-dashboard' : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
+      .map(function (pg) { var href = pg === 'main' ? '/' : pg === 'qc' ? '/qc_team_performance' : pg === 'vinassign' ? '/vin-assign' : pg === 'vinassignadmin' ? '/vin-assign-admin' : pg === 'production' ? '/production-dashboard' : pg === 'throughput' ? throughput.BASE : '/' + pg + '-dashboard'; return '<a href="' + href + '">' + pg + '</a>'; })
       .join(' · ');
     return res.status(403).send(deniedHtml(email, page, links));
   }
@@ -775,6 +782,9 @@ production.mount(app, config, {
   }
 });
 
+/* ----- /throughput: daily work log + roster + approvals, RDS schema throughput (throughput.js) ----- */
+throughput.mount(app, config, { live: live });
+
 /* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
 
 dm360.mount(app, config);
@@ -894,4 +904,5 @@ app.listen(PORT, '0.0.0.0', function () {
   live.start(config);
   startQcRefresh(config);
   guidelines.start(config);
+  throughput.start(config, live);
 });

@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Production Throughput</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+/* Layout: one working sheet — filters, a summary strip, then the day log table; Roster and Settings as tabs. */
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1b2130;--mut:#667085;--line:#e2e5eb;--acc:#3b5bdb;--accbg:#e8edff;
+ --g:#16794c;--gbg:#e3f6ec;--r:#b42318;--rbg:#fde8e6;--a:#9a5b00;--abg:#fff1d6;--b:#1d4ed8;--bbg:#e3ecff;--p:#6d28d9;--pbg:#efe7ff;--n:#475467;--nbg:#eceff3;
+ --t-img:#0e7490;--t-img-bg:#dff4f8;--t-360:#7c3aed;--t-360-bg:#efe7ff;--t-ap:#b45309;--t-ap-bg:#fdefd9;--t-vid:#be185d;--t-vid-bg:#fce4ef;
+ --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1218;--card:#171b24;--ink:#e6e9f0;--mut:#98a2b3;--line:#283040;--acc:#8ea6ff;--accbg:#1b2650;
+ --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36;
+ --t-img:#67d4ea;--t-img-bg:#0f2f37;--t-360:#c4a5ff;--t-360-bg:#2a1a4d;--t-ap:#f5b05a;--t-ap-bg:#36240c;--t-vid:#f58bbd;--t-vid-bg:#3b1328;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1218;--card:#171b24;--ink:#e6e9f0;--mut:#98a2b3;--line:#283040;--acc:#8ea6ff;--accbg:#1b2650;
+ --g:#5fd39a;--gbg:#12301f;--r:#ff8d84;--rbg:#3a1714;--a:#f5c15a;--abg:#33270c;--b:#8fb0ff;--bbg:#15264d;--p:#c4a5ff;--pbg:#2a1a4d;--n:#b4bcc9;--nbg:#242a36;
+ --t-img:#67d4ea;--t-img-bg:#0f2f37;--t-360:#c4a5ff;--t-360-bg:#2a1a4d;--t-ap:#f5b05a;--t-ap-bg:#36240c;--t-vid:#f58bbd;--t-vid-bg:#3b1328;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{overflow-x:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{min-width:0;max-width:1480px;margin:0 auto;padding-block:18px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.demo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--abg);color:var(--a);border:1px solid color-mix(in srgb,var(--a) 30%,transparent);border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:13px}
+.demo b{font-weight:650}.demo .sp{flex:1}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+h1{font-size:21px;margin:0;text-wrap:balance}.sub{color:var(--mut);font-size:13px}
+.who{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.role{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--accbg);color:var(--acc)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.tab[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
+.tab .cnt{font-size:11px;background:var(--nbg);color:var(--n);border-radius:999px;padding:1px 7px;margin-left:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:120px}.f label{font-size:11.5px;color:var(--mut);letter-spacing:.02em}
+.f.grow{flex:1;min-width:160px}
+input,select,textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;min-height:36px}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 13px;font:inherit;font-weight:600;cursor:pointer;min-height:36px;white-space:nowrap}
+:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip){color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}}
+:root[data-theme=dark] button:not(.ghost):not(.tab):not(.chip):not(.ok){color:#0f1218}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+button.sm{min-height:28px;padding:3px 10px;font-size:12.5px}
+button[disabled]{opacity:.5;cursor:not-allowed}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums;font-weight:650}.kpi span{font-size:12px;color:var(--mut)}
+.kpi.on{outline:2px solid var(--acc)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--mut)}
+.bar .sp{flex:1}
+.tw{overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:12px;background:var(--card);max-height:68vh}
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
+thead th{position:sticky;top:0;background:var(--card);font-size:11.5px;color:var(--mut);font-weight:600;z-index:2}
+thead tr.grp th{top:0;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;text-align:center;border-bottom:0;padding-bottom:0}
+thead tr.cols th{top:22px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.z{color:color-mix(in srgb,var(--mut) 55%,transparent)}
+td.k{font-weight:650}
+tbody tr:hover td{background:color-mix(in srgb,var(--acc) 5%,var(--card))}
+tr.sheet td{background:color-mix(in srgb,var(--nbg) 55%,var(--card))}
+tr.live td:first-child{box-shadow:inset 3px 0 0 var(--a)}
+.wgrp{background:color-mix(in srgb,var(--accbg) 50%,var(--card))!important}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.s-full{background:var(--gbg);color:var(--g)}.s-half{background:var(--abg);color:var(--a)}.s-leave{background:var(--bbg);color:var(--b)}
+.s-absent{background:var(--rbg);color:var(--r)}.s-holiday{background:var(--pbg);color:var(--p)}.s-weekoff{background:var(--nbg);color:var(--n)}
+.t-img{background:var(--t-img-bg);color:var(--t-img)}.t-360{background:var(--t-360-bg);color:var(--t-360)}.t-ap{background:var(--t-ap-bg);color:var(--t-ap)}.t-vid{background:var(--t-vid-bg);color:var(--t-vid)}
+.tag{font-size:11px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.tag.chg{color:var(--r);border-color:color-mix(in srgb,var(--r) 40%,transparent);background:var(--rbg)}
+.cell-in{width:72px;min-height:30px;padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums}
+.cell-sel{min-height:30px;padding:2px 6px}
+.cell-rm{width:190px;min-height:30px;padding:3px 7px}
+.fz{position:sticky;background:var(--card);z-index:1}
+thead th.fz{z-index:4}
+.fz.last{box-shadow:6px 0 6px -6px color-mix(in srgb,var(--ink) 35%,transparent)}
+tbody tr:hover td.fz{background:color-mix(in srgb,var(--acc) 5%,var(--card))}
+tr.sheet td.fz{background:color-mix(in srgb,var(--nbg) 55%,var(--card))}
+select.cell-sel{font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid transparent}
+select.s-full{background:var(--gbg);color:var(--g)}select.s-half{background:var(--abg);color:var(--a)}select.s-leave{background:var(--bbg);color:var(--b)}
+select.s-absent{background:var(--rbg);color:var(--r)}select.s-holiday{background:var(--pbg);color:var(--p)}select.s-weekoff{background:var(--nbg);color:var(--n)}
+select.cell-sel option{background:var(--card);color:var(--ink)}
+.bellw{position:relative}
+.bell{position:relative;background:transparent;border:1px solid var(--line);color:var(--ink);min-height:34px;padding:4px 10px;font-weight:500}
+.bell svg{width:17px;height:17px;vertical-align:-3px}
+.bell .bd{position:absolute;top:-7px;right:-7px;background:var(--r);color:#fff;border-radius:999px;font-size:11px;font-weight:700;min-width:19px;height:19px;line-height:19px;padding:0 5px;text-align:center}
+.npanel{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);z-index:30;padding:10px;display:flex;flex-direction:column;gap:6px}
+.npanel h4{margin:2px 4px 4px;font-size:13px}
+.nitem{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto;width:100%}
+.nitem b{color:var(--ink)}.nitem .nc{font-weight:700;white-space:nowrap}
+.nitem .nt{grid-column:1 / -1;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nempty{color:var(--mut);font-size:13px;padding:6px 4px}
+.okd{color:var(--g);font-size:12.5px;font-weight:600}
+.okd small{display:block;color:var(--mut);font-weight:400;font-size:11px}
+.mut{color:var(--mut)}.err{color:var(--r)}
+.msg{padding:18px;color:var(--mut);text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+/* roster */
+.rgrid{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;align-items:start}
+@media (max-width:820px){.rgrid{grid-template-columns:1fr}}
+.rlist{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ritem{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;color:var(--ink);font:inherit}
+.ritem.on{outline:2px solid var(--acc)}
+.ritem .rt{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:650}
+.ritem .rd{font-size:12.5px;color:var(--mut);margin-top:3px}
+.rmain{min-width:0;display:flex;flex-direction:column;gap:12px}
+.rhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.rhead h2{font-size:17px;margin:0}
+.team{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.team>header{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:650}
+.shifts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(160px,1fr);overflow-x:auto}
+.sh{border-right:1px solid var(--line);min-width:150px;display:flex;flex-direction:column}
+.sh:last-child{border-right:0}
+.sh .sn{padding:8px 10px 2px;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+.sh .st{padding:10px 10px 4px;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.sh .sw{padding:0 10px 8px;font-size:11.5px;color:var(--mut);border-bottom:1px dashed var(--line)}
+.sh .ppl{display:flex;flex-direction:column;gap:5px;padding:8px 10px 10px;flex:1}
+.sh.empty .st{color:var(--mut);font-weight:400}
+.chip{display:flex;justify-content:space-between;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:4px 8px;font:inherit;font-size:13px;cursor:pointer;text-align:left;min-height:30px}
+.chip small{color:var(--mut);font-size:11px}
+.chip:hover{border-color:var(--acc)}
+.add{border:1px dashed var(--line);background:transparent;color:var(--mut);font-weight:500;font-size:12.5px;min-height:30px;padding:3px 8px}
+.bar [aria-pressed=true]{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
+.note{font-size:12.5px;color:var(--mut);line-height:1.5}
+.dlg{position:fixed;inset:0;background:color-mix(in srgb,#000 40%,transparent);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.dlg .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(440px,100%);display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto}
+.dlg h3{margin:0;font-size:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.hist{font-size:12.5px;display:flex;flex-direction:column;gap:8px}
+.hist div{border-left:2px solid var(--line);padding-left:9px}
+.set{display:grid;gap:14px;max-width:720px}
+.toast{position:fixed;bottom:max(16px,env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:13px;z-index:60}
+@media (prefers-reduced-motion:no-preference){.toast{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="demo" id="demo" hidden>
+    <b>Preview with sample data.</b> Numbers and dates are examples, nothing is saved.
+    <span class="sp"></span>
+    <label for="asRole">View as</label>
+    <select id="asRole"></select>
+  </div>
+
+  <div class="top">
+    <div>
+      <h1>Production Throughput</h1>
+      <div class="sub" id="sub">Loading…</div>
+    </div>
+    <div class="who"><span id="who" class="who"></span>
+      <div class="bellw" id="bellw" hidden><button class="bell" id="bell" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Days waiting for approval" title="Days not approved yet">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5a5 5 0 0 0-5 5v3.2L3.6 13.4a.8.8 0 0 0 .7 1.2h11.4a.8.8 0 0 0 .7-1.2L15 10.7V7.5a5 5 0 0 0-5-5Zm-2 13.2a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="bd" id="bellN" hidden></span></button>
+        <div class="npanel" id="npanel" hidden></div></div></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-log" aria-selected="true" data-v="log">Daily log<span class="cnt" id="cnt-pend" hidden></span></button>
+    <button class="tab" role="tab" id="tab-roster" aria-selected="false" data-v="roster">Roster</button>
+    <button class="tab" role="tab" id="tab-settings" aria-selected="false" data-v="settings" hidden>Settings</button>
+  </div>
+
+  <!-- ================= Daily log ================= -->
+  <section id="v-log">
+    <div class="card filters">
+      <div class="f"><label for="from">From</label><input type="date" id="from"></div>
+      <div class="f"><label for="to">To</label><input type="date" id="to"></div>
+      <div class="f"><label for="fTl">Shift TL</label><select id="fTl"><option value="">All TLs</option></select></div>
+      <div class="f"><label for="fTeam">Team</label><select id="fTeam"><option value="">All teams</option></select></div>
+      <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
+      <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
+      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
+      <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name or EMP ID"></div>
+      <button class="ghost" id="csv" type="button">Download CSV</button>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="bar">
+      <span id="count"></span>
+      <span class="sp"></span>
+      <span id="syncInfo"></span>
+      <button class="ghost sm" id="syncBtn" type="button" title="Read the latest numbers from Metabase for the dates shown">&#8635; Refresh</button>
+      <button class="sm" id="apprSel" type="button" disabled>Approve selected</button>
+    </div>
+    <div class="tw" id="tw"><div class="msg">Loading…</div></div>
+    <div class="legend">
+      <span><i style="background:var(--nbg)"></i>From the old Google Sheet (kept as it was, read-only)</span>
+      <span><i style="background:var(--a)"></i>Shift day not finished yet, numbers still growing</span>
+      <span>Actual Working can be typed over when someone worked outside the window; the Metabase number stays under it.</span>
+      <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Each shift updates 10 min before it ends and once more when the buffer ends.</span>
+    </div>
+  </section>
+
+  <!-- ================= Roster ================= -->
+  <section id="v-roster" hidden>
+    <div class="bar" role="tablist" style="margin-bottom:12px">
+      <button class="ghost sm" id="rvTeam" type="button" aria-pressed="true">Team roster</button>
+      <button class="ghost sm" id="rvTl" type="button" aria-pressed="false">TL roster</button>
+      <span class="note" id="rvNote">Who works which shift time, for a date range.</span>
+    </div>
+    <div class="rgrid" id="teamRoster">
+      <div class="rlist">
+        <button id="newRoster" type="button" hidden>+ New roster</button>
+        <div id="rlist"></div>
+      </div>
+      <div class="rmain" id="rmain"></div>
+    </div>
+    <div class="rgrid" id="tlRoster" hidden>
+      <div class="rlist">
+        <button id="newTlr" type="button" hidden>+ New TL roster</button>
+        <div id="tlist"></div>
+      </div>
+      <div class="rmain" id="tmain"></div>
+    </div>
+  </section>
+
+  <!-- ================= Settings ================= -->
+  <section id="v-settings" hidden>
+    <div class="card set">
+      <div class="row2">
+        <div class="f"><label for="bufB">Buffer before shift start (hours)</label><input id="bufB" type="number" min="0" max="4" step="0.5"></div>
+        <div class="f"><label for="bufA">Buffer after shift end (hours)</label><input id="bufA" type="number" min="0" max="4" step="0.5"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sFull">Full Day from (minutes)</label><input id="sFull" type="number" min="0"></div>
+        <div class="f"><label for="sHalf">Half Day from (minutes)</label><input id="sHalf" type="number" min="0"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sDay">Working day (minutes, OT starts after)</label><input id="sDay" type="number" min="0"></div>
+        <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
+      </div>
+      <div class="row2">
+        <div class="f"><label for="sCut">Auto data starts on</label><input id="sCut" type="date" disabled></div>
+        <div class="f"><label for="sheetBtn">Old data (before the start date)</label><button class="ghost" id="sheetBtn" type="button">Re-import from the Google Sheet</button></div>
+      </div>
+      <p class="note">Below the Half Day mark the day shows as Leave. TLs and managers can still change any day's status by hand.
+        Days before the start date stay exactly as they were in the Google Sheet.</p>
+      <div class="acts"><button id="saveSet" type="button">Save settings</button></div>
+    </div>
+    <div class="card set" id="accessCard" hidden style="margin-top:14px">
+      <div class="rhead"><div><h2 style="font-size:16px;margin:0">Access</h2><div class="note">Who can open this page. Admins come from the server settings; add managers and TLs here.</div></div>
+        <div class="acts"><button id="addAccess" type="button">+ Add manager or TL</button></div></div>
+      <div class="tw" id="accessList" style="max-height:none"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+'use strict';
+var BASE = '/throughput';
+var DEMO = !!window.TP_DEMO;
+var TEAMS = { images: { label: 'Images', cls: 't-img' }, '360': { label: '360', cls: 't-360' }, autopix: { label: 'Autopix', cls: 't-ap' }, video: { label: 'Video', cls: 't-vid' } };
+var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
+var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
+var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
+var STATUS_CLS = { 'Not read yet': 's-weekoff', 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
+var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2 (manager)
+var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
+var NAMES = {};       // everyone with a role (admins too)
+
+var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null };
+var $ = function (id) { return document.getElementById(id); };
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function n0(v) { return v ? Math.round(v).toLocaleString('en-IN') : ''; }
+function n1(v) { return v ? (Math.round(v * 10) / 10).toFixed(1) : ''; }
+function addDays(d, k) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); }
+function fmtDate(d) { var x = new Date(d + 'T00:00:00Z'); return x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }); }
+function dow(d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }); }
+function tlName(e) { return NAMES[e] || TL_NAMES[e] || (e ? String(e).split('@')[0] : ''); }
+function isMgr() { return S.me && (S.me.role === 'admin' || S.me.role === 'manager'); }
+function toast(m) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+function hm(h) { var hh = Math.floor(h), mm = Math.round((h - hh) * 60); return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); }
+function t12(s) { var p = s.split(':'), h = +p[0], m = p[1]; return ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+function toH(s) { var p = s.split(':'); return +p[0] + (+p[1]) / 60; }
+
+/* ---------- data access: real API, or the in-page sample in preview ---------- */
+function api(path, opts) {
+  if (DEMO) return Promise.resolve(Mock.handle(path, opts || {}));
+  opts = opts || {};
+  return fetch(BASE + path, { method: opts.method || 'GET', headers: opts.body ? { 'Content-Type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: 'same-origin' })
+    .then(function (r) {
+      if (r.status === 401) { location.reload(); throw new Error('Signed out'); }
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+    });
+}
+
+/* ---------- derived numbers (same rules as the server) ---------- */
+function derive(r) {
+  var st = S.me.settings;
+  if (r.source === 'sheet' && !r.sheet_edited) return r;   // old sheet rows: shown exactly as entered until a manager edits one
+  if (r.actual_metabase == null) r.actual_metabase = r.actual_mins;
+  r.actual_mins = r.actual_override != null ? r.actual_override : r.actual_metabase;
+  var total = (r.actual_mins || 0) + (r.extra_mins || 0);
+  var auto = r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
+  var status = r.status_override || auto;
+  var off = status === 'Holiday' || status === 'Week Off';
+  var wo = off ? 0 : Math.min(total, st.day_mins);
+  var ot = r.ot_override != null ? r.ot_override : (off ? total : Math.max(0, total - st.day_mins));
+  r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
+  return r;
+}
+
+/* ---------- boot ---------- */
+function boot() {
+  if (DEMO && !$('asRole').length) {
+    $('demo').hidden = false;
+    (window.TP_DEMO_AS || []).forEach(function (a) { var o = document.createElement('option'); o.value = a[0] + '|' + a[1]; o.textContent = a[2]; $('asRole').appendChild(o); });
+  }
+  api('/api/me').then(function (me) {
+    S.me = me;
+    TL_NAMES = {}; NAMES = {};
+    (me.staff || []).forEach(function (u) { NAMES[u.email] = u.name; if (u.role === 'tl' || u.role === 'manager') TL_NAMES[u.email] = u.name; });
+    $('who').innerHTML = '<span>' + esc(me.email) + '</span><span class="role">' + esc(me.role === 'tl' ? 'Shift TL' : me.role) + '</span>';
+    $('tab-settings').hidden = !isMgr();
+    $('newRoster').hidden = !isMgr() && me.role !== 'tl';
+    $('lgBuf').textContent = me.settings.buffer_before + ' h'; $('lgBuf2').textContent = me.settings.buffer_after + ' h';
+    $('sub').textContent = me.role === 'tl' ? 'Your team: ' + tlName(me.email) + '. Check each day, fix status or remarks, then approve.'
+      : 'Daily work per person from Metabase dashboard 1093 (Efficiency), by roster shift. Old days come from the Google Sheet.';
+    fillFilters();
+    if (!$('from').value) { $('to').value = me.today; $('from').value = addDays(me.today, -6); }
+    loadRows(); loadRosters().then(loadAccess); loadTlRosters(); loadPending();
+    $('newTlr').hidden = !isMgr();
+    $('syncInfo').textContent = (me.lastSynced ? 'Updated ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
+    var st = me.settings;
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
+  }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function fillFilters() {
+  var tl = $('fTl'); tl.length = 1;
+  Object.keys(TL_NAMES).forEach(function (e) { if (S.me.role === 'tl' && e !== S.me.email) return; var o = document.createElement('option'); o.value = e; o.textContent = TL_NAMES[e]; tl.appendChild(o); });
+  tl.parentNode.hidden = S.me.role === 'tl';
+  var tm = $('fTeam'); tm.length = 1; TEAM_ORDER.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = TEAMS[k].label; tm.appendChild(o); });
+  var fs = $('fStatus'); fs.length = 1; STATUSES.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = k; fs.appendChild(o); });
+}
+
+/* ---------- daily log ---------- */
+function loadRows() {
+  $('tw').innerHTML = '<div class="msg">Loading…</div>';
+  api('/api/rows?from=' + $('from').value + '&to=' + $('to').value).then(function (j) {
+    S.rows = j.rows.map(derive); S.sel.clear(); fillShiftFilter(); render();
+  }).catch(function (e) { $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+// Shift timings change with the roster, so a shift is shown and filtered by its time, not its slot number.
+function shiftLabel(r) { return r.shift_time || r.shift || ''; }
+function fillShiftFilter() {
+  var sel = $('fShift'), cur = sel.value, seen = {};
+  S.rows.forEach(function (r) { var l = shiftLabel(r); if (l && !seen[l]) seen[l] = r.shift_start != null ? r.shift_start : 99; });
+  sel.length = 1;
+  Object.keys(seen).sort(function (a, b) { return seen[a] - seen[b] || a.localeCompare(b); }).forEach(function (l) { var o = document.createElement('option'); o.value = l; o.textContent = l; sel.appendChild(o); });
+  sel.value = seen[cur] != null ? cur : '';
+}
+function pending(r) { return r.source !== 'sheet' && !r.approved; }
+function waitsForMe(r) { return pending(r) && canApprove(r) && r.read !== false; }
+function filtered() {
+  var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = $('q').value.trim().toLowerCase();
+  return S.rows.filter(function (r) {
+    if (tl && r.tl_email !== tl) return false;
+    if (tm && r.team !== tm) return false;
+    if (sh && shiftLabel(r) !== sh) return false;
+    if (st && r.status !== st) return false;
+    if (ap === 'pending' && !pending(r)) return false;
+    if (ap === 'approved' && !(r.approved || r.source === 'sheet')) return false;
+    if (ap === 'changed' && !r.data_changed) return false;
+    if (ap === 'l2' && !r.l2) return false;
+    if (S.kpi === 'full' && r.status !== 'Full Day') return false;
+    if (S.kpi === 'half' && r.status !== 'Half Day') return false;
+    if (S.kpi === 'off' && ['Leave', 'Absent'].indexOf(r.status) < 0) return false;
+    if (S.kpi === 'pend' && !(pending(r) && r.read !== false)) return false;
+    if (S.kpi === 'l2' && !r.l2) return false;
+    if (S.kpi === 'ot' && !(r.ot_mins > 0)) return false;
+    if (q && (r.name + ' ' + r.emp_id).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+}
+// Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
+// Managers/admin edit every row, old sheet rows too.
+function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2 && r.tl_email === S.me.email; }
+function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
+function render() {
+  var rows = filtered();
+  var base = S.rows;
+  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, l2: 0, ot: 0 };
+  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (pending(r) && r.read !== false) c.pend++; if (r.l2) c.l2++; c.ot += r.ot_mins || 0; });
+  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, 'Not approved yet'], ['l2', c.l2, 'With manager (L2)'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
+  $('kpis').innerHTML = k.map(function (x) { return '<button type="button" class="kpi' + (S.kpi === x[0] && x[0] ? ' on' : '') + '" data-k="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button>'; }).join('');
+  $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
+  $('count').textContent = rows.length + ' of ' + base.length + ' rows';
+  if (!rows.length) { $('tw').innerHTML = '<div class="msg">No rows for these filters. Change the dates or clear a filter.</div>'; updSel(); return; }
+  var h = '<table id="tbl"><thead><tr class="grp"><th colspan="7" class="fz last" style="left:0"></th><th colspan="6" class="wgrp">Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
+    + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz">Name</th><th class="fz last">EMP ID</th>'
+    + '<th class="n wgrp">QC / Filteration</th><th class="n wgrp">Autopix Editing</th><th class="n wgrp">Auto/Ecom Editing</th><th class="n wgrp">360 QC</th><th class="n wgrp">360 Editing</th><th class="n wgrp">Video</th>'
+    + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
+    + '<th>Status</th><th>Remarks</th><th>Approval</th></tr></thead><tbody>';
+  rows.forEach(function (r) {
+    var ed = canEdit(r), mg = ed;
+    var key = r.date + '|' + r.emp_id;
+    var cls = r.source === 'sheet' ? 'sheet' : (r.in_progress ? 'live' : '');
+    var tm = TEAMS[r.team] || { label: r.team || '', cls: '' };
+    function num(v, dp) { return '<td class="n' + (v ? '' : ' z') + '">' + (v ? (dp ? n1(v) : n0(v)) : '–') + '</td>'; }
+    h += '<tr class="' + cls + '" data-key="' + esc(key) + '">'
+      + '<td class="fz">' + (waitsForMe(r) ? '<input type="checkbox" class="sel" aria-label="Select" ' + (S.sel.has(key) ? 'checked' : '') + '>' : '') + '</td>'
+      + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
+      + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
+      + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
+      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz k">' + esc(r.name)
+      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
+      + ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].map(function (k) {
+          var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
+          if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
+          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (ov ? r[k] : '') + '" placeholder="' + (n0(mb) || '0').replace(/,/g, '') + '" aria-label="' + k + '" title="Metabase: ' + (n0(mb) || 0) + '. Type to correct; clear to go back to Metabase.">'
+            + (ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div>' : '') + '</td>';
+        }).join('')
+      + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
+          + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
+        : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
+      + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
+      + num(r.wo_ot_mins, 1)
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
+      + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
+      + '<td>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
+          + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
+        : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>') + '</td>'
+      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" placeholder="Remark (@name sends it to the manager)" aria-label="Remarks">' : '<span class="mut">' + esc(r.remarks) + '</span>')
+        + (TAG_RE.test(r.remarks || '') && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags someone: approval goes to the manager</div>' : '') + '</td>'
+      + '<td>' + apprCell(r) + '</td></tr>';
+  });
+  $('tw').innerHTML = h + '</tbody></table>';
+  pinCols();
+  updSel();
+}
+function apprCell(r) {
+  if (r.source === 'sheet') return '<span class="mut" style="font-size:12px">Sheet</span>';
+  if (r.approved) return '<div class="okd">Approved' + (isMgr() ? ' <button class="ghost sm" data-act="unapprove" type="button">Undo</button>' : '') + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>' + esc((r.approved_by || '').split('@')[0]) + (isMgr() ? '' : ' · only a manager can change it now') + '</small></div>';
+  if (r.l2) return '<div class="okd" style="color:var(--a)">With manager (L2)' + (isMgr() ? ' <button class="sm" data-act="approve" type="button">Approve</button>' : '')
+    + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>L1 ' + esc((r.l1_by || '').split('@')[0]) + '</small></div>';
+  if (r.read === false) return '<span class="mut" style="font-size:12px">' + (r.date > S.me.today ? 'Upcoming' : 'Not read yet') + '</span>';
+  if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
+  var toL2 = !isMgr() && TAG_RE.test(r.remarks || '');
+  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="The remark tags someone, so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
+}
+// Freeze the columns up to EMP ID: each frozen cell sits at the summed width of the ones before it.
+function pinCols() {
+  var t = $('tbl'); if (!t) return;
+  var head = t.querySelectorAll('thead tr.cols th.fz'), lefts = [], x = 0;
+  head.forEach(function (th) { lefts.push(x); x += th.getBoundingClientRect().width; });
+  t.querySelectorAll('tr.cols, tbody tr').forEach(function (tr) {
+    tr.querySelectorAll('.fz').forEach(function (c, i) { c.style.left = (lefts[i] || 0) + 'px'; });
+  });
+}
+if (window.ResizeObserver) new ResizeObserver(function () { pinCols(); }).observe(document.getElementById('tw'));
+window.addEventListener('resize', pinCols);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(pinCols);
+function updSel() {
+  $('apprSel').disabled = !S.sel.size;
+  $('apprSel').textContent = S.sel.size ? 'Approve selected (' + S.sel.size + ')' : 'Approve selected';
+}
+function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
+function saveField(key, f, v) {
+  var r = rowByKey(key); if (!r) return;
+  var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];
+  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (numeric.indexOf(f) >= 0 ? (v === '' ? null : Number(v)) : v);
+  api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
+    var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
+  }).catch(function (e) { toast(e.message); render(); });
+}
+function approve(items, yes) {
+  api('/api/approve', { method: 'POST', body: { items: items, approve: yes } }).then(function (j) {
+    S.sel.clear(); loadRows(); loadPending();
+    toast(!yes ? 'Sent back to pending' : [j.done ? 'Approved ' + j.done : '', j.l2 ? j.l2 + ' sent to the manager (L2)' : ''].filter(Boolean).join(' · ') || 'Nothing to approve');
+  }).catch(function (e) { toast(e.message); });
+}
+function showHist(key) {
+  var r = rowByKey(key);
+  api('/api/history?date=' + r.date + '&emp_id=' + encodeURIComponent(r.emp_id)).then(function (j) {
+    var items = j.items.length ? j.items.map(function (a) { return '<div><b>' + esc(a.action) + '</b> · ' + esc(a.by_email) + '<br><span class="mut">' + new Date(a.at).toLocaleString('en-GB') + '</span>' + (a.detail ? '<br><span class="mut">' + esc(JSON.stringify(a.detail)) + '</span>' : '') + '</div>'; }).join('') : '<div class="mut">No changes yet.</div>';
+    dialog('<h3>' + esc(r.name) + ' · ' + fmtDate(r.date) + '</h3><div class="hist">' + items + '</div><div class="acts"><button class="ghost" data-close type="button">Close</button></div>');
+  }).catch(function (e) { toast(e.message); });
+}
+function csv() {
+  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
+  var lines = [cols.map(function (c) { return c[1]; }).join(',')].concat(filtered().map(function (r) {
+    return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
+  }));
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = 'throughput_' + $('from').value + '_' + $('to').value + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- approvals waiting (bell) ---------- */
+// A day shows here from the day after it, until every row of it in your team is approved.
+function loadPending() {
+  api('/api/pending').then(function (j) {
+    S.pend = j.days || [];
+    var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0);
+    $('bellw').hidden = false; $('npanel').hidden = true;
+    $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
+    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
+      + (S.pend.length ? S.pend.map(function (d) {
+        return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</span>'
+          + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
+      }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>');
+  }).catch(function () { $('bellw').hidden = true; });
+}
+$('bell').addEventListener('click', function (e) { e.stopPropagation(); var p = $('npanel'); p.hidden = !p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); });
+document.addEventListener('click', function (e) { if (!e.target.closest('#bellw')) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('npanel').hidden) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); $('bell').focus(); } });
+$('npanel').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-pd]'); if (!b) return;
+  var d = b.getAttribute('data-pd');
+  $('from').value = d; $('to').value = d; $('fAppr').value = 'pending'; S.kpi = '';
+  $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows();
+});
+
+/* ---------- roster ---------- */
+function loadRosters() {
+  return api('/api/rosters').then(function (j) {
+    S.rosters = j.rosters; S.people = j.people || [];
+    if (!S.roster || !S.rosters.some(function (r) { return r.id === S.roster; })) S.roster = S.rosters.length ? S.rosters[0].id : null;
+    renderRosters();
+  }).catch(function (e) { $('rmain').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function rosterStatus(r) {
+  var t = S.me.today;
+  if (r.status === 'draft') return ['Draft', 's-half'];
+  if (r.to < t) return ['Finished', 's-weekoff'];
+  if (r.from > t) return ['Closed · upcoming', 's-leave'];
+  return ['Closed · in use', 's-full'];
+}
+function renderRosters() {
+  $('rlist').innerHTML = S.rosters.map(function (r) {
+    var st = rosterStatus(r), n = r.people.length;
+    var teams = Array.from(new Set(r.people.map(function (p) { return p.team; })));
+    return '<button type="button" class="ritem' + (r.id === S.roster ? ' on' : '') + '" data-rid="' + r.id + '"><div class="rt"><span>' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '</span><span class="pill ' + st[1] + '">' + st[0] + '</span></div>'
+      + '<div class="rd">' + n + ' people · ' + teams.map(function (t) { return TEAMS[t] ? TEAMS[t].label : t; }).join(', ') + '</div></button>';
+  }).join('') || '<div class="msg">No roster yet.</div>';
+  var r = S.rosters.find(function (x) { return x.id === S.roster; });
+  if (!r) { $('rmain').innerHTML = '<div class="card msg">Make the first roster with <b>New roster</b>: pick the dates, put each person in a shift, then close it.</div>'; return; }
+  var draft = r.status === 'draft', can = (draft && (isMgr() || S.me.role === 'tl')) || (!draft && isMgr());
+  var st = rosterStatus(r);
+  var h = '<div class="rhead"><div><h2>Roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + ' ' + r.from.slice(0, 4) + '</h2><div class="note">'
+    + (draft ? 'Draft. Data is not read with this roster until it is closed.' : 'Closed by ' + esc(r.closed_by || '') + ' on ' + (r.closed_at ? new Date(r.closed_at).toLocaleDateString('en-GB') : '') + '. Each person’s days in this range are read from their shift time below.')
+    + '</div></div><div class="acts">'
+    + (draft && (isMgr() || S.me.role === 'tl') ? '<button class="ghost" data-ract="dates" type="button">Change dates</button><button data-ract="close" type="button">Close roster</button>' : '')
+    + (!draft && isMgr() ? '<button class="ghost" data-ract="reopen" type="button">Reopen</button>' : '')
+    + (isMgr() || S.me.role === 'tl' ? '<button class="ghost" data-ract="copy" type="button">Copy to next period</button>' : '')
+    + '</div></div>';
+  TEAM_ORDER.forEach(function (tk) {
+    var ppl = r.people.filter(function (p) { return p.team === tk; });
+    var shifts = r.shifts[tk] || {};
+    if (!ppl.length && !can && !Object.keys(shifts).length) return;
+    var range = r.team_ranges && r.team_ranges[tk];
+    h += '<div class="team"><header><span><span class="pill ' + TEAMS[tk].cls + '">' + TEAMS[tk].label + '</span>'
+      + (range ? ' <span class="mut" style="font-weight:400;font-size:12.5px">' + fmtDate(range[0]) + ' – ' + fmtDate(range[1]) + '</span>' : '') + '</span><span class="mut" style="font-weight:500">' + ppl.length + '</span></header><div class="shifts">';
+    SHIFTS.forEach(function (sk) {
+      var t = shifts[sk];
+      var inShift = ppl.filter(function (p) { return p.shift === sk; });
+      var b = S.me.settings.buffer_before, a = S.me.settings.buffer_after;
+      if (!t && !can) return;
+      h += '<div class="sh' + (t ? '' : ' empty') + '"><div class="st">' + (t ? t12(t[0]) + ' – ' + t12(t[1]) : 'Add a shift time') + (can ? ' <button class="ghost sm" data-ract="time" data-team="' + tk + '" data-shift="' + sk + '" type="button" aria-label="Edit time">' + (t ? 'Edit' : 'Set') + '</button>' : '') + '</div>'
+        + (t ? '<div class="sw">Counts ' + hm((toH(t[0]) - b + 24) % 24) + ' → ' + hm((toH(t[1]) + a) % 24) + '<br>Updates ' + hm((toH(t[1]) - S.me.settings.update_before_end / 60 + 24) % 24) + ' and ' + hm((toH(t[1]) + a) % 24) + '</div>' : '<div class="sw">&nbsp;<br>&nbsp;</div>')
+        + '<div class="ppl">' + inShift.map(function (p) {
+          return '<button type="button" class="chip" data-pid="' + esc(p.emp_id) + '" ' + (can ? '' : 'disabled') + '><span>' + esc(p.name) + '</span></button>';
+        }).join('') + (can && t ? '<button type="button" class="add" data-ract="add" data-team="' + tk + '" data-shift="' + sk + '">+ Add person</button>' : '') + '</div></div>';
+    });
+    h += '</div></div>';
+  });
+  h += '<p class="note">Each day\u2019s Shift TL comes from the TL roster: the TL on duty when the person\u2019s shift ends. Closing a roster writes a row for every person and day in it; numbers fill in as each shift is read. People who work outside their shift time plus the buffer are not counted for that day, so keep the roster up to date when someone changes shift.</p>';
+  $('rmain').innerHTML = h;
+}
+function curRoster() { return S.rosters.find(function (x) { return x.id === S.roster; }); }
+// A change to a closed roster asks from which date it applies; days before keep the old roster.
+function saveRoster(r, msg, noAsk) {
+  function put(body) {
+    return api('/api/rosters', { method: 'PUT', body: body }).then(function (j) {
+      if (j && j.id) S.roster = j.id;
+      toast((msg || 'Roster saved') + (j && j.rows && (j.rows.made || j.rows.moved) ? ' · ' + ((j.rows.made || 0) + (j.rows.moved || 0)) + ' rows updated' : ''));
+      loadRows(); return loadRosters();
+    }).catch(function (e) { toast(e.message); return loadRosters(); });
+  }
+  if (r.status !== 'closed' || !r.id || noAsk) return put(r);
+  var def = S.me.today > r.from ? S.me.today : r.from;
+  dialog('<h3>Apply this change from</h3><div class="f"><label for="dAf">Date</label><input id="dAf" type="date" min="' + r.from + '" max="' + r.to + '" value="' + def + '"></div>'
+    + '<p class="note">Days before this date keep the roster as it was. From this date the rows not approved yet take the new shift time / TL; numbers already read are read again at the next update.</p>'
+    + '<div class="acts"><button class="ghost" data-dact="cancel" type="button">Cancel</button><button data-dact="save" type="button">Apply</button></div>',
+  function (act, box) {
+    if (act !== 'save') return loadRosters();
+    var af = box.querySelector('#dAf').value;
+    if (!af || af < r.from || af > r.to) { toast('Pick a date inside ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '.'); return false; }
+    return put(Object.assign({}, r, { apply_from: af }));
+  });
+}
+function personDialog(r, p, team, shift) {
+  var isNew = !p;
+  var taken = new Set(r.people.map(function (x) { return x.emp_id; }));
+  var opts = isNew ? S.people.filter(function (x) { return !taken.has(x.emp_id); }) : [];
+  var tlOpts = Object.keys(TL_NAMES).filter(function (e) { return isMgr() || e === S.me.email; }).map(function (e) { return '<option value="' + e + '"' + (p && p.tl_email === e ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('');
+  var shOpts = SHIFTS.filter(function (s) { return (r.shifts[team] || {})[s]; }).map(function (s) { var tt = r.shifts[team][s]; return '<option value="' + s + '"' + ((p ? p.shift : shift) === s ? ' selected' : '') + '>' + t12(tt[0]) + ' – ' + t12(tt[1]) + '</option>'; }).join('');
+  var teamOpts = TEAM_ORDER.map(function (t) { return '<option value="' + t + '"' + (t === team ? ' selected' : '') + '>' + TEAMS[t].label + '</option>'; }).join('');
+  var stt = (r.shifts[team] || {})[shift];
+  dialog('<h3>' + (isNew ? 'Add person to ' + TEAMS[team].label + (stt ? ' · ' + t12(stt[0]) + ' – ' + t12(stt[1]) : '') : esc(p.name)) + '</h3>'
+    + (isNew ? '<div class="f"><label for="dP">Person</label><select id="dP">' + opts.map(function (x) { return '<option value="' + esc(x.emp_id) + '">' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('') + '<option value="__new">New joiner (not in the list)…</option></select></div>'
+      + '<div id="dNew" hidden><div class="row2"><div class="f"><label for="dNid">EMP ID</label><input id="dNid" placeholder="E6650"></div><div class="f"><label for="dNname">Name</label><input id="dNname"></div></div>'
+      + '<div class="f"><label for="dNmail">Spyne email (the one used for QC / editing)</label><input id="dNmail" type="email" placeholder="first.last@spyne.co.in"></div></div>'
+      : '<div class="mut">' + esc(p.emp_id) + ' · ' + esc(p.email) + '</div>')
+    + '<div class="row2"><div class="f"><label for="dTeam">Team</label><select id="dTeam"' + (isNew ? ' disabled' : '') + '>' + teamOpts + '</select></div><div class="f"><label for="dS">Shift time</label><select id="dS">' + shOpts + '</select></div></div>'
+    + '<div class="f"><label for="dTl">TL when no one is on duty in the TL roster</label><select id="dTl">' + tlOpts + '</select></div>'
+    + '<div class="acts">' + (isNew ? '' : '<button class="ghost" data-dact="remove" type="button" style="margin-right:auto;color:var(--r)">Remove from roster</button>') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (isNew ? 'Add' : 'Save') + '</button></div>',
+  function (act, box) {
+    if (act === 'remove') { r.people = r.people.filter(function (x) { return x.emp_id !== p.emp_id; }); return saveRoster(r, p.name + ' removed'); }
+    if (act !== 'save') return;
+    if (isNew) {
+      var pick = S.people.find(function (x) { return x.emp_id === box.querySelector('#dP').value; });
+      if (box.querySelector('#dP').value === '__new') {
+        pick = { emp_id: box.querySelector('#dNid').value.trim().toUpperCase(), name: box.querySelector('#dNname').value.trim(), email: box.querySelector('#dNmail').value.trim().toLowerCase() };
+        if (!/^E\d+$/.test(pick.emp_id) || !pick.name || pick.email.indexOf('@') < 1) { toast('Fill EMP ID (like E6650), name and email.'); return false; }
+      }
+      if (!pick) return;
+      r.people.push({ emp_id: pick.emp_id, name: pick.name, email: pick.email, team: team, shift: box.querySelector('#dS').value, tl_email: box.querySelector('#dTl').value });
+      return saveRoster(r, pick.name + ' added');
+    }
+    p.team = box.querySelector('#dTeam').value; p.shift = box.querySelector('#dS').value; p.tl_email = box.querySelector('#dTl').value;
+    return saveRoster(r);
+  });
+}
+function timeDialog(r, team, shift) {
+  var t = (r.shifts[team] || {})[shift] || ['09:00', '18:00'];
+  dialog('<h3>' + TEAMS[team].label + ' shift time</h3><div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + t[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + t[1] + '"></div></div>'
+    + '<p class="note">An end time earlier than the start runs past midnight. The day is filed under the date the shift starts.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    r.shifts[team] = r.shifts[team] || {}; r.shifts[team][shift] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
+    return saveRoster(r);
+  });
+}
+function datesDialog(r, copy) {
+  var from = copy ? addDays(r.to, 1) : r.from, to = copy ? addDays(r.to, 28) : r.to;
+  dialog('<h3>' + (copy ? 'New roster from this one' : 'Roster dates') + '</h3><div class="row2"><div class="f"><label for="dF">From</label><input id="dF" type="date" value="' + from + '"></div><div class="f"><label for="dT">To</label><input id="dT" type="date" value="' + to + '"></div></div>'
+    + (copy ? '<p class="note">Copies every person, shift and TL as a draft. Change what moved, then close it.</p>' : '')
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (copy ? 'Create draft' : 'Save') + '</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var f = box.querySelector('#dF').value, t = box.querySelector('#dT').value;
+    if (!f || !t || f > t) { toast('Pick a From date on or before the To date.'); return false; }
+    if (copy) { var n = JSON.parse(JSON.stringify(r)); n.id = null; n.status = 'draft'; n.from = f; n.to = t; n.team_ranges = null; n.closed_by = null; n.closed_at = null; return saveRoster(n, 'Draft created').then(function () { S.roster = S.rosters[0] && S.rosters[0].id; renderRosters(); }); }
+    r.from = f; r.to = t; return saveRoster(r, 'Dates saved', true);
+  });
+}
+function closeDialog(r) {
+  dialog('<h3>Close roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '?</h3><p class="note">From then on every person’s days in this range are read with these shift times (' + S.me.settings.buffer_before + ' h buffer before, ' + S.me.settings.buffer_after + ' h after). Days already approved are not touched. A manager can reopen it later.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Close roster</button></div>',
+  function (act) { if (act !== 'save') return; return api('/api/rosters/' + r.id + '/close', { method: 'POST', body: {} }).then(function () { toast('Roster closed'); return loadRosters(); }).catch(function (e) { toast(e.message); }); });
+}
+function dialog(html, onAct) {
+  var d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = '<div class="box" role="dialog" aria-modal="true">' + html + '</div>';
+  document.body.appendChild(d);
+  var f = d.querySelector('select,input,button'); if (f) f.focus();
+  var dp = d.querySelector('#dP'); if (dp) dp.addEventListener('change', function () { d.querySelector('#dNew').hidden = dp.value !== '__new'; });
+  d.addEventListener('click', function (e) {
+    if (e.target === d || e.target.closest('[data-close]')) return d.remove();
+    var b = e.target.closest('[data-dact]'); if (!b || !onAct) return;
+    var res = onAct(b.getAttribute('data-dact'), d.querySelector('.box'));
+    if (res !== false) d.remove();
+  });
+  d.addEventListener('keydown', function (e) { if (e.key === 'Escape') d.remove(); });
+}
+
+/* ---------- TL roster ---------- */
+function hhmm(t) { return t ? t.replace(':00', '') : ''; }
+function loadTlRosters() {
+  return api('/api/tl-rosters').then(function (j) {
+    S.tlr = j.rosters || [];
+    if (!S.tlrSel || !S.tlr.some(function (r) { return r.id === S.tlrSel; })) {
+      var cur = S.tlr.find(function (r) { return r.from <= S.me.today && r.to >= S.me.today; });
+      S.tlrSel = cur ? cur.id : (S.tlr[0] && S.tlr[0].id);
+    }
+    renderTl();
+  }).catch(function (e) { $('tmain').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function tlTime(r, d, tl) { var day = (r.days || {})[d] || {}; return day[tl] !== undefined ? day[tl] : r.base[tl]; }
+// Hours of a date (00:00–24:00) with no TL on duty, counting the previous evening's night duty.
+function tlGaps(r, d) {
+  var iv = [];
+  [[addDays(d, -1), -24], [d, 0]].forEach(function (x) {
+    if (x[0] < r.from || x[0] > r.to) return;
+    Object.keys(r.base).forEach(function (tl) {
+      var t = tlTime(r, x[0], tl); if (!Array.isArray(t)) return;
+      var a = toH(t[0]), b = toH(t[1]); if (b <= a) b += 24;
+      iv.push([a + x[1], b + x[1]]);
+    });
+  });
+  iv = iv.map(function (v) { return [Math.max(0, v[0]), Math.min(24, v[1])]; }).filter(function (v) { return v[1] > v[0]; }).sort(function (a, b) { return a[0] - b[0]; });
+  var gaps = [], at = 0;
+  iv.forEach(function (v) { if (v[0] > at) gaps.push([at, v[0]]); at = Math.max(at, v[1]); });
+  if (at < 24) gaps.push([at, 24]);
+  return gaps;
+}
+function renderTl() {
+  var mg = isMgr();
+  $('tlist').innerHTML = (S.tlr || []).map(function (r) {
+    var live = r.from <= S.me.today && r.to >= S.me.today;
+    return '<button type="button" class="ritem' + (r.id === S.tlrSel ? ' on' : '') + '" data-tid="' + r.id + '"><div class="rt"><span>' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '</span>'
+      + (live ? '<span class="pill s-full">In use</span>' : r.to < S.me.today ? '<span class="pill s-weekoff">Finished</span>' : '<span class="pill s-leave">Upcoming</span>') + '</div>'
+      + '<div class="rd">' + Object.keys(r.base).length + ' TLs · ' + Object.keys(r.days || {}).length + ' days with changes</div></button>';
+  }).join('') || '<div class="msg">No TL roster yet.</div>';
+  var r = (S.tlr || []).find(function (x) { return x.id === S.tlrSel; });
+  if (!r) { $('tmain').innerHTML = '<div class="card msg">' + (mg ? 'Make the TL roster with <b>New TL roster</b>: each TL’s usual hours, then change single days when someone is off.' : 'No TL roster yet. A manager makes it.') + '</div>'; return; }
+  var dates = dateList(r.from, r.to), tls = Object.keys(r.base);
+  var h = '<div class="rhead"><div><h2>TL roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + ' ' + r.from.slice(0, 4) + '</h2><div class="note">Live as soon as it is saved. A person’s Shift TL for a day is the TL on duty when their shift ends'
+    + (r.updated_by ? '. Last change by ' + esc(r.updated_by) : '') + '.</div></div><div class="acts">'
+    + (mg ? '<button class="ghost" data-tact="addtl" type="button">+ Add TL</button><button class="ghost" data-tact="dates" type="button">Change dates</button><button class="ghost" data-tact="copy" type="button">Copy to next period</button>' : '')
+    + '</div></div><div class="tw" style="max-height:none"><table><thead><tr class="cols"><th class="fz last" style="left:0;top:0">TL · usual hours</th>'
+    + dates.map(function (d) { return '<th style="top:0;text-align:center" class="' + (d === S.me.today ? 'wgrp' : '') + '">' + fmtDate(d).replace(' ', '<br>') + '<div class="mut" style="font-weight:400">' + dow(d) + '</div></th>'; }).join('') + '</tr></thead><tbody>';
+  tls.forEach(function (tl) {
+    var b = r.base[tl];
+    h += '<tr><td class="fz last k" style="left:0">' + esc(tlName(tl)) + '<div class="mut" style="font-size:11.5px;font-weight:400">' + t12(b[0]) + ' – ' + t12(b[1])
+      + (mg ? ' <button class="ghost sm" data-tact="base" data-tl="' + esc(tl) + '" type="button">Edit</button>' : '') + '</div></td>';
+    dates.forEach(function (d) {
+      var t = tlTime(r, d, tl), changed = (r.days[d] || {})[tl] !== undefined;
+      var txt = t === 'off' ? 'Off' : hhmm(t[0]) + '–' + hhmm(t[1]);
+      h += '<td style="text-align:center;padding:4px"><button type="button" class="chip" style="justify-content:center;width:100%;' + (t === 'off' ? 'background:var(--nbg);color:var(--n);' : changed ? 'background:var(--accbg);border-color:var(--acc);' : '') + '" data-tact="day" data-tl="' + esc(tl) + '" data-d="' + d + '"' + (mg ? '' : ' disabled') + ' title="' + (changed ? 'Changed for this day' : 'Usual hours') + '">' + txt + '</button></td>';
+    });
+    h += '</tr>';
+  });
+  h += '<tr><td class="fz last" style="left:0"><b>No TL on duty</b></td>' + dates.map(function (d) {
+    var g = tlGaps(r, d);
+    return '<td style="text-align:center;font-size:12px">' + (g.length ? '<span class="err">' + g.map(function (x) { return hm(x[0]).replace(':00', '') + '–' + hm(x[1] % 24 || 24).replace(':00', '').replace('24', '24'); }).join('<br>') + '</span>' : '<span class="mut">—</span>') + '</td>';
+  }).join('') + '</tr></tbody></table></div>'
+    + '<p class="note">Blue cells differ from the TL’s usual hours for that day; grey is Off. Example: when one of three TLs is off, set them Off and give the other two 12 hours each (06–18 and 18–06). Rows already approved keep their TL.</p>';
+  $('tmain').innerHTML = h;
+}
+function dateList(a, b) { var o = []; for (var d = a; d <= b && o.length < 100; d = addDays(d, 1)) o.push(d); return o; }
+function saveTl(r, msg) {
+  return api('/api/tl-rosters', { method: 'PUT', body: r }).then(function (j) { if (r.apply_from && r.apply_from > r.from) S.tlrSel = null; toast((msg || 'TL roster saved') + (j.rows && j.rows.moved ? ' · ' + j.rows.moved + ' rows got a new Shift TL' : '')); loadRows(); return loadTlRosters(); }).catch(function (e) { toast(e.message); return loadTlRosters(); });
+}
+function tlDayDialog(r, tl, d) {
+  var t = tlTime(r, d, tl), base = r.base[tl], changed = (r.days[d] || {})[tl] !== undefined;
+  var mode = !changed ? 'usual' : t === 'off' ? 'off' : 'other';
+  var o = Array.isArray(t) ? t : base;
+  dialog('<h3>' + esc(tlName(tl)) + ' · ' + fmtDate(d) + ' ' + dow(d) + '</h3>'
+    + '<div class="f"><label><input type="radio" name="tm" value="usual"' + (mode === 'usual' ? ' checked' : '') + '> Usual hours (' + t12(base[0]) + ' – ' + t12(base[1]) + ')</label>'
+    + '<label><input type="radio" name="tm" value="off"' + (mode === 'off' ? ' checked' : '') + '> Off this day</label>'
+    + '<label><input type="radio" name="tm" value="other"' + (mode === 'other' ? ' checked' : '') + '> Other hours</label></div>'
+    + '<div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + o[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + o[1] + '"></div></div>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var m = box.querySelector('input[name=tm]:checked').value;
+    r.days[d] = r.days[d] || {};
+    if (m === 'usual') delete r.days[d][tl];
+    else if (m === 'off') r.days[d][tl] = 'off';
+    else r.days[d][tl] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
+    if (!Object.keys(r.days[d]).length) delete r.days[d];
+    return saveTl(r);
+  });
+}
+function tlBaseDialog(r, tl) {
+  var isNew = !tl, b = tl ? r.base[tl] : ['06:00', '15:00'];
+  var opts = Object.keys(TL_NAMES).filter(function (e) { return !r.base[e]; }).map(function (e) { return '<option value="' + e + '">' + TL_NAMES[e] + '</option>'; }).join('');
+  dialog('<h3>' + (isNew ? 'Add a TL' : esc(tlName(tl)) + ' · usual hours') + '</h3>'
+    + (isNew ? '<div class="f"><label for="dT2">TL</label><select id="dT2">' + opts + '</select></div>' : '')
+    + '<div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + b[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + b[1] + '"></div></div>'
+    + '<div class="f"><label for="dAf">Apply from</label><input id="dAf" type="date" min="' + r.from + '" max="' + r.to + '" value="' + (S.me.today > r.from ? S.me.today : r.from) + '"></div>'
+    + '<p class="note">Days before this date keep the old hours. Single-day changes stay as they are.</p>'
+    + '<div class="acts">' + (isNew ? '' : '<button class="ghost" data-dact="remove" type="button" style="margin-right:auto;color:var(--r)">Remove TL</button>') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    r.apply_from = box.querySelector('#dAf').value;
+    if (act === 'remove') { delete r.base[tl]; Object.keys(r.days).forEach(function (d) { if (d >= r.apply_from) delete r.days[d][tl]; }); return saveTl(r, tlName(tl) + ' removed from ' + fmtDate(r.apply_from)); }
+    if (act !== 'save') return;
+    var who = isNew ? box.querySelector('#dT2').value : tl; if (!who) return;
+    r.base[who] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
+    return saveTl(r);
+  });
+}
+function tlDatesDialog(r, copy) {
+  var from = copy ? addDays(r.to, 1) : r.from, to = copy ? addDays(r.to, 30) : r.to;
+  dialog('<h3>' + (copy ? 'New TL roster' : 'TL roster dates') + '</h3><div class="row2"><div class="f"><label for="dF">From</label><input id="dF" type="date" value="' + from + '"></div><div class="f"><label for="dT">To</label><input id="dT" type="date" value="' + to + '"></div></div>'
+    + (copy ? '<p class="note">Copies each TL’s usual hours. Day changes are not copied.</p>' : '')
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var f = box.querySelector('#dF').value, t = box.querySelector('#dT').value;
+    if (!f || !t || f > t) { toast('Pick a From date on or before the To date.'); return false; }
+    if (copy) return saveTl({ from: f, to: t, base: JSON.parse(JSON.stringify(r.base || {})), days: {} }, 'TL roster created');
+    r.from = f; r.to = t; return saveTl(r);
+  });
+}
+$('rvTeam').addEventListener('click', function () { $('teamRoster').hidden = false; $('tlRoster').hidden = true; this.setAttribute('aria-pressed', 'true'); $('rvTl').setAttribute('aria-pressed', 'false'); $('rvNote').textContent = 'Who works which shift time, for a date range.'; });
+$('rvTl').addEventListener('click', function () { $('teamRoster').hidden = true; $('tlRoster').hidden = false; this.setAttribute('aria-pressed', 'true'); $('rvTeam').setAttribute('aria-pressed', 'false'); $('rvNote').textContent = 'Which TL is on duty when. Change single days when a TL is off.'; });
+$('tlist').addEventListener('click', function (e) { var b = e.target.closest('[data-tid]'); if (!b) return; S.tlrSel = b.getAttribute('data-tid'); renderTl(); });
+$('newTlr').addEventListener('click', function () { var r = (S.tlr || [])[0]; tlDatesDialog(r || { from: S.me.today, to: addDays(S.me.today, -1), base: {}, days: {} }, true); });
+$('tmain').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-tact]'); if (!b) return;
+  var r = JSON.parse(JSON.stringify((S.tlr || []).find(function (x) { return x.id === S.tlrSel; }))); r.days = r.days || {};
+  var a = b.getAttribute('data-tact');
+  if (a === 'day') tlDayDialog(r, b.getAttribute('data-tl'), b.getAttribute('data-d'));
+  if (a === 'base') tlBaseDialog(r, b.getAttribute('data-tl'));
+  if (a === 'addtl') tlBaseDialog(r, null);
+  if (a === 'dates') tlDatesDialog(r, false);
+  if (a === 'copy') tlDatesDialog(r, true);
+});
+
+/* ---------- access (admin) ---------- */
+function loadAccess() {
+  if (!S.me || S.me.role !== 'admin') { $('accessCard').hidden = true; return; }
+  $('accessCard').hidden = false;
+  api('/api/access').then(function (j) {
+    var rows = j.admins.map(function (a) { return '<tr><td class="k">' + esc(a.name) + '</td><td class="mut">' + esc(a.email) + '</td><td><span class="role">Admin</span></td><td class="mut">Server settings</td><td></td></tr>'; })
+      .concat(j.users.map(function (u) {
+        return '<tr data-email="' + esc(u.email) + '"><td class="k">' + esc(u.name || '') + (u.emp_id ? ' <span class="mut">' + esc(u.emp_id) + '</span>' : '') + '</td><td class="mut">' + esc(u.email) + '</td>'
+          + '<td><select class="cell-sel" data-acc="role" aria-label="Role"><option value="manager"' + (u.role === 'manager' ? ' selected' : '') + '>Manager</option><option value="tl"' + (u.role === 'tl' ? ' selected' : '') + '>TL</option></select></td>'
+          + '<td class="mut">' + esc((u.added_by || '').split('@')[0]) + (u.added_at ? ' · ' + new Date(u.added_at).toLocaleDateString('en-GB') : '') + '</td>'
+          + '<td><button class="ghost sm" data-acc="remove" type="button" style="color:var(--r)">Remove</button></td></tr>';
+      }));
+    $('accessList').innerHTML = '<table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added by</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+  }).catch(function (e) { $('accessList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function accessChanged(msg) { toast(msg); loadAccess(); api('/api/me').then(function (me) { TL_NAMES = {}; NAMES = {}; (me.staff || []).forEach(function (u) { NAMES[u.email] = u.name; if (u.role === 'tl' || u.role === 'manager') TL_NAMES[u.email] = u.name; }); S.me.staff = me.staff; fillFilters(); render(); renderTl(); }); }
+$('addAccess').addEventListener('click', function () {
+  var have = {}; (S.me.staff || []).forEach(function (u) { have[u.email] = 1; });
+  var opts = (S.people || []).filter(function (x) { return !have[String(x.email).toLowerCase()]; }).map(function (x) { return '<option value="' + esc(x.emp_id) + '">' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('');
+  dialog('<h3>Add a manager or TL</h3><div class="f"><label for="aP">Person (from the roster\u2019s people list)</label><select id="aP">' + opts + '<option value="__new">Someone not in the list…</option></select></div>'
+    + '<div id="aNew" hidden><div class="row2"><div class="f"><label for="aN">Name</label><input id="aN"></div><div class="f"><label for="aE">Email</label><input id="aE" type="email"></div></div></div>'
+    + '<div class="f"><label for="aR">Role</label><select id="aR"><option value="tl">TL</option><option value="manager">Manager</option></select></div>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Add</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var v = box.querySelector('#aP').value, body = { role: box.querySelector('#aR').value };
+    if (v === '__new') { body.name = box.querySelector('#aN').value.trim(); body.email = box.querySelector('#aE').value.trim().toLowerCase(); if (!body.name || body.email.indexOf('@') < 1) { toast('Give a name and an email.'); return false; } }
+    else body.emp_id = v;
+    return api('/api/access', { method: 'PUT', body: body }).then(function () { accessChanged('Added'); }).catch(function (e) { toast(e.message); });
+  });
+  var ap = document.querySelector('.dlg #aP'); if (ap) ap.addEventListener('change', function () { document.querySelector('.dlg #aNew').hidden = ap.value !== '__new'; });
+});
+$('accessList').addEventListener('change', function (e) {
+  if (e.target.getAttribute('data-acc') !== 'role') return;
+  var tr = e.target.closest('tr'), em = tr.getAttribute('data-email');
+  api('/api/access', { method: 'PUT', body: { email: em, name: tr.querySelector('.k').firstChild.textContent.trim(), role: e.target.value } }).then(function () { accessChanged('Role changed'); }).catch(function (er) { toast(er.message); loadAccess(); });
+});
+$('accessList').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-acc=remove]'); if (!b) return;
+  var em = b.closest('tr').getAttribute('data-email');
+  dialog('<h3>Remove ' + esc(em) + '?</h3><p class="note">They can no longer open this page. Their past approvals stay as they are.</p><div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Remove</button></div>',
+    function (act) { if (act !== 'save') return; return api('/api/access', { method: 'DELETE', body: { email: em } }).then(function () { accessChanged('Removed'); }).catch(function (er) { toast(er.message); }); });
+});
+
+/* ---------- events ---------- */
+document.querySelector('.tabs').addEventListener('click', function (e) {
+  var b = e.target.closest('.tab'); if (!b) return;
+  S.view = b.getAttribute('data-v');
+  document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t === b)); });
+  ['log', 'roster', 'settings'].forEach(function (v) { $('v-' + v).hidden = v !== S.view; });
+});
+['from', 'to'].forEach(function (id) { $(id).addEventListener('change', loadRows); });
+['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr'].forEach(function (id) { $(id).addEventListener('change', render); });
+$('q').addEventListener('input', render);
+$('csv').addEventListener('click', csv);
+$('kpis').addEventListener('click', function (e) { var b = e.target.closest('.kpi'); if (!b) return; var k = b.getAttribute('data-k'); S.kpi = S.kpi === k ? '' : k; render(); });
+$('tw').addEventListener('change', function (e) {
+  var tr = e.target.closest('tr'); if (!tr) return;
+  var key = tr.getAttribute('data-key');
+  if (e.target.id === 'selAll') { filtered().forEach(function (r) { if (waitsForMe(r)) { if (e.target.checked) S.sel.add(r.date + '|' + r.emp_id); else S.sel.delete(r.date + '|' + r.emp_id); } }); render(); return; }
+  if (e.target.classList.contains('sel')) { if (e.target.checked) S.sel.add(key); else S.sel.delete(key); updSel(); return; }
+  var f = e.target.getAttribute('data-f'); if (f) saveField(key, f, e.target.value);
+});
+$('tw').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-act]'); if (!b) return;
+  var key = b.closest('tr').getAttribute('data-key'), r = rowByKey(key);
+  var act = b.getAttribute('data-act');
+  if (act === 'approve' || act === 'unapprove') approve([{ date: r.date, emp_id: r.emp_id }], act === 'approve');
+  if (act === 'hist') showHist(key);
+});
+$('apprSel').addEventListener('click', function () { approve(Array.from(S.sel).map(function (k) { var p = k.split('|'); return { date: p[0], emp_id: p[1] }; }), true); });
+$('syncBtn').addEventListener('click', function () {
+  var b = $('syncBtn'); b.disabled = true; b.textContent = 'Refreshing…';
+  api('/api/sync', { method: 'POST', body: { from: $('from').value, to: $('to').value } }).then(function () { toast('Refreshing from Metabase. Rows update in a minute or two.'); setTimeout(function () { b.disabled = false; b.innerHTML = '&#8635; Refresh'; loadRows(); }, DEMO ? 1200 : 60000); }).catch(function (e) { b.disabled = false; b.innerHTML = '&#8635; Refresh'; toast(e.message); });
+});
+$('rlist').addEventListener('click', function (e) { var b = e.target.closest('[data-rid]'); if (!b) return; S.roster = b.getAttribute('data-rid'); renderRosters(); });
+$('newRoster').addEventListener('click', function () { var r = curRoster(); if (r) datesDialog(r, true); else datesDialog({ from: S.me.today, to: addDays(S.me.today, 27), shifts: {}, people: [] }, true); });
+$('rmain').addEventListener('click', function (e) {
+  var r = curRoster(); if (!r) return;
+  var chip = e.target.closest('[data-pid]');
+  if (chip) { var p = r.people.find(function (x) { return x.emp_id === chip.getAttribute('data-pid'); }); return personDialog(r, p, p.team); }
+  var b = e.target.closest('[data-ract]'); if (!b) return;
+  var a = b.getAttribute('data-ract');
+  if (a === 'add') personDialog(r, null, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'time') timeDialog(r, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'dates') datesDialog(r, false);
+  if (a === 'copy') datesDialog(r, true);
+  if (a === 'close') closeDialog(r);
+  if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
+});
+$('saveSet').addEventListener('click', function () {
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value) };
+  api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); S.rows.forEach(derive); render(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
+});
+$('sheetBtn').addEventListener('click', function () {
+  var b = this; b.disabled = true; b.textContent = 'Importing…';
+  api('/api/sheet-import', { method: 'POST', body: {} }).then(function (j) { toast('Imported ' + ((j.result && j.result.rows) || 0) + ' rows from the sheet'); loadRows(); })
+    .catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; b.textContent = 'Re-import from the Google Sheet'; });
+});
+$('asRole').addEventListener('change', function () { var p = this.value.split('|'); Mock.as(p[0], p[1]); S.kpi = ''; boot(); });
+
+/* ---------- preview sample: only when the preview loads throughput-demo.js (not shipped with the app) ---------- */
+var Mock = DEMO && window.TP_MOCK ? window.TP_MOCK({ addDays: addDays, toH: toH, t12: t12, STATUSES: STATUSES, TAG_RE: TAG_RE }) : null;
+
+boot();
+})();
+</script>
+</body>
+</html>
