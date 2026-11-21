@@ -123,7 +123,6 @@ function getPool(config) {
 }
 
 const SCHEMA_SQL = `
-CREATE SCHEMA IF NOT EXISTS throughput;
 CREATE TABLE IF NOT EXISTS throughput.people (
   emp_id text PRIMARY KEY, name text NOT NULL, email text NOT NULL, default_tl text,
   updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
@@ -173,6 +172,9 @@ const state = { ready: false, dbError: null, sheet: null, sync: { running: false
 async function migrate(config) {
   const p = getPool(config);
   if (!p) throw new Error('RDS is not configured (no PG_HOST in APP_SECRETS)');
+  // CREATE SCHEMA IF NOT EXISTS needs CREATE on the database even when the schema is there, and the page's login
+  // (owner of schema throughput, made at the bastion) does not have it: create the schema only when it is missing.
+  if (!(await p.query("SELECT 1 FROM pg_namespace WHERE nspname = 'throughput'")).rows.length) await p.query('CREATE SCHEMA throughput');
   await p.query(SCHEMA_SQL);
   if (!(await p.query('SELECT count(*)::int AS n FROM throughput.people')).rows[0].n) {
     const seed = JSON.parse(fs.readFileSync(path.join(__dirname, 'tools', 'throughput_people_seed.json'), 'utf8'));
