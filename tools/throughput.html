@@ -194,6 +194,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
     <div class="legend">
       <span><i style="background:var(--nbg)"></i>From the old Google Sheet (kept as it was, read-only)</span>
       <span><i style="background:var(--a)"></i>Shift day not finished yet, numbers still growing</span>
+      <span>Actual Working can be typed over when someone worked outside the window; the Metabase number stays under it.</span>
       <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Each shift updates 10 min before it ends and once more when the buffer ends.</span>
     </div>
   </section>
@@ -277,6 +278,8 @@ function api(path, opts) {
 function derive(r) {
   var st = S.me.settings;
   if (r.source === 'sheet') return r;   // old sheet rows: shown exactly as entered
+  if (r.actual_metabase == null) r.actual_metabase = r.actual_mins;
+  r.actual_mins = r.actual_override != null ? r.actual_override : r.actual_metabase;
   var total = (r.actual_mins || 0) + (r.extra_mins || 0);
   var auto = total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   var status = r.status_override || auto;
@@ -382,7 +385,9 @@ function render() {
       + '<td class="fz">' + esc(tlName(r.tl_email)) + '</td><td class="fz k">' + esc(r.name)
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet, kept as it was">Sheet</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="fz last mut">' + esc(r.emp_id) + '</td>'
       + num(r.qc_images) + num(r.autopix) + num(r.auto_edit) + num(r.qc360) + num(r.edit360) + num(r.video)
-      + num(r.actual_mins, 1)
+      + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
+          + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
+        : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
       + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
       + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
@@ -422,7 +427,7 @@ function updSel() {
 function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
 function saveField(key, f, v) {
   var r = rowByKey(key); if (!r) return;
-  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (f === 'ot_override' ? (v === '' ? null : Number(v)) : v);
+  var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : ((f === 'ot_override' || f === 'actual_override') ? (v === '' ? null : Number(v)) : v);
   api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
     var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
   }).catch(function (e) { toast(e.message); render(); });
@@ -441,7 +446,7 @@ function showHist(key) {
   }).catch(function (e) { toast(e.message); });
 }
 function csv() {
-  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
+  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
   var lines = [cols.map(function (c) { return c[1]; }).join(',')].concat(filtered().map(function (r) {
     return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
   }));
@@ -752,6 +757,7 @@ var Mock = DEMO ? (function () {
         var r = rows.find(function (x) { return x.date === o.body.date && x.emp_id === o.body.emp_id; });
         if (r.approved && who.role === 'tl') throw new Error('Approved rows can be changed only by a manager.');
         Object.assign(r, o.body.fields);
+        if ('actual_override' in o.body.fields && r.actual_metabase == null) r.actual_metabase = r.actual_mins;
         (audit[r.date + '|' + r.emp_id] = audit[r.date + '|' + r.emp_id] || []).unshift({ at: new Date().toISOString(), by_email: who.email, action: 'edit', detail: o.body.fields });
         return { row: Object.assign({}, r) };
       }

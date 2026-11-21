@@ -341,6 +341,8 @@ Spyne Delivery Metrics dashboard.
   target minutes. Checked 2026-11-21 against the sheet: same numbers for the same windows.
 - Updates: `update_before_end` min before each shift ends and again when its buffer ends (minute ticker), a 09:30 IST
   catch-up of the last 2 days, Refresh on the page (TL 7 days, managers 31). One run at a time (pg advisory lock).
+- Actual Working can be typed over (`actual_override`, same edit rules) when someone worked outside the window; Metabase's
+  number stays in `actual_mins` and the sync never touches the override.
 - Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
   OT minutes; status ≥ full_from Full Day, ≥ half_from Half Day, else Leave, unless set by hand.
 - After approval only managers/admin edit (approval kept, logged); new Metabase numbers on an approved row put it

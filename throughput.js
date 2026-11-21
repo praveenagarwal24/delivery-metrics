@@ -16,8 +16,8 @@
  * A shift is read update_before_end minutes before it ends and again when its buffer ends; Refresh on the
  * page re-reads a date range; a catch-up run re-reads the last 2 days every morning.
  *
- * Edits and approval: before approval the person's TL and managers may change extra minutes, OT minutes,
- * status and remarks; after approval only managers/admin (the approval stays, the change is logged).
+ * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
+ * beside Metabase's number, which the sync never overwrites it with), extra minutes, OT minutes, status and remarks; after approval only managers/admin (the approval stays, the change is logged).
  * If Metabase's numbers change after approval the row goes back to pending, marked "changed".
  *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS throughput.daily (
   approved boolean NOT NULL DEFAULT false, approved_by text, approved_at timestamptz,
   data_changed boolean NOT NULL DEFAULT false, synced_at timestamptz, updated_by text, updated_at timestamptz,
   PRIMARY KEY (work_date, emp_id));
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS actual_override numeric;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -452,8 +453,9 @@ async function tick(config, live) {
 
 /* ---------- rows out ---------- */
 
+// actual_override: minutes a TL / manager typed in (e.g. work outside the shift window); Metabase's number stays in actual_mins.
 function derive(r, st) {
-  const actual = Number(r.actual_mins) || 0, extra = Number(r.extra_mins) || 0;
+  const actual = r.actual_override != null ? Number(r.actual_override) : (Number(r.actual_mins) || 0), extra = Number(r.extra_mins) || 0;
   const total = actual + extra;
   const autoStatus = total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   const status = r.status_override || autoStatus;
@@ -467,7 +469,8 @@ function rowOut(r, st) {
   const o = {
     date: r.work_date, emp_id: r.emp_id, source: r.source, name: r.name, email: r.email, team: r.team, shift: r.shift,
     shift_time: r.shift_time, shift_start: r.shift_start == null ? null : Number(r.shift_start), tl_email: r.tl_email,
-    actual_mins: Number(r.actual_mins), extra_mins: Number(r.extra_mins), ot_override: r.ot_override == null ? null : Number(r.ot_override),
+    actual_mins: r.actual_override != null ? Number(r.actual_override) : Number(r.actual_mins), actual_metabase: Number(r.actual_mins),
+    actual_override: r.actual_override == null ? null : Number(r.actual_override), extra_mins: Number(r.extra_mins), ot_override: r.ot_override == null ? null : Number(r.ot_override),
     status_override: r.status_override, remarks: r.remarks || '', approved: r.approved, approved_by: r.approved_by, approved_at: r.approved_at,
     data_changed: r.data_changed, synced_at: r.synced_at, updated_by: r.updated_by, updated_at: r.updated_at,
     in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now()
@@ -530,7 +533,7 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'rows')(e); }
   });
 
-  // Edit one row: extra minutes, OT minutes, status, remarks.
+  // Edit one row: actual working minutes (override), extra minutes, OT minutes, status, remarks.
   app.patch(BASE + '/api/row', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
     const b = req.body || {};
@@ -540,7 +543,7 @@ function mount(app, config, deps) {
       let v = b.fields[k];
       if (k === 'status_override') { v = v ? String(v) : null; if (v && STATUSES.indexOf(v) < 0) return bad.push(k); }
       else if (k === 'extra_mins') { v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
-      else if (k === 'ot_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
+      else if (k === 'ot_override' || k === 'actual_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
       else if (k === 'remarks') v = String(v || '').slice(0, 500);
       else return bad.push(k);
       sets[k] = v;
@@ -558,7 +561,7 @@ function mount(app, config, deps) {
       }
       const keys = Object.keys(sets);
       const diff = {};
-      keys.forEach(function (k) { diff[k] = [cur[k] == null ? null : (k === 'extra_mins' || k === 'ot_override' ? Number(cur[k]) : cur[k]), sets[k]]; });
+      keys.forEach(function (k) { diff[k] = [cur[k] == null ? null : (k === 'extra_mins' || k === 'ot_override' || k === 'actual_override' ? Number(cur[k]) : cur[k]), sets[k]]; });
       await client.query('UPDATE throughput.daily SET ' + keys.map(function (k, i) { return k + ' = $' + (i + 3); }).join(', ') +
         ', updated_by = $' + (keys.length + 3) + ', updated_at = now() WHERE work_date = $1 AND emp_id = $2',
         [b.date, b.emp_id].concat(keys.map(function (k) { return sets[k]; }), [ctx.email]));
