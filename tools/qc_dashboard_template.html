@@ -1045,7 +1045,7 @@ function kWindow(period){
   if(!KMAX)return ['',''];
   if(period==='7d')return [_pLastWk,pAddDays(_pLastWk,6)];
   if(period==='30d')return [pAddDays(KMAX,-29),KMAX];
-  if(period==='mtd')return [KMAX.slice(0,8)+'01',KMAX];
+  if(period==='20d')return [pAddDays(KMAX,-19),KMAX];
   return ['0000-00-00',KMAX];
 }
 function kCount(rows){const c={present:0,leave:0,absent:0,holiday:0,weekoff:0,other:0};rows.forEach(function(r){c[r.grp]++;});return c;}
@@ -1058,12 +1058,17 @@ function kWeekCell(uid){
   return KORDER.filter(function(k){return c[k];}).map(function(k){return '<span class="'+k+'">'+c[k]+L[k]+'</span>';}).join('');
 }
 // circular mean of clock times (HH:MM) so night (20:50) and morning (05:44) shifts do not average to noon
+function kFmt12(hhmm){
+  if(!hhmm||hhmm==='—')return '—';
+  var p=hhmm.split(':'),h=+p[0],m=+p[1],ap=h>=12?'pm':'am';h=h%12||12;
+  return m?h+':'+('0'+m).slice(-2)+ap:h+ap;
+}
 function kClockMean(list){
   const v=list.filter(Boolean).map(function(t){const p=t.split(':');return (+p[0]*60+ +p[1])/1440*2*Math.PI;});
   if(!v.length)return '—';
   let sx=0,sy=0;v.forEach(function(a){sx+=Math.cos(a);sy+=Math.sin(a);});
   let m=Math.round(Math.atan2(sy,sx)/(2*Math.PI)*1440);if(m<0)m+=1440;m%=1440;
-  return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+m%60).slice(-2);
+  return kFmt12(('0'+Math.floor(m/60)).slice(-2)+':'+('0'+m%60).slice(-2));
 }
 function kTop(list){const c={};list.filter(Boolean).forEach(function(x){c[x]=(c[x]||0)+1;});const ks=Object.keys(c).sort(function(a,b){return c[b]-c[a];});return ks.length?ks[0]:'—';}
 function renderKeka(u){
@@ -1082,9 +1087,9 @@ function renderKeka(u){
     ['',kTop(pres.map(function(r){return r.prem;})),'Top premise'],['',pres.length?withIn+'/'+pres.length:'—','Days with punch-in'],['',sub.length,'Days in period']];
   const first=rows[0];
   el.innerHTML='<div class="khead"><h3>Keka attendance &middot; '+escHtml(first.name||'')+' &middot; '+escHtml(first.emp_no)+'</h3>'+
-    '<select id="pm_kper"><option value="7d"'+(kPeriod==='7d'?' selected':'')+'>Last completed week</option><option value="30d"'+(kPeriod==='30d'?' selected':'')+'>Last 30 days</option><option value="mtd"'+(kPeriod==='mtd'?' selected':'')+'>Month to date</option><option value="all"'+(kPeriod==='all'?' selected':'')+'>Since '+escHtml(PERF_FROM||'Apr 2026')+'</option></select></div>'+
+    '<select id="pm_kper"><option value="7d"'+(kPeriod==='7d'?' selected':'')+'>Last completed week</option><option value="30d"'+(kPeriod==='30d'?' selected':'')+'>Last 30 days</option><option value="20d"'+(kPeriod==='20d'?' selected':'')+'>Last 20 days</option><option value="all"'+(kPeriod==='all'?' selected':'')+'>Since '+escHtml(PERF_FROM||'Apr 2026')+'</option></select></div>'+
     '<div class="kcards">'+cards.map(function(x){return '<div class="kc '+x[0]+'"><div class="v">'+x[1]+'</div><div class="l">'+x[2]+'</div></div>';}).join('')+'</div>'+
-    '<div class="kstrip">'+sub.map(function(r){return '<span class="kd '+r.grp+'" title="'+escHtml(r.d+' · '+r.status+(r.tin?' · in '+r.tin:'')+(r.prem?' · '+r.prem:'')+(r.tout?' · out '+r.tout:''))+'"></span>';}).join('')+'</div>'+
+    '<div class="kstrip">'+sub.map(function(r){return '<span class="kd '+r.grp+'" title="'+escHtml(r.d+' · '+r.status+(r.tin?' · in '+kFmt12(r.tin):'')+(r.prem?' · '+r.prem:'')+(r.tout?' · out '+kFmt12(r.tout):''))+'"></span>';}).join('')+'</div>'+
     '<div class="knote">Each square is a day (hover for status, in, premise, out). Green = present, blue = leave, red = absent, purple = holiday, grey = week-off, amber = other. Present includes WFH, regularized (A(R)) and worked-on-holiday days. Data through '+escHtml(KMAX)+'.</div>';
   const sel=document.getElementById('pm_kper');if(sel)sel.onchange=function(){kPeriod=sel.value;renderKeka(u);};
 }
