@@ -26,6 +26,7 @@ const cookieSession = require('cookie-session');
 const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const kekaReport = require('./keka_report');
+const kekaIngest = require('./keka_ingest');
 const live = require('./live');
 const imagesDetail = require('./images_detail');
 const dm360 = require('./dm360');
@@ -389,6 +390,9 @@ function logGuidelinesLogin(email, name) {
 
 // Slack webhook for Delivery Guidelines: no session (Slack signs each request instead)
 guidelines.mountPublic(app, config);
+
+// Keka attendance ingest (POST /api/keka-ingest): bearer-token check of its own, no session (keka_ingest.js)
+kekaIngest.mountPublic(app, config);
 
 // VIN Migration (/vin-migration): anyone with a Spyne console login, via Google; its own sign-in (vinmig.js)
 vinmig.mount(app, config);
