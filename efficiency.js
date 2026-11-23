@@ -94,8 +94,10 @@ function matches(p) {
 // Register the page + data routes. Mount AFTER requireAuth but BEFORE the guidelines/efficiency-only
 // block and the per-page gate, so an efficiencyOnly session can still reach its own page.
 function mountPrivate(app, config) {
-  // Admins may view any Spyne user's data ("View as"). APP_SECRETS EFFICIENCY_ADMINS (comma-separated) overrides the default.
-  const ADMINS = new Set(String(config.EFFICIENCY_ADMINS || 'ranbir.manoranjan@spyne.ai')
+  // Admins may view any Spyne user's data ("View as"). Built-in list plus any extra emails in
+  // APP_SECRETS EFFICIENCY_ADMINS (comma-separated).
+  const DEFAULT_ADMINS = 'ranbir.manoranjan@spyne.ai,nitin.kumar@spyne.ai,kishor@spyne.ai';
+  const ADMINS = new Set((DEFAULT_ADMINS + ',' + String(config.EFFICIENCY_ADMINS || ''))
     .split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean));
   const isAdmin = function (email) { return !!email && ADMINS.has(String(email).toLowerCase()); };
 
