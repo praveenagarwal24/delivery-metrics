@@ -363,3 +363,14 @@ Spyne Delivery Metrics dashboard.
   (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
 - After approval (or at L2) only managers/admin edit (approval kept, logged); the sync leaves such rows alone. The bell
   lists days not approved, from the day after.
+
+## Keka attendance (RDS `keka_daily_status`): report + ingest
+
+- **Report:** `keka_report.js`, page `tools/keka_report.html` at `/qc_team_performance/keka-report` (read-only, QC list).
+- **Ingest** (`keka_ingest.js`, 2026-11-24): `POST /api/keka-ingest` with `Authorization: Bearer <token>` and
+  `{"rows":[{status_date, emp_no, emp_name, status, in_time, premise_in, out_time, email}]}` (max 5000) upserts into
+  `keka_daily_status` (same ON CONFLICT statement as the old bastion paste; one transaction; no deletes);
+  `GET /api/keka-ingest/ping` checks the token + DB login. Mounted before the Google gate, so it has its own check.
+  APP_SECRETS keys: `KEKA_INGEST_TOKENS` (comma-separated, each >= 24 chars; one per TL so one can be revoked alone;
+  unset = endpoint answers 404), `KEKA_PG_USER` / `KEKA_PG_PASSWORD` (the restricted `keka_sync` login; host/db reuse `PG_*`).
+  The Mac jobs (`shift-adherence-report/scripts/keka_daily.py`, the `keka-rds-sync` kit) call it and fall back to the bastion paste.

@@ -21,6 +21,7 @@ COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/vinassign_tokens.js ./vinassign_tokens.js
 COPY --from=builder /app/cost.js ./cost.js
 COPY --from=builder /app/keka_report.js ./keka_report.js
+COPY --from=builder /app/keka_ingest.js ./keka_ingest.js
 COPY --from=builder /app/live.js ./live.js
 COPY --from=builder /app/dm360.js ./dm360.js
 COPY --from=builder /app/efficiency.js ./efficiency.js
