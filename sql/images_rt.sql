@@ -369,6 +369,16 @@ apld_ent AS (
     GROUP BY enterprise_id
 ),
 
+rbg AS (   -- 'Unsupported Vehicle-RBG' re-edits: out of the 6 h SLA (Heavy & Exceptions), 2026-11-24
+    SELECT sku_id, max(created_on) AS rbg_at
+    FROM eventila.image_reedit
+    WHERE created_on >= window_start
+      AND _peerdb_is_deleted = 0
+      AND image_action = 're-edit'
+      AND rejected_comment ILIKE '%Unsupported Vehicle-RBG%'
+      AND sku_id IN (SELECT sku_id FROM sku_raw)
+    GROUP BY sku_id
+),
 bulk_swap AS (   -- BulkInputSwap rejections (dealer swapped the input), same population as everything else
     SELECT DISTINCT sku_id
     FROM eventila.image_reedit
@@ -397,7 +407,8 @@ base AS (
         -- SLA population = the same SKUs as the fulfilment total, in every period including MTD. An undelivered SKU
         -- received <6 h ago counts as within SLA until its 6 h run out, then as a breach (is_breach below).
         -- Input-wait / QC-hold SKUs are dropped in WHERE.
-        (has_input AND is_delivered)                 AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
+        ifNull(rb.rbg_at >= t.cycle_start, 0) AS is_rbg,
+        (has_input AND is_delivered AND NOT is_rbg)                 AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
         (sla_eligible AND (
              (is_delivered AND dateDiff('second', received_at, sentAt) > 6 * 3600)
           OR (NOT is_delivered AND received_at + INTERVAL 6 HOUR <= now())))  AS is_breach,
@@ -409,6 +420,7 @@ base AS (
         coalesce(nullIf(at.team_region, ''), nullIf(ae.ent_region, ''), 'Unknown') AS region
     FROM sku_timeline AS t
     LEFT JOIN bulk_swap AS bs ON bs.sku_id = t.sku_id
+    LEFT JOIN rbg AS rb ON rb.sku_id = t.sku_id
     LEFT JOIN apld_team AS at ON at.team_id = t.team_id
     LEFT JOIN apld_ent AS ae ON ae.enterprise_id = t.enterprise_id
     WHERE NOT t.had_input_wait_or_hold
