@@ -1,0 +1,538 @@
+[
+ {
+  "emp_id": "E6632",
+  "name": "Abhay Singh",
+  "email": "abhay.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6558",
+  "name": "Adarsh Singh",
+  "email": "adarsh.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6198",
+  "name": "Ajay Prajapati",
+  "email": "ajay.prajapati@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6181",
+  "name": "Ajeet Kumar",
+  "email": "ajit.yadav@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6539",
+  "name": "Akshay Kumar Jha",
+  "email": "akshay.jha@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6460",
+  "name": "Ankesh Raj",
+  "email": "ankesh.raj@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6580",
+  "name": "Ankul Kumar",
+  "email": "ankul.kumar@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6396",
+  "name": "Anoop Rawat",
+  "email": "anoop.rawat@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6615",
+  "name": "Aradhana Kumari",
+  "email": "aradhana.kumari@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": false
+ },
+ {
+  "emp_id": "E6578",
+  "name": "Atul Ray",
+  "email": "atul.ray@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6205",
+  "name": "Bashishth",
+  "email": "bashishth.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "rohit.chauhan@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6257",
+  "name": "Bhanu Solanki",
+  "email": "bhanu.solanki@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6182",
+  "name": "Bharat Bhushan Shukla",
+  "email": "bharat.bhushan@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6238",
+  "name": "Chhotu Singh",
+  "email": "chhotu.singh@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6184",
+  "name": "Dev Mani Pandey",
+  "email": "devmani.pandey@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6206",
+  "name": "Dharmendra Kumar",
+  "email": "dharmendra.kumar@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "ranbir.manoranjan@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6576",
+  "name": "Dheer Singh",
+  "email": "dheer.singh@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6185",
+  "name": "Dinesh Kumar",
+  "email": "dinesh.mishra@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6507",
+  "name": "Dinesh Singh Rawat",
+  "email": "dinesh.rawat@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6524",
+  "name": "Drishti Taliyan",
+  "email": "drishti.taliyan@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6579",
+  "name": "Gaurav Saroj",
+  "email": "gaurav@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6567",
+  "name": "Girish Chandra",
+  "email": "girish.chandra@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6530",
+  "name": "Himanshu Upadhyaya",
+  "email": "himanshu.upadhyaya@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6505",
+  "name": "Jashoda Kumari",
+  "email": "jashoda.kumari@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6461",
+  "name": "Jivesh Sharma",
+  "email": "jivesh.sharma@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6371",
+  "name": "Kartik Kumar",
+  "email": "kartik.kumar@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "rohit.chauhan@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6391",
+  "name": "Kavi Singh",
+  "email": "kavi.singh@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6633",
+  "name": "Kavita Bhardwaj",
+  "email": "kavita.bhardwaj@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6574",
+  "name": "Krish Kumar",
+  "email": "krish.kumar@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6526",
+  "name": "Lalit Shukla",
+  "email": "lalit.shukla@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6352",
+  "name": "Lavi Vashisth",
+  "email": "lavi.vashisth@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6636",
+  "name": "Manisha Sharma",
+  "email": "manisha.sharma@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6189",
+  "name": "Manoj Kumar Punn",
+  "email": "manoj.punn@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6190",
+  "name": "Meena Kumari",
+  "email": "meena.kumari@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6498",
+  "name": "Mohit Sharma",
+  "email": "mohit.sharma@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6547",
+  "name": "Mohit Sharma1",
+  "email": "mohit.sharma1@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6581",
+  "name": "Moseem Siddiqui",
+  "email": "moseem.siddiqui@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6191",
+  "name": "Mukesh Kumar Koli",
+  "email": "mukesh.koli@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6232",
+  "name": "Mukul Ray",
+  "email": "mukul.ray@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6370",
+  "name": "Neeraj Gaur",
+  "email": "neeraj.gaur@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6562",
+  "name": "Omprakash Prajapati",
+  "email": "omprakash.prajapati@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6192",
+  "name": "Pradeep Kumar Singh",
+  "email": "pradeep.singh@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6634",
+  "name": "Preet",
+  "email": "preet@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6517",
+  "name": "Rafil Khan",
+  "email": "rafil.khan@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6193",
+  "name": "Rahul Kumar",
+  "email": "rahul.kumar@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6270",
+  "name": "Rahul Ranjan",
+  "email": "rahul.ranjan@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6241",
+  "name": "Rambha",
+  "email": "rambha.prajapati@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6211",
+  "name": "Rashid Rehan Khan",
+  "email": "rashid.khan@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6341",
+  "name": "Raushan Kumar1",
+  "email": "raushan.kumar1@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6635",
+  "name": "Reeta Pal",
+  "email": "reeta.pal@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6640",
+  "name": "Rihan Malik",
+  "email": "rihan.malik@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6619",
+  "name": "Sachin",
+  "email": "sachin.kumar@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6435",
+  "name": "Sahil Kumar",
+  "email": "sahil.kumar@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6419",
+  "name": "Sahil Malik",
+  "email": "sahil.malik@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6485",
+  "name": "Samir Ansari",
+  "email": "samir.ansari@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6500",
+  "name": "Sandeep Manola",
+  "email": "sandeep.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6518",
+  "name": "Sarika Rawat",
+  "email": "sarika.rawat@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6595",
+  "name": "Shabnam",
+  "email": "shabnam.sheikh@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6540",
+  "name": "Shailender Singh",
+  "email": "shailender.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6613",
+  "name": "Shubham Sharma",
+  "email": "shubham.sharma@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": true
+ },
+ {
+  "emp_id": "E6459",
+  "name": "Sneha Swami",
+  "email": "sneha.swami@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6462",
+  "name": "Sonu Kushwaha",
+  "email": "sonu.kushwaha@spyne.co.in",
+  "shift": "Shift 02",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6604",
+  "name": "Sonu Singh",
+  "email": "sonu.singh@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "raj.tripathi@spyne.ai",
+  "active": false
+ },
+ {
+  "emp_id": "E6506",
+  "name": "Tejas",
+  "email": "tejas.kumar@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6387",
+  "name": "Vikas Gupta",
+  "email": "vikas.gupta@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ },
+ {
+  "emp_id": "E6612",
+  "name": "Wasim Haider",
+  "email": "wasim.haider@spyne.co.in",
+  "shift": "Shift 03",
+  "tl_email": "dharmendra.kumar@spyne.co.in",
+  "active": false
+ },
+ {
+  "emp_id": "E6473",
+  "name": "Yash Solanki",
+  "email": "yash.solanki@spyne.co.in",
+  "shift": "Shift 01",
+  "tl_email": "ajay.dev@spyne.ai",
+  "active": true
+ }
+]

@@ -324,6 +324,46 @@ Spyne Delivery Metrics dashboard.
   `express.static`, so a `public/production-dashboard/` folder (e.g. the Sheet-based attendance page in PR #25) can never
   take it over — such a page needs its own path.
 
+## Production Throughput: /throughput (throughput.js, tools/throughput.html, 2026-11-22)
+
+- Replaces the Shift TLs' Google Sheet (daily work log per person). No access list in the code or public/: admins =
+  APP_SECRETS.THROUGHPUT_ADMINS (comma list); managers / TLs = RDS `throughput.access`, added by the admin on the page
+  (Settings → Access, picked from the people list). server.js gates page `throughput` with `throughput.allowed()`.
+  A TL sees and approves only rows where `tl_email` is theirs. TL names reach the page via /api/me (`staff`).
+- The page has no sample data; the preview adds a separate demo script (`window.TP_MOCK`), not in the repo.
+- Data in RDS schema `throughput` (people, rosters, daily, settings, audit). The shared PG_USER is read-only, so set
+  `THROUGHPUT_PG_USER` / `THROUGHPUT_PG_PASSWORD` in APP_SECRETS (a login that owns schema `throughput`); the page
+  says "Database not ready" until then and retries every 10 min.
+- Days before `settings.auto_from` (2026-11-23) are the old sheet rows (`source = 'sheet'`), imported at first start
+  from the sheet's CSV export and shown exactly as entered, read-only. Settings → Re-import refreshes only those rows.
+- From `auto_from` on, rows come from **closed** rosters (date range; team → shift time → people with a Shift TL;
+  `team_ranges` lets one team run on other dates). Work is read for each person's shift time with
+  `buffer_before` / `buffer_after` hours around it and filed under the day the shift starts.
+- Numbers = Metabase dashboard 1093 Efficiency cards 6480 / 6450 / 6457 / 9258 / 6454 from `sql/production/cards.json`
+  (+ optimized.json while its md5 matches), date filter set to the window. Actual Working Mins = sum of the cards'
+  target minutes. Checked 2026-11-21 against the sheet: same numbers for the same windows.
+- Updates: `update_before_end` min before each shift ends (minute ticker) and the page's Sync from Metabase (TL 7 days,
+  managers 31). Rows approved by a TL or at L2 are never re-read: they keep what is in RDS (user's rule, 2026-11-22).
+  One run at a time (pg advisory lock).
+- Actual Working can be typed over (`actual_override`, same edit rules) when someone worked outside the window; Metabase's
+  number stays in `actual_mins` and the sync never touches the override.
+- Total w/o OT = min(actual + extra, day_mins); OT = the rest (Holiday / Week Off: all of it is OT), or the manager's
+  OT minutes; status ≥ full_from Full Day, ≥ half_from Half Day, else Leave, unless set by hand.
+- Closing a team roster writes a row for every person and day of its range at once (`materialize`; no numbers until
+  read, `synced_at` NULL). Rows not approved follow later roster / TL roster changes; empty untouched rows of people
+  taken off are removed.
+- TL roster (`throughput.tl_rosters`, managers/admin only, live when saved): usual hours per TL + per-day changes
+  (`days[date][tl]` = 'off' or [start, end]). A row's Shift TL = the TL on duty when the person's shift ends
+  (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
+  page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
+  rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster
+  is split there (old one ends the day before), so earlier days keep the old shift time / TL.
+- Extra minutes: managers/admin only. A TL's Approve on a row whose remarks tag someone (`@name`) sends it to L2
+  (`l2 = true`, `l1_by`); a manager approves it from there (no send-back). Until then the row stays pending for the TL too (bell, counts).
+- After approval (or at L2) only managers/admin edit (approval kept, logged); the sync leaves such rows alone. The bell
+  lists days not approved, from the day after.
+
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
 
 - **Report:** `keka_report.js`, page `tools/keka_report.html` at `/qc_team_performance/keka-report` (read-only, QC list).
