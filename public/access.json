@@ -24,6 +24,7 @@
     { "email": "raj.tripathi@spyne.ai", "role": "viewer" },
     { "email": "rohit.chauhan@spyne.ai", "role": "viewer" },
     { "email": "ajay.dev@spyne.ai", "role": "viewer" },
-    { "email": "dharmendra.kumar@spyne.co.in", "role": "viewer" }
+    { "email": "dharmendra.kumar@spyne.co.in", "role": "viewer" },
+    { "email": "anurag.gairola@spyne.ai", "role": "viewer" }
   ]
 }
