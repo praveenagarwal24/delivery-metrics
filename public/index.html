@@ -1706,16 +1706,16 @@ function entTopData(per){
   const seg=PIPE_SEG[state.segment]||"All", rk=regionKey(), regs=rk?new Set(rk.split(",")):null;
   const srcs=(srcOn() && srcSet().size<srcList().length) ? srcSet() : null;   /* all sources = every row, 'Other' too */
   const by=new Map(), iss={};
-  let total=0, delivered=0, measured=0, breached=0;
+  let total=0, delivered=0, measured=0, breached=0, cfg=0;
   rows.forEach(r=>{
     if(r.period!==per || r.granularity!==state.granularity) return;
     if(seg!=="All" && r.segment!==seg) return;
     if(regs && !regs.has(r.region)) return;
     if(srcs && !srcs.has(r.source)) return;
     let a=by.get(r.enterprise_id);
-    if(!a) by.set(r.enterprise_id, a={ id:r.enterprise_id, ent:r.enterprise||r.enterprise_id, total:0, delivered:0, measured:0, breached:0 });
-    a.total+=r.total; a.delivered+=r.delivered; a.measured+=r.measured; a.breached+=r.breached;
-    total+=r.total; delivered+=r.delivered; measured+=r.measured; breached+=r.breached;
+    if(!a) by.set(r.enterprise_id, a={ id:r.enterprise_id, ent:r.enterprise||r.enterprise_id, total:0, delivered:0, measured:0, breached:0, cfg:0 });
+    a.total+=r.total; a.delivered+=r.delivered; a.measured+=r.measured; a.breached+=r.breached; a.cfg+=(r.cfg_not_set||0);
+    total+=r.total; delivered+=r.delivered; measured+=r.measured; breached+=r.breached; cfg+=(r.cfg_not_set||0);
     ENT_ISSUES.forEach(x=>{ iss[x.col]=(iss[x.col]||0)+(r[x.col]||0); });
   });
   const ents=[...by.values()];
@@ -1725,8 +1725,11 @@ function entTopData(per){
     .sort((a,b)=>b.lost-a.lost || b.measured-a.measured).slice(0,5);
   const isl=ENT_ISSUES.filter(x=>iss[x.col]>0).map(x=>Object.assign({}, x, { n:iss[x.col], lost:iss[x.col]/total*100, share:iss[x.col]/(total-delivered)*100 }))
     .sort((a,b)=>b.n-a.n).slice(0,5);
-  return { total, delivered, measured, breached, ful, sla, iss:isl };
+  const cfgEnts=ents.filter(a=>a.cfg>0).sort((a,b)=>b.cfg-a.cfg);
+  return { total, delivered, measured, breached, ful, sla, iss:isl, cfg, cfgEnts };
 }
+/* The headline count opens the complete VIN list (every enterprise) under the cards, with CSV. */
+function allLink(kind, label){ return '<a href="#" class="t5-all" data-vindrill="'+kind+'" data-ent="*" data-entname="All enterprises" title="Show every VIN · CSV download">'+label+'</a>'; }
 function entTopHTML(){
   const prod=curProduct();
   if(!prod.entTop || !state.entRows[prod.id] || !state.entRows[prod.id].length) return "";
@@ -1740,8 +1743,6 @@ function entTopHTML(){
   const fulPct=d.delivered/d.total*100, slaPct=d.measured?(d.measured-d.breached)/d.measured*100:null;
   const bar=(v,max)=>'<td class="barc"><i><b style="width:'+(v/(max||1)*100).toFixed(1)+'%"></b></i></td><td class="r imp">−'+v.toFixed(2)+' pts</td>';
   const empty=t=>'<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:18px">'+t+'</td></tr>';
-  /* The headline count opens the complete VIN list (every enterprise) under the cards, with CSV. */
-  const allLink=(kind, label)=>'<a href="#" class="t5-all" data-vindrill="'+kind+'" data-ent="*" data-entname="All enterprises" title="Show every VIN · CSV download">'+label+'</a>';
   const card=function(title, pctV, sub1, sub2, head, body, foot){
     return '<section class="rcard"><div class="rcard-hd"><h3>'+title+'</h3><span class="rcard-rate">'+(pctV==null?"—":pctV.toFixed(2)+"%")+'</span></div>'+
       '<div class="t5-sub"><span>'+sub1+'</span><span>'+sub2+'</span></div>'+
@@ -1780,12 +1781,25 @@ function entTopHTML(){
         issRows, d.iss.length ? '<span>Top '+d.iss.length+' = <b>'+sum(d.iss).toFixed(2)+'</b> of '+ptsF+' pts lost</span>' : '')+
       card("SLA &lt; "+slaH+" hrs", slaPct, n(d.measured)+' delivered · '+allLink("sla", n(d.breached)+' over '+slaH+'h'), ptsS?ptsS+' pts below 100%':'', "Enterprise",
         entRows(d.sla,"sla"), d.sla.length ? '<span>Top '+d.sla.length+' = <b>'+sum(d.sla).toFixed(2)+'</b> of '+ptsS+' pts lost</span><span>Without them: <b>'+(sM?((sM-sB)/sM*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
-    '</div>'+vinDrillHTML();
+    '</div>'+cfgCardHTML(d, n)+vinDrillHTML();
+}
+/* Config not set: QC done, never pushed because the rooftop's output workflow filters that kind of VIN out
+   (new car + includeNewCars false, used + includeUsedCars false, draft + includeDraft false). They count as
+   delivered in Fulfilment and stay out of SLA / TAT. Click the card for every VIN, or an enterprise for its VINs. */
+function cfgCardHTML(d, n){
+  if(!d.cfg) return "";
+  const rows=d.cfgEnts.map(function(a,i){
+    return '<tr class="t5-drill" data-vindrill="cfg" data-ent="'+esc(a.id)+'" data-entname="'+esc(a.ent)+'" title="'+esc(a.ent)+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'</td><td class="r">'+n(a.cfg)+' VIN'+(a.cfg===1?'':'s')+'</td></tr>';
+  }).join("");
+  return '<section class="rcard cfg-card" style="margin-top:18px"><div class="rcard-hd t5-drill" data-vindrill="cfg" data-ent="*" data-entname="Config not set · all enterprises" title="Click for every VIN · CSV download" style="cursor:pointer"><h3>Config not set</h3><span class="rcard-rate">'+n(d.cfg)+'</span></div>'+
+    '<div class="t5-sub"><span>QC done, not pushed because the rooftop\u2019s output workflow excludes that kind of VIN (new / used / draft) · counted as delivered, not in SLA</span><span>'+allLink("cfg","Show all VINs")+'</span></div>'+
+    '<div style="overflow-x:auto;max-height:260px"><table class="t5"><tr><th class="rk">#</th><th>Enterprise</th><th class="r">VINs</th></tr><tbody>'+rows+'</tbody></table></div></section>';
 }
 /* ---- Images "Who pulled down" drill-down: click a row -> per-VIN table + CSV (Part 1) ---- */
 const DRILL_COLS = {
   sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
   ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]],
+  cfg:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["cfg_reason","Why not pushed"]],
   iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]]
 };
 function drillFilters(){
@@ -1803,7 +1817,7 @@ function drillFilters(){
    it was loaded for (period, granularity, segment, region, source) changes. */
 const SKU_ACTIVITY_URL="https://metabase.spyne.ai/question/2556-sku-activity?sku_id=";
 const VD_SHOW=1000;   /* rows drawn on screen; the CSV always has every row */
-const DRILL_KIND_LABEL={ ful:"Fulfilment · not delivered", iss:"Fulfilment issue · not delivered", sla:"SLA · over 6h" };
+const DRILL_KIND_LABEL={ cfg:"Config not set · counted as delivered", ful:"Fulfilment · not delivered", iss:"Fulfilment issue · not delivered", sla:"SLA · over 6h" };
 function drillRowKey(ds){ return ds.vindrill+"|"+(ds.vindrill==="iss"?(ds.iss||""):(ds.ent||"")); }
 function drillFilterKey(f){ return [f.gran, f.per||"", f.seg, f.regions, f.sources].join("|"); }
 async function openDrill(ds){

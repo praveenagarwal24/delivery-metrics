@@ -76,7 +76,7 @@ function buildSQL(q) {
   const gran = String(q.gran || '');
   if (['month', 'week', 'day'].indexOf(gran) < 0) throw new Error('bad gran');
   const kind = String(q.kind || '');
-  if (['ful', 'sla', 'iss'].indexOf(kind) < 0) throw new Error('bad kind');
+  if (['ful', 'sla', 'iss', 'cfg'].indexOf(kind) < 0) throw new Error('bad kind');
 
   const where = ['b.has_input', periodFilter(gran, String(q.per || ''))];
 
@@ -92,6 +92,7 @@ function buildSQL(q) {
       where.push('b.enterprise_id = ' + sqlStr(ent));
     }
     if (kind === 'ful') where.push('NOT b.is_delivered');
+    else if (kind === 'cfg') where.push('b.is_cfg'); // Config not set: counted as delivered, the feed filter excludes them
     else where.push('b.tat_hrs > 6'); // sla: over-6h breaches (delivered SKUs only, matching card 'breached')
   }
 
@@ -142,7 +143,8 @@ SELECT
   if(b.sentAt IS NULL, '', formatDateTime(b.sentAt, '%Y-%m-%d %H:%i', 'Asia/Kolkata')) AS delivered_at,
   b.is_delivered                         AS delivered,
   if(b.tat_hrs IS NULL, NULL, round(b.tat_hrs, 2)) AS tat_hrs,
-  b.issue                                AS issue
+  b.issue                                AS issue,
+  b.cfg_reason                           AS cfg_reason
 FROM base AS b
 LEFT JOIN sku_raw AS sr ON sr.sku_id = b.sku_id
 LEFT JOIN ent_name AS n ON n.enterprise_id = b.enterprise_id
