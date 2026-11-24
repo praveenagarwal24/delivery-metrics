@@ -168,6 +168,8 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5-ent--matrix td:first-child{text-align:left}
 .t5-ent--matrix th{white-space:normal;line-height:1.3;vertical-align:bottom;text-align:center;min-width:92px;max-width:150px}
 .t5-ent--matrix th:first-child{text-align:left;min-width:160px;max-width:none}
+.gap-trend{padding:14px 20px 4px;border-bottom:1px solid var(--hair)}
+.gap-trend-hd{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:2px}
 .gap-modal-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--hair);position:sticky;top:0;background:var(--panel)}
 .gap-modal-hd h3{margin:0 0 3px;font-size:15px;font-weight:600}
 .gap-modal-hd span{font-size:12.5px;color:var(--muted)}
@@ -2223,6 +2225,29 @@ function gapRowHTML(cols, a, bold){
       return '<td'+(c.cls?' class="'+c.cls+'"':"")+'>'+val+'</td>';
     }).join("")+'</tr>';
 }
+/* Last 7 *day* rows off the VIN lane, regardless of whatever granularity/period
+   the SLA modal itself was opened for (a week or a month) - a quick "how's it
+   been trending" strip above the enterprise table. Follows the segment and
+   region chips like every other number on the page, but not gm.regionOverride
+   (a single region's own trend line) or gm.entFilter - this is one overall
+   line, not a per-row one. */
+function gapSlaTrend(){
+  const laneId=lanesOf()[0] ? lanesOf()[0].id : "vin";
+  const px=segPrefix();
+  const rows=laneSetRows(laneId, raw(laneId))
+    .filter(r=>r.granularity==="day" && isShownPeriod(r.period))
+    .sort(comparePeriods)
+    .slice(-7);
+  if(rows.length<2) return "";
+  const labels=rows.map(r=>r.period);
+  const series=rows.map(function(r){
+    const checked=r.v[px+"sla_checked"], breached=r.v[px+"sla_breached"];
+    return (checked==null||isNaN(checked)||checked===0) ? null : (checked-breached)/checked*100;
+  });
+  if(series.filter(v=>v!=null).length<2) return "";
+  return '<div class="gap-trend"><div class="gap-trend-hd">Last 7 days</div>'+
+    sparkline(series, metricById("sla_pct"), labels)+'</div>';
+}
 function gapModalHTML(){
   const gm=state.gapModal;
   if(!gm) return "";
@@ -2279,8 +2304,11 @@ function gapModalHTML(){
       '<div class="gap-modal-hd"><div><h3>'+esc(title)+
         (mode==="matrix" && gm.entFilter ? ' <button class="linky" id="gapClearEnt" style="font-size:12px;font-weight:400;margin-left:8px">Show all enterprises</button>' : '')+'</h3>'+
         '<span>'+esc(gm.title||"")+' · '+esc(periodName(gm.period))+' · '+esc(regionNote)+'</span></div>'+
-        '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div>'+
+        '<div style="display:flex;align-items:center;gap:8px;flex:none">'+
+        (mode==="matrix" ? '<button class="chip" id="gapViewSummary" title="Total/Delivered/Not delivered/Fulfilment per enterprise, no reasons">View summary</button>' : '')+
+        '<button class="gap-close" id="gapClose" aria-label="Close">✕</button></div></div>'+
       '<div class="gap-body">'+
+        (mode==="sla" ? gapSlaTrend() : '')+
         '<div class="t5-ent-wrap"><table class="t5-ent'+(mode==="matrix"?" t5-ent--matrix":"")+'"><tr>'+headCells+'</tr>'+body+'</table></div>'+
         (note?'<p class="gap-note">From video_dump, grouped by enterprise · '+esc(note)+'</p>'
              :'<p class="gap-note">From video_dump, grouped by enterprise</p>')+
@@ -3510,7 +3538,10 @@ function renderSync(){
   }
   btn.disabled=state.loading;
   btn.textContent=state.loading?"Refreshing\u2026":"Refresh data";
-  if(state.liveNote && !state.loading) el.innerHTML='<span class="dot"></span>'+esc(state.liveNote);
+  /* state.liveNote is global (the ClickHouse refresh poll outlives a tab switch), but
+     it's only ever about Images' live sheets - showing it while looking at Video/360
+     reads as if their data comes from ClickHouse too, which it doesn't. */
+  if(state.liveNote && state.product==="images" && !state.loading) el.innerHTML='<span class="dot"></span>'+esc(state.liveNote);
   else if(state.error) el.innerHTML='<span class="dot err"></span>Sheet unreachable';
   else if(state.loading) el.innerHTML='<span class="dot"></span>'+(isRaw()?'Reading the 360 data\u2026':'Reading the workbook\u2026');
   else if(state.synced) el.innerHTML='<span class="dot"></span>Synced '+state.synced.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})+
@@ -4121,6 +4152,18 @@ function wire(){
   });
   const gce=document.getElementById("gapClearEnt");
   if(gce) gce.onclick=(e)=>{ e.stopPropagation(); if(state.gapModal){ state.gapModal.entFilter=null; state.gapSort=null; render(); } };
+  /* "View summary" (matrix mode only) -> the plain per-enterprise Total/Delivered/
+     Not delivered/Fulfilment table (the old default for the Fulfilment card). Its
+     own "Not delivered" cells pivot straight back into this same matrix. */
+  const gvs=document.getElementById("gapViewSummary");
+  if(gvs) gvs.onclick=(e)=>{
+    e.stopPropagation();
+    if(!state.gapModal) return;
+    state.gapModal.entFilter=null;
+    state.gapMode="fulfillment";
+    state.gapSort=null;
+    render();
+  };
   /* At-a-glance Fulfilment/SLA/P99/P95 bars & trend points (VIN and Region lanes) ->
      the same enterprise modal, metric mode, no reason filter (see GAP_METRIC_MODE).
      Region lane's non-combo metrics (SLA/P99/P95) draw one line per region via
@@ -4135,9 +4178,13 @@ function wire(){
     if(!card || !period) return;
     const mode=card.dataset.gapMetric, regionOverride=el.dataset.label||null;
     const open=()=>{
-      state.gapModal={ title:(GAP_MODES.find(m=>m[0]===mode)||[])[1]||"", period:period, periodType:state.granularity,
-        regionOverride:regionOverride };
-      state.gapMode=mode;
+      /* The Fulfilment card opens straight into the all-reasons matrix (the "why"),
+         not the plain per-enterprise summary - "View summary" in the matrix
+         header reaches that table when it's wanted. */
+      const openMode = mode==="fulfillment" ? "matrix" : mode;
+      state.gapModal={ title: openMode==="matrix" ? "Fulfilment failure reasons" : (GAP_MODES.find(m=>m[0]===mode)||[])[1]||"",
+        period:period, periodType:state.granularity, regionOverride:regionOverride };
+      state.gapMode=openMode;
       state.gapSort=null;
       state.gapBack=null;
       render();
