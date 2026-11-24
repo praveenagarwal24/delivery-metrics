@@ -576,6 +576,8 @@ const state = {
   gapModal:null, /* {sheet,label,title,count,period,periodType} of the reason bar clicked open; see gapModalHTML() */
   gapMode:"reason", /* "reason" | "fulfillment" | "sla" | "p99" | "p95" -- which ranking the modal's enterprise list uses */
   gapSort:null, /* {key,dir} -- a column header the user clicked to sort the modal's table; null = each mode's own default order */
+  gapBack:null, /* {modal,mode} of the modal pivoted FROM (a "Not delivered" cell into the matrix) -- the close
+                   button/Escape/backdrop restore this one level instead of closing straight to the report. */
   dump:{}, dumpPromise:{}, dumpError:{}, /* per-product video_dump rows cache; see loadDump() */
   rawRows:{}, rawTypes:{}, rawSources:{}, rawSynced:null, srcOpen:false, issuesPeriod:{}, slaPeriod:{}, slaMetric:"e2e", slaQuery:"",
   entRows:{}, entUpdated:{}, entPeriod:{},   /* Images "Who pulled" block: images_ent rows, refresh time, picked period */
@@ -998,14 +1000,33 @@ async function loadAll(){
       state.regionsInit[state.product]=true;
       if(rawOn(prod)) computeRaw();
     }
-    await ensureByRegion();
-    state.extras[prod.id]=await loadExtra(prod);
-    if(prod.pipeline) state.pipes[prod.id]=await loadPipe(prod.pipeline.sheet).catch(()=>null);
-    if(prod.entTop) state.entRows[prod.id]=await loadEntTop(prod).catch(()=>null);
-    state.programs=await loadPrograms();
-    state.qualities[prod.id]=await loadQuality(prod);
+    /* The lanes (VIN/Rooftop/Region) are what the charts and tables need, and
+       they're already loaded above - render them now instead of making the
+       viewer wait on everything else below too (Gap Reasons, Quality, cost,
+       etc. fill themselves in a moment later; every one of them already
+       renders as empty/hidden until its own data lands). */
+    render();
+    /* These all read their own sheet/endpoint, independent of each other and of
+       the lanes above - run them together instead of one after another, so the
+       wait is the slowest one of them, not their sum. This used to add
+       5-10s on top of the lanes alone, one request at a time. */
     state.costError=null;
-    state.cost=await loadCost();
+    const extraLoads=[
+      ensureByRegion(),
+      loadExtra(prod),
+      prod.pipeline ? loadPipe(prod.pipeline.sheet).catch(()=>null) : Promise.resolve(null),
+      prod.entTop ? loadEntTop(prod).catch(()=>null) : Promise.resolve(null),
+      loadPrograms(),
+      loadQuality(prod),
+      loadCost()
+    ];
+    const [, extras, pipe, entRows, programs, quality, cost] = await Promise.all(extraLoads);
+    state.extras[prod.id]=extras;
+    if(prod.pipeline) state.pipes[prod.id]=pipe;
+    if(prod.entTop) state.entRows[prod.id]=entRows;
+    state.programs=programs;
+    state.qualities[prod.id]=quality;
+    state.cost=cost;
     state.costLatest=null;
     if(state.cost) state.cost.forEach(function(r){
       if(r.latest && (!state.costLatest || r.latest>state.costLatest)) state.costLatest=r.latest;
@@ -3410,9 +3431,12 @@ function render(){
   if(!laneById(state.matrixLane))  state.matrixLane=lanesOf()[0].id;
   if(!laneById(state.recordsLane)){ state.recordsLane=lanesOf()[0].id; state.sortCol=null; }
   if(state.loading && !raw(lanesOf()[0].id).length){
+    const sheets=lanesOf().map(l=>laneSheet(l));
+    const sheetList = sheets.length<2 ? (sheets[0]||"the sheet")
+      : sheets.slice(0,-1).join(", ")+" and "+sheets[sheets.length-1];
     main.innerHTML = isRaw()
       ? '<div class="state" style="margin-top:32px"><h3>Reading the 360 data</h3><p>Loading every spin from the 360 Tracker dashboard and working out the numbers \u2014 this takes a few seconds.</p></div>'
-      : '<div class="state" style="margin-top:32px"><h3>Pulling the workbook</h3><p>Reading images_vin, images_rt and images_region.</p></div>';
+      : '<div class="state" style="margin-top:32px"><h3>Pulling the workbook</h3><p>Reading '+esc(sheetList)+'.</p></div>';
     return;
   }
   if(state.error){
@@ -3950,11 +3974,19 @@ document.addEventListener("click", e=>{
   if(state.exOpen && !(e.target.closest && e.target.closest("#exMs"))){ state.exOpen=false; render(); }
   if(state.exiOpen && !(e.target.closest && e.target.closest("#exiMs"))){ state.exiOpen=false; state.exiQuery=""; render(); }
 });
+/* Closes the gap modal - but a modal reached by pivoting a "Not delivered" cell
+   into the matrix view steps back to the one it was pivoted from instead of
+   closing straight to the report, same as a normal back action would. */
+function closeGapModal(){
+  if(state.gapBack){ state.gapModal=state.gapBack.modal; state.gapMode=state.gapBack.mode; state.gapBack=null; }
+  else state.gapModal=null;
+  state.gapSort=null;
+}
 document.addEventListener("keydown", e=>{
   if(e.key==="Escape" && (state.srcOpen || state.exOpen || state.exiOpen)){ state.srcOpen=false; state.exOpen=false; state.exiOpen=false; render(); }
   if(e.key==="Escape" && state.vinDrill){ closeDrill(); return; }
   if(e.key==="Escape" && state.hourDrill){ closeHours(); return; }
-  if(e.key==="Escape" && state.gapModal){ state.gapModal=null; render(); }
+  if(e.key==="Escape" && state.gapModal){ closeGapModal(); render(); }
 });
 function wire(){
   const bqb=document.getElementById("bqBtn");
@@ -4055,6 +4087,7 @@ function wire(){
         period:el.dataset.gapPeriod, periodType:el.dataset.gapPt };
       state.gapMode=isMatrix?"matrix":"reason";
       state.gapSort=null;
+      state.gapBack=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
@@ -4076,6 +4109,7 @@ function wire(){
   document.querySelectorAll(".t5-ent td[data-gap-pivot-ent]").forEach(td=>{
     const open=()=>{
       const gm=state.gapModal; if(!gm) return;
+      state.gapBack={ modal:gm, mode:state.gapMode };
       state.gapModal={ title:"Fulfilment failure reasons", entFilter: td.dataset.gapPivotEnt||null,
         period:gm.period, periodType:gm.periodType, regionOverride:gm.regionOverride||null };
       state.gapMode="matrix";
@@ -4105,6 +4139,7 @@ function wire(){
         regionOverride:regionOverride };
       state.gapMode=mode;
       state.gapSort=null;
+      state.gapBack=null;
       render();
       const prod=curProduct();
       if(prod.dump && !state.dump[prod.id]){ state.dumpError[prod.id]=null; loadDump(prod).then(render, render); }
@@ -4112,9 +4147,9 @@ function wire(){
     el.onclick=open;
   });
   const gapClose=document.getElementById("gapClose");
-  if(gapClose) gapClose.onclick=()=>{ state.gapModal=null; render(); };
+  if(gapClose) gapClose.onclick=()=>{ closeGapModal(); render(); };
   const gapBackdrop=document.getElementById("gapBackdrop");
-  if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ state.gapModal=null; render(); } };
+  if(gapBackdrop) gapBackdrop.onclick=(e)=>{ if(e.target===gapBackdrop){ closeGapModal(); render(); } };
   const ip=document.getElementById("issPeriod");
   if(ip) ip.onchange=()=>{ state.issuesPeriod[state.product]=ip.value; render(); };
   const sp=document.getElementById("slaPeriod");
