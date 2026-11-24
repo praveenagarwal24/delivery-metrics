@@ -107,6 +107,11 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 .nitem b{color:var(--ink)}.nitem .nc{font-weight:700;white-space:nowrap}
 .nitem .nt{grid-column:1 / -1;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nempty{color:var(--mut);font-size:13px;padding:6px 4px}
+.kk{font-size:11px;margin-top:3px;color:var(--mut);white-space:nowrap}
+.kk-match{color:var(--g)}.kk-mismatch{color:var(--r);font-weight:700}
+td.kmis{box-shadow:inset 0 0 0 2px var(--r);background:var(--rbg)!important}
+@media (prefers-reduced-motion:no-preference){td.kmis{animation:kflash 1.6s ease-in-out infinite}}
+@keyframes kflash{50%{box-shadow:inset 0 0 0 2px transparent}}
 .okd{color:var(--g);font-size:12.5px;font-weight:600}
 .okd small{display:block;color:var(--mut);font-weight:400;font-size:11px}
 .mut{color:var(--mut)}.err{color:var(--r)}
@@ -221,6 +226,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
       <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
       <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
       <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
+      <div class="f"><label for="fKeka">Keka check</label><select id="fKeka"><option value="">All</option><option value="mismatch">Does not match Keka</option><option value="match">Matches Keka</option><option value="other">Keka: Other</option><option value="none">No Keka data</option></select></div>
       <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
@@ -236,6 +242,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
     <div class="legend">
       <span><i style="background:var(--nbg)"></i>From the old Google Sheet (kept as it was, read-only)</span>
       <span><i style="background:var(--a)"></i>Shift day not finished yet, numbers still growing</span>
+      <span><b style="color:var(--r)">⚠ Keka</b> flashing: the day's status does not match Keka (hover it for the Keka code and meaning).</span>
       <span>Actual Working can be typed over when someone worked outside the window; the Metabase number stays under it.</span>
       <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Numbers update 10 min before each shift ends, or with Sync. Approved days (and days at L2) keep their numbers.</span>
     </div>
@@ -307,6 +314,28 @@ var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
 var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
 var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 var STATUS_CLS = { 'Not read yet': 's-weekoff', 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
+// Keka day types, as on the Keka attendance report page (tools/keka_report.html)
+var KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
+  WO: 'weekoff', WOW: 'weekoff', H: 'holiday', 'H(R)': 'holiday',
+  L: 'leave', SL: 'leave', PL: 'leave', UL: 'leave', FL: 'leave', SPL: 'leave', ML: 'leave', PT: 'leave', BL: 'leave', CL: 'leave', CO: 'leave', PTO: 'leave', 'CL:WFH': 'leave',
+  A: 'absent', 'WFH:A': 'absent' };
+var KEKA_NAME = { P: 'Present', 'P(MS)': 'Present - Missing Swipe', 'P(NS)': 'Present - No Show Penalty', 'A(R)': 'Attendance Regularized (worked, punch missing)',
+  WFH: 'Work From Home', OD: 'On Duty', WOH: 'Worked On Holiday', WO: 'Weekly Off', WOW: 'Weekly Off', H: 'Holiday', 'H(R)': 'Holiday (Regularized)',
+  A: 'Absent', L: 'Leave', SL: 'Sick Leave', PL: 'Paid Leave', UL: 'Unpaid Leave', FL: 'Floater Leave', SPL: 'Special Leave', ML: 'Maternity Leave',
+  PT: 'Paternity Leave', BL: 'Bereavement Leave', CL: 'Casual Leave', CO: 'Comp Offs', PTO: 'Paid Time Off', NA: 'Not Available', 'CL:WFH': 'Half Casual Leave + Half WFH', 'WFH:A': 'Half WFH + Half Absent' };
+var KEKA_LABEL = { present: 'Present', weekoff: 'Week-off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent', other: 'Other' };
+var OUR_GROUP = { 'Full Day': 'present', 'Half Day': 'present', 'Leave': 'leave', 'Absent': 'absent', 'Week Off': 'weekoff', 'Holiday': 'holiday' };
+// 'match' | 'mismatch' | 'other' (Keka code outside the groups) | '' (no Keka row, or the day is not read yet)
+function kekaCheck(r) {
+  if (!r.keka_code || r.read === false || r.source === 'sheet' || !OUR_GROUP[r.status]) return '';   // old sheet days are not checked
+  var g = KEKA_GROUP[r.keka_code] || 'other';
+  if (g === 'other') return 'other';
+  return g === OUR_GROUP[r.status] ? 'match' : 'mismatch';
+}
+function kekaNote(r) {
+  var g = KEKA_GROUP[r.keka_code] || 'other', n = KEKA_NAME[r.keka_code] || r.keka_code;
+  return 'Keka: ' + KEKA_LABEL[g] + ' (' + r.keka_code + ' – ' + n + ')' + (kekaCheck(r) === 'mismatch' ? '. Page says ' + r.status + '.' : '');
+}
 var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2 (manager)
 var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
 var NAMES = {};       // everyone with a role (admins too)
@@ -426,6 +455,8 @@ function filtered() {
     if (S.kpi === 'off' && ['Leave', 'Absent'].indexOf(r.status) < 0) return false;
     if (S.kpi === 'pend' && !(pending(r) && r.read !== false)) return false;
     if (S.kpi === 'l2' && !r.l2) return false;
+    if (S.kpi === 'kmis' && kekaCheck(r) !== 'mismatch') return false;
+    var kf = $('fKeka').value; if (kf && (kf === 'none' ? r.keka_code : kekaCheck(r) !== kf)) return false;
     if (S.kpi === 'ot' && !(r.ot_mins > 0)) return false;
     if (q && (r.name + ' ' + r.emp_id).toLowerCase().indexOf(q) < 0) return false;
     return true;
@@ -438,9 +469,9 @@ function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.
 function render() {
   var rows = filtered();
   var base = S.rows;
-  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, l2: 0, ot: 0 };
-  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (pending(r) && r.read !== false) c.pend++; if (r.l2) c.l2++; c.ot += r.ot_mins || 0; });
-  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, 'Not approved yet'], ['l2', c.l2, 'With manager (L2)'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
+  var c = { all: base.length, full: 0, half: 0, off: 0, pend: 0, l2: 0, ot: 0, kmis: 0 };
+  base.forEach(function (r) { if (r.status === 'Full Day') c.full++; else if (r.status === 'Half Day') c.half++; else if (r.status === 'Leave' || r.status === 'Absent') c.off++; if (pending(r) && r.read !== false) c.pend++; if (r.l2) c.l2++; if (kekaCheck(r) === 'mismatch') c.kmis++; c.ot += r.ot_mins || 0; });
+  var k = [['', c.all, 'Person-days'], ['full', c.full, 'Full Day'], ['half', c.half, 'Half Day'], ['off', c.off, 'Leave / Absent'], ['pend', c.pend, 'Not approved yet'], ['l2', c.l2, 'With manager (L2)'], ['kmis', c.kmis, 'Keka mismatch'], ['ot', (Math.round(c.ot / 6) / 10).toLocaleString('en-IN'), 'OT hours']];
   $('kpis').innerHTML = k.map(function (x) { return '<button type="button" class="kpi' + (S.kpi === x[0] && x[0] ? ' on' : '') + '" data-k="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button>'; }).join('');
   $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
   $('count').textContent = rows.length + ' of ' + base.length + ' rows';
@@ -476,9 +507,10 @@ function render() {
       + num(r.wo_ot_mins, 1)
       + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
       + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
-      + '<td>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
+      + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
-        : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>') + '</td>'
+        : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>')
+        + (r.keka_code ? '<div class="kk kk-' + (kekaCheck(r) || 'none') + '">' + (kekaCheck(r) === 'mismatch' ? '⚠ ' : kekaCheck(r) === 'match' ? '✓ ' : '') + 'Keka ' + esc(r.keka_code) + '</div>' : (r.read !== false && r.source !== 'sheet' ? '<div class="kk kk-none">No Keka data</div>' : '')) + '</td>'
       + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @name to send this day to the manager (L2) when you approve">' : '<span class="mut">' + esc(r.remarks) + '</span>')
         + (TAG_RE.test(r.remarks || '') && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags someone: approval goes to the manager</div>' : '') + '</td>'
       + '<td>' + apprCell(r) + '</td></tr>';
@@ -522,7 +554,16 @@ function saveField(key, f, v) {
     var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
   }).catch(function (e) { toast(e.message); render(); });
 }
-function approve(items, yes) {
+function approve(items, yes, sure) {
+  if (yes && !sure) {
+    var bad = items.map(function (it) { return rowByKey(it.date + '|' + it.emp_id); }).filter(function (r) { return r && kekaCheck(r) === 'mismatch'; });
+    if (bad.length) {
+      dialog('<h3>Status does not match Keka</h3><div class="hist">' + bad.slice(0, 8).map(function (r) { return '<div><b>' + esc(r.name) + '</b> · ' + fmtDate(r.date) + '<br><span class="mut">Page: ' + esc(r.status) + ' · ' + esc(kekaNote(r).split('.')[0]) + '</span></div>'; }).join('') + (bad.length > 8 ? '<div class="mut">and ' + (bad.length - 8) + ' more</div>' : '') + '</div>'
+        + '<p class="note">Fix the status first, or approve anyway if the page is right.</p><div class="acts"><button class="ghost" data-close type="button">Go back</button><button data-dact="save" type="button">Approve anyway</button></div>',
+      function (act) { if (act === 'save') approve(items, yes, true); });
+      return;
+    }
+  }
   api('/api/approve', { method: 'POST', body: { items: items, approve: yes } }).then(function (j) {
     S.sel.clear(); loadRows(); loadPending();
     toast(!yes ? 'Sent back to pending' : [j.done ? 'Approved ' + j.done : '', j.l2 ? j.l2 + ' sent to the manager (L2)' : ''].filter(Boolean).join(' · ') || 'Nothing to approve');
@@ -536,7 +577,7 @@ function showHist(key) {
   }).catch(function (e) { toast(e.message); });
 }
 function csv() {
-  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
+  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['keka_code', 'Keka code'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
   var lines = [cols.map(function (c) { return c[1]; }).join(',')].concat(filtered().map(function (r) {
     return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
   }));
@@ -1007,7 +1048,7 @@ $('drApply').addEventListener('click', function () {
 });
 document.addEventListener('click', function (e) { if (!$('drPop').hidden && !e.target.closest('.drw')) drOpen(false); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drPop').hidden) { drOpen(false); $('drBtn').focus(); } });
-['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr'].forEach(function (id) { $(id).addEventListener('change', render); });
+['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr', 'fKeka'].forEach(function (id) { $(id).addEventListener('change', render); });
 // the name filter applies on Search (or Enter), not while typing
 function doSearch() { S.q = $('q').value.trim(); render(); }
 $('qBtn').addEventListener('click', doSearch);

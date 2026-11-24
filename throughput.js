@@ -34,6 +34,10 @@
  * work counts (count_override, beside Metabase's), Shift TL, closed rosters and the TL roster. A change to a closed
  * roster or a TL's usual hours applies from a chosen date: the roster is split there, so earlier days keep the old one.
  *
+ * Keka check: each row carries keka_code, the day's Keka status from public.keka_daily_status (loaded by the Keka
+ * sync; read here with the shared read-only PG_* login, same as the Keka report page). The page groups the codes
+ * (Present / Week-off / Holiday / Leave / Absent / Other) and flashes a status that does not match.
+ *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
  * Access: page 'throughput' in server.js asks allowed(). Admins come from APP_SECRETS.THROUGHPUT_ADMINS (comma list);
  * managers and TLs from RDS throughput.access, which the admin manages on the page (Settings → Access, picking people
@@ -122,6 +126,33 @@ function getPool(config) {
   });
   pool.on('error', function (e) { console.warn('[throughput] pool error: ' + e.message); });
   return pool;
+}
+
+// Keka codes come from public.keka_daily_status through the shared read-only login (PG_*), like keka_report.js.
+let kekaPool = null;
+function getKekaPool(config) {
+  if (kekaPool) return kekaPool;
+  const host = config.PG_HOST || config.PGHOST || config.DB_HOST;
+  if (!host) return null;
+  kekaPool = new Pool({
+    host: host, port: Number(config.PG_PORT || config.PGPORT || config.DB_PORT || 5432),
+    database: config.PG_DATABASE || config.PGDATABASE || config.DB_NAME || 'delivery',
+    user: config.PG_USER || config.PGUSER || config.DB_USER, password: config.PG_PASSWORD || config.PGPASSWORD || config.DB_PASSWORD,
+    ssl: String(config.PG_SSL) === 'false' ? false : { rejectUnauthorized: false }, max: 2, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000
+  });
+  kekaPool.on('error', function (e) { console.warn('[throughput] keka pool error: ' + e.message); });
+  return kekaPool;
+}
+// { 'emp|date': code } for these rows; an empty map when the table can't be read (the check is then just not shown)
+async function kekaCodes(config, from, to, emps) {
+  const kp = getKekaPool(config);
+  if (!kp || !emps.length) return {};
+  try {
+    const r = await kp.query('SELECT emp_no, status_date::text AS d, status FROM keka_daily_status WHERE status_date BETWEEN $1::date AND $2::date AND emp_no = ANY($3::text[])', [from, to, emps]);
+    const m = {};
+    r.rows.forEach(function (x) { if (x.status) m[x.emp_no + '|' + x.d] = String(x.status).trim(); });
+    return m;
+  } catch (e) { console.warn('[throughput] keka read failed: ' + e.message); return {}; }
 }
 
 const SCHEMA_SQL = `
@@ -691,7 +722,8 @@ function mount(app, config, deps) {
     try {
       const st = await getSettings(ctx.p);
       const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
-      res.json({ rows: r.rows.map(function (x) { return rowOut(x, st); }) });
+      const kk = await kekaCodes(config, from, to, Array.from(new Set(r.rows.map(function (x) { return x.emp_id; }))));
+      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; return o; }) });
     } catch (e) { fail(res, 'rows')(e); }
   });
 

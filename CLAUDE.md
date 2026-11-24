@@ -360,6 +360,10 @@ Spyne Delivery Metrics dashboard.
 - Roster / TL roster changes apply from today on by default ("Apply from"); only managers/admin may pick a past date,
   close a roster that starts before today, or change a past single day.
 - Team roster: drag a person's chip onto another shift time / team to move them (same apply-from rule).
+- Keka check: /api/rows adds `keka_code` per row from `public.keka_daily_status` (read with the shared read-only PG_*
+  login, like keka_report.js). The page groups codes as the Keka report does (Present / Week-off / Holiday / Leave /
+  Absent / Other) and flashes a status cell whose group differs (Full/Half Day = Present). Old sheet days are not
+  checked; TLs get an "Approve anyway" prompt for mismatched days. Only people the Keka sync loads are checked.
 - Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
   page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
   rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster
