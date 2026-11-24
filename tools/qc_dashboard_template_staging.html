@@ -330,12 +330,6 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
             <div class="att-opts" id="attList"></div>
           </div>
         </div>
-        <select id="attPer">
-          <option value="20d" selected>Last 20 days</option>
-          <option value="7d">Last completed week</option>
-          <option value="30d">Last 30 days</option>
-          <option value="all">Since Apr 2026</option>
-        </select>
       </div>
     </div>
   </div>
@@ -1136,7 +1130,7 @@ function renderKeka(u){
 }
 
 // ---------- Attendance tab ----------
-let attPicked=null,attPeriod='20d';
+let attPicked=null;
 function attKekaUsers(){
   if(!KEKA)return [];
   var matched=new Set();
@@ -1215,7 +1209,7 @@ function rAtt(){
   rAttFilter(all);
   var picked=attPicked?all.filter(function(u){return attPicked.has(u.uid);}):all;
   if(!picked.length){el.innerHTML='<div class="knote" style="margin-top:8px">No people selected — use the filter above.</div>';return;}
-  var w=kWindow(attPeriod);
+  var w=cstart&&cend?[cstart,cend]:['0000-00-00',KMAX||'9999-12-31'];
   if(picked.length===1)rAttSingle(el,picked[0],w);
   else rAttMulti(el,picked,w);
 }
@@ -1331,7 +1325,7 @@ document.getElementById('pmodal').onclick=function(e){if(e.target.id==='pmodal')
 document.getElementById('pm_mode').onchange=function(e){perfMode=e.target.value;renderPerfCharts();};
 function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
   SELI=new Set(SEL.map(d=>DIDX[d]).filter(i=>i!=null));
-  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();rPerf();}
+  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();rPerf();rAtt();}
 
 // ---------- date controls ----------
 const DMIN=DATES[0],DMAX=DATES[DATES.length-1];
@@ -1403,7 +1397,6 @@ preset('today');
       var opt=v.label?[].slice.call(document.querySelectorAll('.dr-opt')).filter(function(o){return o.textContent.trim()===v.label;})[0]:null;
       if(opt){preset(opt.dataset.preset);}
       else if(v.cstart&&v.cend){applyRange(v.cstart,v.cend,v.label);}
-      if(v.attPeriod){attPeriod=v.attPeriod;var ap=document.getElementById('attPer');if(ap)ap.value=v.attPeriod;}
       if(v.attPicked)attPicked=new Set(v.attPicked);
       if(v.tab){var tb=document.querySelector('.tab[data-p="'+v.tab+'"]');if(tb)tb.click();}
       if(typeof v.scroll==='number')setTimeout(function(){window.scrollTo(0,v.scroll);},60);
@@ -1417,7 +1410,7 @@ preset('today');
         label:(document.getElementById('drLabel')||{}).textContent||'',
         type:curType, sesType:sesType, sesProd:sesProd,
         hmNorm:!!(document.getElementById('hmNorm')||{}).checked, scroll:window.scrollY,
-        attPeriod:attPeriod, attPicked:attPicked?[].concat(Array.from(attPicked)):null}));
+        attPicked:attPicked?[].concat(Array.from(attPicked)):null}));
     }catch(e){}
   }
   setInterval(function(){ save(); location.reload(); }, 15*60*1000);
@@ -1436,5 +1429,4 @@ document.getElementById('attList').addEventListener('change',function(e){
   if(t.checked)attPicked.add(t.dataset.auid);else attPicked.delete(t.dataset.auid);
   rAtt();
 });
-document.getElementById('attPer').onchange=function(e){attPeriod=e.target.value;rAtt();};
 </script></body></html>
