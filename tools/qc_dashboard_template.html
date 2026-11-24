@@ -1136,7 +1136,17 @@ function renderKeka(u){
 
 // ---------- Attendance tab ----------
 let attPicked=null,attPeriod='20d';
-function attKekaUsers(){if(!KEKA)return [];return AU().filter(function(u){return kRows(u);}).sort(function(a,b){return a.name.toLowerCase()<b.name.toLowerCase()?-1:1;});}
+function attKekaUsers(){
+  if(!KEKA)return [];
+  var matched=new Set();
+  var list=AU().filter(function(u){var ok=!!kRows(u);if(ok)matched.add(kKey(u.em));return ok;});
+  Object.keys(KEKA).forEach(function(k){
+    if(matched.has(k))return;
+    var r0=KEKA[k][0];
+    list.push({uid:'_keka_'+k,name:r0.name||k,em:r0.email||'',img:null,shift:null,dept:'',days:{}});
+  });
+  return list.sort(function(a,b){return a.name.toLowerCase()<b.name.toLowerCase()?-1:1;});
+}
 function kWorkMins(r){
   if(!r.tin||!r.tout)return null;
   var ip=r.tin.split(':'),op=r.tout.split(':');
