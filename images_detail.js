@@ -76,7 +76,7 @@ function buildSQL(q) {
   const gran = String(q.gran || '');
   if (['month', 'week', 'day'].indexOf(gran) < 0) throw new Error('bad gran');
   const kind = String(q.kind || '');
-  if (['ful', 'sla', 'iss', 'cfg'].indexOf(kind) < 0) throw new Error('bad kind');
+  if (['ful', 'sla', 'iss', 'cfg', 'vpo'].indexOf(kind) < 0) throw new Error('bad kind');
 
   const where = ['b.has_input', periodFilter(gran, String(q.per || ''))];
 
@@ -93,6 +93,7 @@ function buildSQL(q) {
     }
     if (kind === 'ful') where.push('NOT b.is_delivered');
     else if (kind === 'cfg') where.push('b.is_cfg'); // Config not set: counted as delivered, the feed filter excludes them
+    else if (kind === 'vpo') where.push('b.is_vpo'); // VIN push off: counted as delivered, push switched off on the VIN
     else where.push('b.tat_hrs > 6'); // sla: over-6h breaches (delivered SKUs only, matching card 'breached')
   }
 

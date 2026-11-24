@@ -133,6 +133,7 @@ push AS (   -- v2 delivery channel: rooftop feed push (VIN-level, set once)
            min(parseDateTime64BestEffortOrNull(firstPushedWithMedia, 3)) AS push_media,
            any(lower(ifNull(condition, ''))) AS inv_condition,   -- new / used: checked against the workflow's inventory filters (2026-11-25)
            any(lower(ifNull(status, ''))) AS inv_status,         -- draft: checked against includeDraft
+           any(lower(ifNull(enableOutputPush, ''))) AS inv_push,  -- 'false' = push switched off on this VIN
            max(lastPushedAt) AS push_last   -- re-processed VIN: old firstPushedAt stays, this SKU's push is only here (2026-10-28)   -- first push that carried photos (added 2026-10-23)
     FROM PartnerSystem.rooftopinventories FINAL
     WHERE __deleted = 0    -- every VIN row (not only pushed ones) so condition/status are known; min/max ignore NULLs
@@ -286,7 +287,7 @@ sku_timeline_a AS (
         nullIf(arrayFirst(t -> t >= cycle_start, arraySort(w2.v2_wh_qc_ok)), epoch) AS v2_wh_qc_ok,
         nullIf(arrayFirst(t -> t >= cycle_start, arraySort(w2.v2_wh_ai_ok)), epoch) AS v2_wh_ai_ok,
         p.push_first AS push_first, p.push_media AS push_media, p.push_last AS push_last, b.pub_first AS pub_first, o.ow_active AS ow_active,
-        o.ow_new AS ow_new, o.ow_used AS ow_used, o.ow_draft AS ow_draft, p.inv_condition AS inv_condition, p.inv_status AS inv_status
+        o.ow_new AS ow_new, o.ow_used AS ow_used, o.ow_draft AS ow_draft, p.inv_condition AS inv_condition, p.inv_status AS inv_status, p.inv_push AS inv_push
     FROM sku AS s
     LEFT JOIN ev2 AS e ON e.sku_id = s.sku_id
     LEFT JOIN push AS p ON p.dealerVinId = s.dealerVinId
@@ -338,6 +339,8 @@ sku_timeline AS (
         -- includeUsedCars false, draft with includeDraft false). Counted as delivered (Fulfilment), out of SLA / TAT.
         (push_missing AND ((inv_condition = 'new' AND ow_new = 0) OR (inv_condition = 'used' AND ow_used = 0)
                            OR (inv_status = 'draft' AND ow_draft = 0)))                    AS cfg_not_set,
+        -- VIN push off (2026-11-25): rooftop pushes, but enableOutputPush is false on the VIN itself. Own bucket, same treatment.
+        (push_missing AND NOT cfg_not_set AND inv_push = 'false')                          AS vin_push_off,
         multiIf(pushed_at IS NULL, multiIf(qc_done_at IS NULL, 'Not delivered',
                                            ftp_before_qc_done, 'Pushed before QC done (delivered at QC done)',
                                            ftp_push_expected, 'FTP push expected, not pushed',
@@ -412,18 +415,19 @@ base AS (
         (ifNull(t.total_frames_no, 0) >= 1 OR t.ever_processed OR t.first_in_progress_at IS NOT NULL
             OR t.delivered_at IS NOT NULL)          AS has_input,
         t.cfg_not_set                                AS is_cfg,          -- Config not set: delivered for Fulfilment, not in SLA / TAT
-        ((t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start) OR is_cfg) AS is_delivered,
+        t.vin_push_off                               AS is_vpo,          -- VIN push off: same treatment, own bucket
+        ((t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start) OR is_cfg OR is_vpo) AS is_delivered,
         -- SLA population = the same SKUs as the fulfilment total, in every period including MTD. An undelivered SKU
         -- received <6 h ago counts as within SLA until its 6 h run out, then as a breach (is_breach below).
         -- Input-wait / QC-hold SKUs are dropped in WHERE.
         ifNull(rb.rbg_at >= t.cycle_start, 0) AS is_rbg,
-        (has_input AND is_delivered AND NOT is_rbg AND NOT is_cfg)  AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
+        (has_input AND is_delivered AND NOT is_rbg AND NOT is_cfg AND NOT is_vpo) AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
         (sla_eligible AND (
              (is_delivered AND dateDiff('second', received_at, sentAt) > 6 * 3600)
           OR (NOT is_delivered AND received_at + INTERVAL 6 HOUR <= now())))  AS is_breach,
         if(sla_eligible AND is_delivered, dateDiff('second', received_at, sentAt) / 3600.0, NULL) AS tat_hrs,
         (bs.sku_id IS NOT NULL)                      AS is_bulk_swap,
-        (t.push_missing AND NOT t.cfg_not_set)       AS push_missing,
+        (t.push_missing AND NOT t.cfg_not_set AND NOT t.vin_push_off) AS push_missing,
         t.push_failed                                AS push_failed,
         t.source_label AS source,
         coalesce(nullIf(at.team_region, ''), nullIf(ae.ent_region, ''), 'Unknown') AS region
