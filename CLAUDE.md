@@ -352,9 +352,14 @@ Spyne Delivery Metrics dashboard.
 - Closing a team roster writes a row for every person and day of its range at once (`materialize`; no numbers until
   read, `synced_at` NULL). Rows not approved follow later roster / TL roster changes; empty untouched rows of people
   taken off are removed.
-- TL roster (`throughput.tl_rosters`, managers/admin only, live when saved): usual hours per TL + per-day changes
-  (`days[date][tl]` = 'off' or [start, end]). A row's Shift TL = the TL on duty when the person's shift ends
-  (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- TL roster (`throughput.tl_rosters`, live when saved) is a weekly pattern like the TLs' sheet: `slots` (a column per
+  shift time), `week` {'1'..'7' Mon..Sun: [TL per slot, '' = no one]}, `overrides` {date: {slots, tls}} for single days.
+  Managers/admin edit it; a TL may only Copy to next period (a new roster from today on). Rosters saved in the first
+  shape (`base`/`days`) are converted at start (`weeklyFromOld`). A row's Shift TL = the TL on duty when the person's
+  shift ends (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- Roster / TL roster changes apply from today on by default ("Apply from"); only managers/admin may pick a past date,
+  close a roster that starts before today, or change a past single day.
+- Team roster: drag a person's chip onto another shift time / team to move them (same apply-from rule).
 - Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
   page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
   rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster

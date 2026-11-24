@@ -25,7 +25,10 @@
  * Rows for a closed roster's whole date range are written as soon as it closes (no numbers yet: synced_at is NULL
  * until the shift is read). Each row's Shift TL comes from the TL roster: the TL on duty when the person's shift
  * ends (on a handover, the TL whose duty ends then). The TL roster has a usual time per TL plus per-day corrections
- * (off, or other hours); it is live as soon as it is saved. With no TL on duty, the TL set in the team roster is used.
+ * (off, or other hours); it is live as soon as it is saved.
+ * TL roster shape: slots [[start, end], ...] (a column per shift time), week { '1'..'7' (Mon..Sun): [tl per slot] },
+ * overrides { date: { slots, tls } } for single days. Changes apply from today on; only managers/admin pick an
+ * earlier date (back-dated changes). With no TL on duty, the TL set in the team roster is used.
  *
  * Managers/admin may edit everything: any row (also old sheet rows, which then follow the same minutes / status rules),
  * work counts (count_override, beside Metabase's), Shift TL, closed rosters and the TL roster. A change to a closed
@@ -159,6 +162,9 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_at timestamptz;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS tl_source text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS count_override jsonb;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS sheet_edited boolean NOT NULL DEFAULT false;
+ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS slots jsonb;
+ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS week jsonb;
+ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS overrides jsonb;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -191,6 +197,12 @@ async function migrate(config) {
     console.log('[throughput] roster seeded: ' + r.from + '..' + r.to + ' (draft)');
   }
   await p.query("INSERT INTO throughput.settings (key, value, updated_by) VALUES ('main', $1, 'default') ON CONFLICT DO NOTHING", [JSON.stringify(DEFAULT_SETTINGS)]);
+  // TL rosters saved in the first shape (usual hours per TL + per-day changes) become the weekly shape, same duty
+  for (const r of (await p.query('SELECT id, base, days FROM throughput.tl_rosters WHERE slots IS NULL')).rows) {
+    const c = weeklyFromOld(r.base || {}, r.days || {});
+    await p.query('UPDATE throughput.tl_rosters SET slots = $2, week = $3, overrides = $4 WHERE id = $1', [r.id, JSON.stringify(c.slots), JSON.stringify(c.week), JSON.stringify(c.overrides)]);
+    console.log('[throughput] TL roster ' + r.id + ' converted to the weekly shape');
+  }
 }
 
 async function getSettings(db) {
@@ -341,18 +353,45 @@ function rosterRow(x) {
     to_date: typeof x.to_date === 'string' ? x.to_date : x.to_date.toISOString().slice(0, 10) });
 }
 
+function isoDow(d) { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return String(w || 7); }
+// first shape -> weekly shape: a column per distinct usual time, every weekday the same; per-day changes -> that day's list
+function weeklyFromOld(base, days) {
+  const slots = [], col = {};
+  Object.keys(base).sort(function (a, b) { return toH(base[a][0]) - toH(base[b][0]); }).forEach(function (tl) {
+    const k = base[tl].join('-');
+    if (col[k] == null) { col[k] = slots.length; slots.push(base[tl]); }
+  });
+  const row = slots.map(function () { return ''; });
+  Object.keys(base).forEach(function (tl) { const i = col[base[tl].join('-')]; if (!row[i]) row[i] = tl; });
+  const week = {}; ['1', '2', '3', '4', '5', '6', '7'].forEach(function (w) { week[w] = row.slice(); });
+  const overrides = {};
+  Object.keys(days).forEach(function (d) {
+    const o = { slots: [], tls: [] };
+    Object.keys(Object.assign({}, base, days[d])).forEach(function (tl) {
+      const t = days[d][tl] !== undefined ? days[d][tl] : base[tl];
+      if (Array.isArray(t)) { o.slots.push(t); o.tls.push(tl); }
+    });
+    overrides[d] = o;
+  });
+  return { slots: slots, week: week, overrides: overrides };
+}
+// who is on each shift time on a date: the day's change, else that weekday's row
+function tlDayOf(r, d) {
+  const o = (r.overrides || {})[d];
+  return { slots: (o && o.slots) || r.slots || [], tls: o ? (o.tls || []) : ((r.week || {})[isoDow(d)] || []) };
+}
 // TL duty windows (UTC ms) around a date: [{ tl, from, to }] from the TL rosters, days date-1 .. date+1.
 async function tlDuty(db, date) {
-  const rs = (await db.query('SELECT from_date::text AS from_date, to_date::text AS to_date, base, days FROM throughput.tl_rosters WHERE from_date <= $2::date AND to_date >= $1::date',
+  const rs = (await db.query('SELECT from_date::text AS from_date, to_date::text AS to_date, slots, week, overrides FROM throughput.tl_rosters WHERE from_date <= $2::date AND to_date >= $1::date',
     [addDays(date, -1), addDays(date, 1)])).rows;
   const out = [];
   [addDays(date, -1), date, addDays(date, 1)].forEach(function (d) {
     rs.forEach(function (r) {
       if (d < r.from_date || d > r.to_date) return;
-      const day = (r.days || {})[d] || {};
-      Object.keys(Object.assign({}, r.base || {}, day)).forEach(function (tl) {
-        const t = day[tl] !== undefined ? day[tl] : (r.base || {})[tl];
-        if (!Array.isArray(t)) return;   // 'off'
+      const x = tlDayOf(r, d);
+      x.slots.forEach(function (t, i) {
+        const tl = x.tls[i];
+        if (!tl || !Array.isArray(t)) return;   // no one on it
         const s = toH(t[0]); let e = toH(t[1]); if (e <= s) e += 24;
         out.push({ tl: tl, from: istMs(d, s), to: istMs(d, e) });
       });
@@ -854,6 +893,7 @@ function mount(app, config, deps) {
         }
         const oldFrom = old.from_date.toISOString().slice(0, 10), oldTo = old.to_date.toISOString().slice(0, 10);
         const from = String(b.apply_from || '');
+        if (DATE_RE.test(from) && from < todayIst() && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Only a manager or admin can change past days.' }); }
         if (old.status === 'closed' && DATE_RE.test(from) && from > oldFrom && from <= oldTo) {
           // a closed roster changed from a date on: it ends the day before, and the change becomes a new closed roster
           const next = { from_date: from, to_date: b.to, team_ranges: clipRanges(b.team_ranges, from, b.to), people: people };
@@ -900,6 +940,7 @@ function mount(app, config, deps) {
       if (!r) return res.status(404).json({ error: 'Roster not found.' });
       if (r.status !== 'draft') return res.status(409).json({ error: 'Already closed.' });
       if (!(r.people || []).length) return res.status(400).json({ error: 'Put at least one person in the roster first.' });
+      if (r.from_date < todayIst() && !isMgr(ctx.role)) return res.status(403).json({ error: 'This roster starts before today. Only a manager or admin can close it, or change its From date to today.' });
       const clash = await rosterClash(ctx.p, r, [r.id]);
       if (clash) return res.status(409).json({ error: clash });
       await ctx.p.query("UPDATE throughput.rosters SET status = 'closed', closed_by = $2, closed_at = now() WHERE id = $1", [r.id, ctx.email]);
@@ -929,62 +970,72 @@ function mount(app, config, deps) {
   app.get(BASE + '/api/tl-rosters', function (req, res) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
-    ctx.p.query('SELECT id, from_date::text AS from_date, to_date::text AS to_date, base, days, updated_by, updated_at FROM throughput.tl_rosters ORDER BY from_date DESC LIMIT 60')
-      .then(function (r) { res.json({ rosters: r.rows.map(function (x) { return { id: String(x.id), from: x.from_date, to: x.to_date, base: x.base, days: x.days, updated_by: x.updated_by, updated_at: x.updated_at }; }) }); })
+    ctx.p.query('SELECT id, from_date::text AS from_date, to_date::text AS to_date, slots, week, overrides, updated_by, updated_at FROM throughput.tl_rosters ORDER BY from_date DESC LIMIT 60')
+      .then(function (r) { res.json({ rosters: r.rows.map(function (x) { return { id: String(x.id), from: x.from_date, to: x.to_date, slots: x.slots || [], week: x.week || {}, overrides: x.overrides || {}, updated_by: x.updated_by, updated_at: x.updated_at }; }) }); })
       .catch(fail(res, 'tl rosters'));
   });
 
+  // Save a TL roster (managers/admin; a TL may only make a new one from today on, e.g. Copy to next period).
+  // A change to one that has started applies from apply_from (default today): the old roster ends the day before.
   app.put(BASE + '/api/tl-rosters', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
-    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can change the TL roster.' });
     const b = req.body || {};
+    if (!isMgr(ctx.role) && (b.id || String(b.from || '') < todayIst())) return res.status(403).json({ error: 'Only a manager can change the TL roster. A TL can copy it to a period starting today or later.' });
     if (!DATE_RE.test(String(b.from || '')) || !DATE_RE.test(String(b.to || '')) || b.from > b.to) return res.status(400).json({ error: 'Pick a From date on or before the To date.' });
     if (dateList(b.from, b.to, 93).length > 92) return res.status(400).json({ error: 'A TL roster can cover at most 92 days.' });
     const okT = function (v) { return Array.isArray(v) && TIME_RE.test(v[0]) && TIME_RE.test(v[1]) && v[0] !== v[1]; };
-    const base = {}, days = {};
-    for (const tl of Object.keys(b.base || {})) {
-      if (ROLES.get(tl) !== 'tl' && !isMgr(ROLES.get(tl))) return res.status(400).json({ error: tl + ' is not on the page as a TL or manager.' });
-      if (!okT(b.base[tl])) return res.status(400).json({ error: 'Usual time for ' + tl + ' must be HH:MM – HH:MM.' });
-      base[tl] = [b.base[tl][0], b.base[tl][1]];
+    const okTl = function (v) { return v === '' || ROLES.has(String(v).toLowerCase()); };
+    const slots = Array.isArray(b.slots) ? b.slots : [];
+    if (slots.length > 8 || !slots.every(okT)) return res.status(400).json({ error: 'Shift times must be HH:MM – HH:MM (at most 8).' });
+    const week = {};
+    for (const w of ['1', '2', '3', '4', '5', '6', '7']) {
+      const row = ((b.week || {})[w] || []).slice(0, slots.length).map(function (v) { return String(v || '').toLowerCase(); });
+      while (row.length < slots.length) row.push('');
+      if (!row.every(okTl)) return res.status(400).json({ error: 'Pick TLs who are on the page as TL or manager.' });
+      week[w] = row;
     }
-    for (const d of Object.keys(b.days || {})) {
+    const overrides = {};
+    for (const d of Object.keys(b.overrides || {})) {
       if (!DATE_RE.test(d) || d < b.from || d > b.to) continue;
-      for (const tl of Object.keys(b.days[d] || {})) {
-        const v = b.days[d][tl];
-        if (v === 'off' || okT(v)) { days[d] = days[d] || {}; days[d][tl] = v === 'off' ? 'off' : [v[0], v[1]]; }
-      }
+      const o = b.overrides[d] || {}, os = Array.isArray(o.slots) ? o.slots : slots, ot = (o.tls || []).map(function (v) { return String(v || '').toLowerCase(); });
+      if (!os.every(okT) || !ot.every(okTl) || ot.length !== os.length) return res.status(400).json({ error: 'The change for ' + d + ' needs a TL (or No one) and a time on every line.' });
+      overrides[d] = { slots: os, tls: ot };
     }
     try {
-      const af = DATE_RE.test(String(b.apply_from || '')) ? b.apply_from : b.from;
-      const clash = (await ctx.p.query('SELECT from_date::text AS f, to_date::text AS t FROM throughput.tl_rosters WHERE id <> $1 AND from_date <= $3::date AND to_date >= $2::date', [Number(b.id) || 0, af > b.from ? af : b.from, b.to])).rows[0];
+      const today = todayIst();
+      const af = DATE_RE.test(String(b.apply_from || '')) ? b.apply_from : null;
+      if (af && af < today && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager or admin can change past days.' });
+      const lo = af && af > b.from ? af : b.from;
+      const clash = (await ctx.p.query('SELECT from_date::text AS f, to_date::text AS t FROM throughput.tl_rosters WHERE id <> $1 AND from_date <= $3::date AND to_date >= $2::date', [Number(b.id) || 0, lo, b.to])).rows[0];
       if (clash) return res.status(409).json({ error: 'Another TL roster already covers ' + clash.f + ' – ' + clash.t + '. Change the dates so they do not overlap.' });
       let old = null;
       if (b.id) {
-        old = (await ctx.p.query('SELECT from_date::text AS from_date, to_date::text AS to_date, base, days FROM throughput.tl_rosters WHERE id = $1', [Number(b.id)])).rows[0];
+        old = (await ctx.p.query('SELECT from_date::text AS from_date, to_date::text AS to_date, overrides FROM throughput.tl_rosters WHERE id = $1', [Number(b.id)])).rows[0];
         if (!old) return res.status(404).json({ error: 'TL roster not found.' });
-        const from = String(b.apply_from || '');
-        if (DATE_RE.test(from) && from > old.from_date && from <= old.to_date) {
-          // usual hours changed from a date on: the old roster ends the day before (keeping its days), the new one starts there
+        if (af && af > old.from_date && af <= old.to_date) {
           const keep = {}, move = {};
-          Object.keys(old.days || {}).forEach(function (d) { if (d < from) keep[d] = old.days[d]; });
-          Object.keys(days).forEach(function (d) { if (d >= from) move[d] = days[d]; });
-          await ctx.p.query('UPDATE throughput.tl_rosters SET to_date = $2, days = $3, updated_by = $4, updated_at = now() WHERE id = $1', [Number(b.id), addDays(from, -1), JSON.stringify(keep), ctx.email]);
-          await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, base, days, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)', [from, b.to, JSON.stringify(base), JSON.stringify(move), ctx.email]);
-          await audit(ctx.p, ctx.email, null, null, 'tl roster change from ' + from, { tls: Object.keys(base) });
-          const rows = await materialize(ctx.p, dateList(addDays(from, -1), addDays(b.to > old.to_date ? b.to : old.to_date, 1), 95), await getSettings(ctx.p), ctx.email);
+          Object.keys(old.overrides || {}).forEach(function (d) { if (d < af) keep[d] = old.overrides[d]; });
+          Object.keys(overrides).forEach(function (d) { if (d >= af) move[d] = overrides[d]; });
+          await ctx.p.query('UPDATE throughput.tl_rosters SET to_date = $2, overrides = $3, updated_by = $4, updated_at = now() WHERE id = $1', [Number(b.id), addDays(af, -1), JSON.stringify(keep), ctx.email]);
+          await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, slots, week, overrides, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$6)',
+            [af, b.to, JSON.stringify(slots), JSON.stringify(week), JSON.stringify(move), ctx.email]);
+          await audit(ctx.p, ctx.email, null, null, 'tl roster change from ' + af, { slots: slots, week: week });
+          const rows = await materialize(ctx.p, dateList(addDays(af, -1), addDays(b.to > old.to_date ? b.to : old.to_date, 1), 95), await getSettings(ctx.p), ctx.email);
           return res.json({ ok: true, rows: rows });
         }
-        await ctx.p.query('UPDATE throughput.tl_rosters SET from_date = $2, to_date = $3, base = $4, days = $5, updated_by = $6, updated_at = now() WHERE id = $1',
-          [Number(b.id), b.from, b.to, JSON.stringify(base), JSON.stringify(days), ctx.email]);
+        // a single-day change for a past date: managers/admin only
+        const changedPast = Object.keys(Object.assign({}, old.overrides || {}, overrides)).some(function (d) { return d < today && JSON.stringify((old.overrides || {})[d] || null) !== JSON.stringify(overrides[d] || null); });
+        if (changedPast && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager or admin can change past days.' });
+        await ctx.p.query('UPDATE throughput.tl_rosters SET from_date = $2, to_date = $3, slots = $4, week = $5, overrides = $6, updated_by = $7, updated_at = now() WHERE id = $1',
+          [Number(b.id), b.from, b.to, JSON.stringify(slots), JSON.stringify(week), JSON.stringify(overrides), ctx.email]);
       } else {
-        await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, base, days, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)',
-          [b.from, b.to, JSON.stringify(base), JSON.stringify(days), ctx.email]);
+        await ctx.p.query('INSERT INTO throughput.tl_rosters (from_date, to_date, slots, week, overrides, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$6)',
+          [b.from, b.to, JSON.stringify(slots), JSON.stringify(week), JSON.stringify(overrides), ctx.email]);
       }
-      await audit(ctx.p, ctx.email, null, null, b.id ? 'tl roster edit' : 'tl roster create', { from: b.from, to: b.to, tls: Object.keys(base).length, days: Object.keys(days).length });
-      // move the Shift TL on rows not approved yet (a day either side: night shifts end the next morning)
-      const lo = old && old.from_date < b.from ? old.from_date : b.from, hi = old && old.to_date > b.to ? old.to_date : b.to;
-      const st = await getSettings(ctx.p);
-      const moved = await materialize(ctx.p, dateList(addDays(lo, -1), addDays(hi, 1), 95), st, ctx.email);
+      await audit(ctx.p, ctx.email, null, null, b.id ? 'tl roster edit' : 'tl roster create', { from: b.from, to: b.to, slots: slots.length, days: Object.keys(overrides).length });
+      // rows not approved yet take the new Shift TL (a day either side: night shifts end the next morning)
+      const a0 = old && old.from_date < b.from ? old.from_date : b.from, a1 = old && old.to_date > b.to ? old.to_date : b.to;
+      const moved = await materialize(ctx.p, dateList(addDays(a0, -1), addDays(a1, 1), 95), await getSettings(ctx.p), ctx.email);
       res.json({ ok: true, rows: moved });
     } catch (e) { fail(res, 'tl roster put')(e); }
   });
@@ -1129,4 +1180,4 @@ function start(config, live) {
   });
 }
 
-module.exports = { mount: mount, start: start, allowed: allowed, BASE: BASE, _test: { tlAt: tlAt, windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
+module.exports = { mount: mount, start: start, allowed: allowed, BASE: BASE, _test: { weeklyFromOld: weeklyFromOld, tlDayOf: tlDayOf, tlAt: tlAt, windowSql: windowSql, derive: derive, istMs: istMs, cardSql: cardSql, windowTotals: windowTotals, parseCsv: parseCsv, sheetDate: sheetDate, assignments: assignments } };
