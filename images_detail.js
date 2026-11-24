@@ -21,7 +21,7 @@ const ISSUE_BY_COL = {
   iss_other: 'Other'
 };
 
-const MAX_ROWS = 5000;
+const MAX_ROWS = 20000; // the page shows the first rows; the CSV has all of them
 
 // Read images_ent.sql once and keep the "WITH … base AS (…)," prefix (everything before ent_name).
 let BASE_CTES = null;
@@ -85,9 +85,12 @@ function buildSQL(q) {
     if (!issue) throw new Error('bad issue');
     where.push('NOT b.is_delivered', 'b.issue = ' + sqlStr(issue));
   } else {
+    // ent '*' = every enterprise (the card's headline "N not delivered" / "N over 6h" count).
     const ent = String(q.ent || '');
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(ent)) throw new Error('bad enterprise id');
-    where.push('b.enterprise_id = ' + sqlStr(ent));
+    if (ent !== '*') {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(ent)) throw new Error('bad enterprise id');
+      where.push('b.enterprise_id = ' + sqlStr(ent));
+    }
     if (kind === 'ful') where.push('NOT b.is_delivered');
     else where.push('b.tat_hrs > 6'); // sla: over-6h breaches (delivered SKUs only, matching card 'breached')
   }
@@ -108,8 +111,18 @@ function buildSQL(q) {
   const WS_SRC = 'toStartOfMonth(today() - INTERVAL 4 MONTH)';
   if (cte.indexOf(WS_SRC) < 0) throw new Error('images_detail: window_start marker not found');
   cte = cte.replace(WS_SRC, '(' + ws + ')');
+  // The real VIN and the rooftop for the list (drill only; the cards' query is untouched).
+  const SR_SRC = 's.dealerVinId AS dealerVinId,';
+  if (cte.indexOf(SR_SRC) < 0) throw new Error('images_detail: sku_raw marker not found');
+  cte = cte.replace(SR_SRC, SR_SRC + ' s.vin AS vin_raw, s.sku_name AS sku_name,');
 
   return cte + `
+team_name AS (
+  SELECT team_id, any(team_name) AS rooftop
+  FROM eventila.enterprise_team_details FINAL
+  WHERE _peerdb_is_deleted = 0 AND team_id IN (SELECT team_id FROM rooftops)
+  GROUP BY team_id
+),
 ent_name AS (
   SELECT enterprise_id, any(name) AS enterprise
   FROM eventila.enterprise_details FINAL
@@ -117,9 +130,10 @@ ent_name AS (
   GROUP BY enterprise_id
 )
 SELECT
-  sr.dealerVinId                         AS vin,
+  coalesce(nullIf(sr.vin_raw, ''), nullIf(sr.sku_name, ''), sr.dealerVinId) AS vin,
   b.sku_id                               AS sku_id,
   ifNull(n.enterprise, b.enterprise_id)  AS enterprise,
+  ifNull(t.rooftop, '')                  AS rooftop,
   b.region                               AS region,
   b.source                               AS source,
   ifNull(b.customer_segment, 'Unknown')  AS segment,
@@ -132,9 +146,11 @@ SELECT
 FROM base AS b
 LEFT JOIN sku_raw AS sr ON sr.sku_id = b.sku_id
 LEFT JOIN ent_name AS n ON n.enterprise_id = b.enterprise_id
+LEFT JOIN team_name AS t ON t.team_id = sr.team_id
 WHERE ` + where.join('\n  AND ') + `
 ORDER BY ` + order + `
-LIMIT ` + MAX_ROWS;
+LIMIT ` + MAX_ROWS + `
+SETTINGS max_memory_usage = 10000000000, max_execution_time = 120, log_comment = 'delivery:vin-drill'`;
 }
 
 // ---- Hourly view of one day (Daily mode: click D-n on a card) ----

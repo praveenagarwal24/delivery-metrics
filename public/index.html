@@ -108,6 +108,8 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5 .barc{width:26%;min-width:60px}
 .t5-drill:hover td,.t5-drill.is-on td{background:var(--panel-sunk)}
 .t5-drill.is-on .nm{color:var(--teal)}
+.t5-all{color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.t5-all:hover,.t5-all.is-on{color:var(--teal)}
 .rcard.vd{margin-top:14px;padding-bottom:12px}
 .vd-hd{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--hair)}
 .vd-hd h3{margin:0;font-size:15px}
@@ -1738,6 +1740,8 @@ function entTopHTML(){
   const fulPct=d.delivered/d.total*100, slaPct=d.measured?(d.measured-d.breached)/d.measured*100:null;
   const bar=(v,max)=>'<td class="barc"><i><b style="width:'+(v/(max||1)*100).toFixed(1)+'%"></b></i></td><td class="r imp">−'+v.toFixed(2)+' pts</td>';
   const empty=t=>'<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:18px">'+t+'</td></tr>';
+  /* The headline count opens the complete VIN list (every enterprise) under the cards, with CSV. */
+  const allLink=(kind, label)=>'<a href="#" class="t5-all" data-vindrill="'+kind+'" data-ent="*" data-entname="All enterprises" title="Show every VIN · CSV download">'+label+'</a>';
   const card=function(title, pctV, sub1, sub2, head, body, foot){
     return '<section class="rcard"><div class="rcard-hd"><h3>'+title+'</h3><span class="rcard-rate">'+(pctV==null?"—":pctV.toFixed(2)+"%")+'</span></div>'+
       '<div class="t5-sub"><span>'+sub1+'</span><span>'+sub2+'</span></div>'+
@@ -1770,19 +1774,19 @@ function entTopHTML(){
       '<span class="note">Top 5 enterprises (and Fulfilment issues) by points lost · follows every filter above (segment, region, source)'+
         (upd?' · updated '+upd.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}):'')+'</span></div>'+
     '<div class="rgrid" style="--cols:3">'+
-      card("Fulfilment - Top Enterprise", fulPct, n(d.total)+' SKUs · '+n(d.total-d.delivered)+' not delivered', ptsF+' pts below 100%', "Enterprise",
+      card("Fulfilment - Top Enterprise", fulPct, n(d.total)+' SKUs · '+allLink("ful", n(d.total-d.delivered)+' not delivered'), ptsF+' pts below 100%', "Enterprise",
         entRows(d.ful,"ful"), d.ful.length ? '<span>Top '+d.ful.length+' = <b>'+sum(d.ful).toFixed(2)+'</b> of '+ptsF+' pts lost</span><span>Without them: <b>'+(fT?(fD/fT*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
-      card("Fulfilment - Top Issue", fulPct, n(d.total-d.delivered)+' not delivered · by issue', ptsF+' pts below 100%', "Issue",
+      card("Fulfilment - Top Issue", fulPct, allLink("ful", n(d.total-d.delivered)+' not delivered')+' · by issue', ptsF+' pts below 100%', "Issue",
         issRows, d.iss.length ? '<span>Top '+d.iss.length+' = <b>'+sum(d.iss).toFixed(2)+'</b> of '+ptsF+' pts lost</span>' : '')+
-      card("SLA &lt; "+slaH+" hrs", slaPct, n(d.measured)+' delivered · '+n(d.breached)+' over '+slaH+'h', ptsS?ptsS+' pts below 100%':'', "Enterprise",
+      card("SLA &lt; "+slaH+" hrs", slaPct, n(d.measured)+' delivered · '+allLink("sla", n(d.breached)+' over '+slaH+'h'), ptsS?ptsS+' pts below 100%':'', "Enterprise",
         entRows(d.sla,"sla"), d.sla.length ? '<span>Top '+d.sla.length+' = <b>'+sum(d.sla).toFixed(2)+'</b> of '+ptsS+' pts lost</span><span>Without them: <b>'+(sM?((sM-sB)/sM*100).toFixed(2)+'%':'—')+'</b></span>' : '')+
     '</div>'+vinDrillHTML();
 }
 /* ---- Images "Who pulled down" drill-down: click a row -> per-VIN table + CSV (Part 1) ---- */
 const DRILL_COLS = {
-  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
-  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]],
-  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]]
+  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
+  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]],
+  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]]
 };
 function drillFilters(){
   const prod=curProduct(), ps=periodsOf();
@@ -1798,6 +1802,7 @@ function drillFilters(){
    not as a pop-up. state.vinDrill survives re-renders; it is dropped when any filter
    it was loaded for (period, granularity, segment, region, source) changes. */
 const SKU_ACTIVITY_URL="https://metabase.spyne.ai/question/2556-sku-activity?sku_id=";
+const VD_SHOW=1000;   /* rows drawn on screen; the CSV always has every row */
 const DRILL_KIND_LABEL={ ful:"Fulfilment · not delivered", iss:"Fulfilment issue · not delivered", sla:"SLA · over 6h" };
 function drillRowKey(ds){ return ds.vindrill+"|"+(ds.vindrill==="iss"?(ds.iss||""):(ds.ent||"")); }
 function drillFilterKey(f){ return [f.gran, f.per||"", f.seg, f.regions, f.sources].join("|"); }
@@ -1857,8 +1862,8 @@ function vinDrillHTML(){
   else if(!d.rows||!d.rows.length) body='<div class="vd-msg">No VINs for this selection.</div>';
   else body='<div class="vd-scroll"><table class="t5 vd-t"><thead><tr>'+
       cols.map(c=>'<th>'+esc(c[1])+'</th>').join("")+'</tr></thead><tbody>'+
-      d.rows.map(r=>'<tr>'+cols.map(c=>'<td>'+drillCell(c[0], r[c[0]])+'</td>').join("")+'</tr>').join("")+
-      '</tbody></table></div>';
+      d.rows.slice(0,VD_SHOW).map(r=>'<tr>'+cols.map(c=>'<td>'+drillCell(c[0], r[c[0]])+'</td>').join("")+'</tr>').join("")+
+      '</tbody></table></div>'+(d.rows.length>VD_SHOW?'<div class="vd-msg">Showing the first '+VD_SHOW.toLocaleString("en-IN")+' of '+d.rows.length.toLocaleString("en-IN")+' VINs · Download CSV for all of them</div>':'');
   const cnt=(d.rows&&!d.loading&&!d.err)?d.rows.length:null;
   return '<section class="rcard vd" id="vinDrill" aria-label="VIN details">'+
     '<div class="vd-hd"><div><h3>'+esc(d.title)+'</h3>'+
@@ -4027,7 +4032,7 @@ function wire(){
     state.cost=await loadCost();
     render();
   };
-  document.querySelectorAll("[data-vindrill]").forEach(row=>row.onclick=()=>openDrill(row.dataset));
+  document.querySelectorAll("[data-vindrill]").forEach(row=>row.onclick=e=>{ if(e) e.preventDefault(); openDrill(row.dataset); });
   wireDrill();
   wireHours();
   document.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{ state.chart=b.dataset.chart; render(); });
