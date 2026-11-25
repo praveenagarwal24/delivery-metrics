@@ -1,5 +1,5 @@
 {
- "source": "ClickHouse eventila.user_hierarchy_details (l1_manager_id), corrected with the Keka org chart of 25 Nov 2026: Mukesh Koli -> Kishor, Ankul Kumar -> Nitin. ajay.dev@spyne.co.in is ajay.dev@spyne.ai.",
+ "source": "Keka org chart (OrgTree, 25 Nov 2026), checked against ClickHouse eventila.user_hierarchy_details: same except Mukesh Koli -> Kishor and Ankul Kumar -> Nitin; the 8 people ClickHouse had no manager for are taken from the org chart. ajay.dev@spyne.co.in is ajay.dev@spyne.ai.",
  "managers": {
   "E6473": "rohit.chauhan@spyne.ai",
   "E6526": "rohit.chauhan@spyne.ai",
@@ -46,6 +46,14 @@
   "E6193": "nitin.kumar@spyne.ai",
   "E6461": "nitin.kumar@spyne.ai",
   "E6507": "nitin.kumar@spyne.ai",
-  "E6580": "nitin.kumar@spyne.ai"
+  "E6580": "nitin.kumar@spyne.ai",
+  "E6632": "rohit.chauhan@spyne.ai",
+  "E6633": "rohit.chauhan@spyne.ai",
+  "E6206": "raj.tripathi@spyne.ai",
+  "E6613": "raj.tripathi@spyne.ai",
+  "E6619": "raj.tripathi@spyne.ai",
+  "E6634": "raj.tripathi@spyne.ai",
+  "E6636": "raj.tripathi@spyne.ai",
+  "E6640": "raj.tripathi@spyne.ai"
  }
 }
