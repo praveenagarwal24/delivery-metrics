@@ -193,6 +193,16 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .att-tbl th{position:sticky;top:0;background:var(--card2);color:var(--mut);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;z-index:1}
 .att-tbl tbody tr{cursor:pointer}.att-tbl tbody tr:hover{background:rgba(255,255,255,.03)}
 .att-tbl .g{color:var(--good)}.att-tbl .b{color:var(--bad)}.att-tbl .w{color:var(--warn)}
+.cal-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.cal-tbl{border-collapse:separate;border-spacing:0;font-size:12px;min-width:max-content}
+.cal-tbl th,.cal-tbl td{padding:3px 1px;text-align:center;vertical-align:middle}
+.cal-name{position:sticky;left:0;background:var(--card);z-index:2;text-align:left!important;padding:5px 14px 5px 6px!important;white-space:nowrap;min-width:155px;border-right:1px solid var(--line)}
+.cal-dow{color:var(--mut);font-size:9.5px;font-weight:600;letter-spacing:.03em}
+.cal-dn{color:var(--mut);font-size:9.5px;font-weight:400}
+.cal-cell{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:500;line-height:1}
+.cal-dot{width:5px;height:5px;border-radius:50%;display:inline-block;margin:0 1px}
+.cal-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:11px;color:var(--mut);align-items:center}
+.cal-legend span{display:inline-flex;align-items:center;gap:5px}
 </style></head><body>
 <div class="apphdr">
   <div class="brand"><img class="brandlogo" src="https://d20uiuzezo3er4.cloudfront.net/AI-tools/ai-tool-home/HeaderNew/Spyne+Logo+white.png" alt="Spyne" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'brandword',textContent:'spyne'}))"><span class="branddiv"></span>
@@ -242,6 +252,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
   <div class="tab" data-p="pVideo">Video</div>
   <div class="tab" data-p="perf">Performance</div>
   <div class="tab" data-p="att">Attendance</div>
+  <div class="tab" data-p="cal">Team Calendar</div>
 </div>
 
 <div class="pane" id="ind">
@@ -333,6 +344,10 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
     </div>
   </div>
   <div id="attBody"></div>
+</div>
+
+<div class="pane" id="cal">
+  <div class="card"><h2 style="margin:0 0 10px">Team Calendar</h2><div id="calBody"></div></div>
 </div>
 
 <div class="note" id="note"></div>
@@ -1070,9 +1085,9 @@ function kLoad(){
    .then(function(j){KEKA={};KMAX='';
      j.rows.forEach(function(r){r.grp=KGROUP[r.status]||'other';if(r.d>KMAX)KMAX=r.d;const k=kKey(r.email);if(!k)return;(KEKA[k]=KEKA[k]||[]).push(r);});
      Object.keys(KEKA).forEach(function(k){KEKA[k].sort(function(a,b){return a.d<b.d?-1:1;});});
-     rPerf();rAtt();
+     rPerf();rAtt();rCal();
      if(perfCur&&document.getElementById('pmodal').style.display==='block')renderKeka(perfCur.u);})
-   .catch(function(e){KEKA_ERR=String(e);rAtt();if(perfCur&&document.getElementById('pmodal').style.display==='block')renderKeka(perfCur.u);});
+   .catch(function(e){KEKA_ERR=String(e);rAtt();rCal();if(perfCur&&document.getElementById('pmodal').style.display==='block')renderKeka(perfCur.u);});
 }
 function kRows(u){return (KEKA&&u&&u.em&&KEKA[kKey(u.em)])||null;}
 function kWindow(period){
@@ -1274,6 +1289,66 @@ function rAttMulti(el,picked,w){
   });
 }
 
+// ---------- Team Calendar tab ----------
+var CAL_CLR={'WFH':'#9575cd','OD':'#e57373',
+ 'PL':'#42a5f5','CL':'#42a5f5','FL':'#42a5f5','SPL':'#42a5f5','CO':'#42a5f5','PTO':'#42a5f5',
+ 'L':'#42a5f5','ML':'#42a5f5','PT':'#42a5f5','BL':'#42a5f5',
+ 'SL':'#26a69a','UL':'#26a69a',
+ 'A':'#ef5350','WFH:A':'#ab47bc','CL:WFH':'#7986cb',
+ 'WO':'#ffa726','WOW':'#ffa726',
+ 'H':'#66bb6a','H(R)':'#66bb6a','WOH':'#9ccc65','NA':'#78909c'};
+var CAL_LEG=[['WFH','Work from home'],['OD','On duty'],['PL','Paid Leave'],['UL','Unpaid Leave'],['SL','Sick Leave'],
+ ['A','Absent'],['WO','Weekly off'],['H','Holiday'],['WOH','Worked on Holiday']];
+function rCal(){
+  var el=document.getElementById('calBody');if(!el)return;
+  if(!KEKA){el.innerHTML='<div class="knote" style="margin-top:4px">'+(KEKA_ERR?'Keka unavailable ('+escHtml(KEKA_ERR)+').':'Loading Keka attendance…')+'</div>';return;}
+  var all=attKekaUsers();
+  if(!all.length){el.innerHTML='<div class="knote">No Keka data.</div>';return;}
+  var w=cstart&&cend?[cstart,cend]:['0000-00-00',KMAX||'9999-12-31'];
+  var lo=w[0]<'2026-04-01'?'2026-04-01':w[0],hi=w[1]>KMAX?KMAX:w[1];
+  var dates=[],d=new Date(lo+'T00:00:00Z'),edt=new Date(hi+'T00:00:00Z');
+  while(d<=edt){dates.push(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()+1);}
+  if(!dates.length){el.innerHTML='<div class="knote">No dates in selected range.</div>';return;}
+  var umap={};
+  all.forEach(function(u){var rows=kRows(u);if(!rows)return;var m={};rows.forEach(function(r){m[r.d]=r;});umap[u.uid]=m;});
+  var DOW=['Su','Mo','Tu','We','Th','Fr','Sa'];
+  var hDow='<tr><th class="cal-name"></th>',hDots='<tr><th class="cal-name"></th>',hDate='<tr><th class="cal-name"></th>';
+  dates.forEach(function(dt){
+    var dd=new Date(dt+'T00:00:00Z'),dow=dd.getUTCDay(),we=dow===0||dow===6;
+    hDow+='<th class="cal-dow" style="'+(we?'color:var(--warn)':'')+'">'+DOW[dow]+'</th>';
+    hDate+='<th class="cal-dn">'+dd.getUTCDate()+'</th>';
+    var lc=0,wf=false;
+    all.forEach(function(u){var m=umap[u.uid];if(!m)return;var r=m[dt];if(!r)return;
+      if(r.grp==='leave'||r.grp==='absent')lc++;
+      if(r.status==='WFH'||r.status==='OD')wf=true;});
+    var dots='';
+    if(lc>1)dots+='<span class="cal-dot" style="background:#ef5350"></span>';
+    else if(lc===1)dots+='<span class="cal-dot" style="background:#42a5f5"></span>';
+    if(wf)dots+='<span class="cal-dot" style="background:#9575cd"></span>';
+    hDots+='<td style="line-height:1;padding:1px 0">'+dots+'</td>';
+  });
+  hDow+='</tr>';hDots+='</tr>';hDate+='</tr>';
+  var body='';
+  all.forEach(function(u){
+    body+='<tr><td class="cal-name">'+nameCell(u.name,u.img)+'</td>';
+    var m=umap[u.uid]||{};
+    dates.forEach(function(dt){
+      var r=m[dt],dn=new Date(dt+'T00:00:00Z').getUTCDate();
+      if(!r){body+='<td><span class="cal-cell" style="color:var(--mut);opacity:.35">'+dn+'</span></td>';}
+      else{
+        var c=CAL_CLR[r.status];
+        if(!c){body+='<td><span class="cal-cell">'+dn+'</span></td>';}
+        else{body+='<td><span class="cal-cell" style="background:'+c+';color:#1a1a2e" title="'+escHtml(r.status+(r.tin?' · in '+kFmt12(r.tin):'')+(r.tout?' · out '+kFmt12(r.tout):''))+'">'+dn+'</span></td>';}
+      }
+    });
+    body+='</tr>';
+  });
+  var leg=CAL_LEG.map(function(l){return '<span><span class="cal-dot" style="background:'+CAL_CLR[l[0]]+';width:10px;height:10px"></span> '+escHtml(l[1])+'</span>';}).join('');
+  el.innerHTML='<div class="cal-wrap"><table class="cal-tbl"><thead>'+hDow+hDots+hDate+'</thead><tbody>'+body+'</tbody></table></div>'+
+    '<div class="cal-legend" style="padding:0 6px">'+leg+'</div>'+
+    '<div class="knote" style="margin-top:8px">Colored circles show non-present statuses from Keka. Data through '+escHtml(KMAX)+'. Use the Date range filter above to change the period.</div>';
+}
+
 function openPerf(uid){
   const u=DATA.users.find(function(x){return x.uid===uid;});if(!u)return;
   const b=PB(uid);perfCur={u:u,b:b};
@@ -1324,7 +1399,7 @@ document.getElementById('pmodal').onclick=function(e){if(e.target.id==='pmodal')
 document.getElementById('pm_mode').onchange=function(e){perfMode=e.target.value;renderPerfCharts();};
 function refresh(){document.getElementById('rangelbl').textContent=SEL.length?SEL[0]+'  →  '+SEL[SEL.length-1]+'  ('+SEL.length+' days)':'no data';
   SELI=new Set(SEL.map(d=>DIDX[d]).filter(i=>i!=null));
-  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();rPerf();rAtt();}
+  rInd();rSes();rMgr();rOpsCap();rCharts();rHeat();r360();rVideo();rPerf();rAtt();rCal();}
 
 // ---------- date controls ----------
 const DMIN=DATES[0],DMAX=DATES[DATES.length-1];
