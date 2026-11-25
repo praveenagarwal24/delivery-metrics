@@ -183,6 +183,12 @@ td.kmis{box-shadow:inset 0 0 0 2px var(--r);background:var(--rbg)!important}
 .tlgrid .gapc{font-size:12px}
 .tlsel{width:100%;min-height:32px;padding:3px 8px;border-color:transparent;background:transparent;font-weight:500}
 .tlsel:hover,.tlsel:focus{border-color:var(--line);background:var(--bg)}
+td.tlchg{background:color-mix(in srgb,var(--abg) 70%,var(--card))}
+.tlbar{position:sticky;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:10px;padding:10px 14px;border:1px solid var(--a);border-radius:12px;background:var(--abg);color:var(--ink)}
+.tlbar b{margin-right:auto;color:var(--a)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:2px 0 10px}.seg button{border:0;border-radius:0;background:var(--card);color:var(--ink);font-weight:500;padding:6px 14px}.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.dutyl{display:flex;flex-wrap:wrap;gap:6px}.duty{display:inline-flex;gap:6px;align-items:baseline;border:1px solid var(--line);border-radius:8px;padding:3px 8px;background:var(--card)}.duty.none{border-style:dashed}
+tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card))}
 .dline{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px}
 .chip[draggable=true]{cursor:grab}
 .ppl.dropok{outline:2px dashed var(--acc);outline-offset:-4px;background:var(--accbg)}
@@ -915,8 +921,10 @@ function tlSelect(val, attrs, mg) {
   return '<select class="tlsel" ' + attrs + '><option value="">No one</option>' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === val ? ' selected' : '') + '>' + esc(TL_NAMES[e]) + '</option>'; }).join('')
     + (val && !TL_NAMES[val] ? '<option value="' + esc(val) + '" selected>' + esc(tlName(val)) + '</option>' : '') + '</select>';
 }
+// Edits to the weekly grid wait in S.tlDraft until Update; the date-wise view shows every date of the range
 function renderTl() {
   var mg = isMgr();
+  if (S.tlDraft && S.tlDraft.id !== S.tlrSel) S.tlDraft = null;
   $('tlist').innerHTML = (S.tlr || []).map(function (r) {
     var live = r.from <= S.me.today && r.to >= S.me.today;
     return '<button type="button" class="ritem' + (r.id === S.tlrSel ? ' on' : '') + '" data-tid="' + r.id + '"><div class="rt"><span>' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + '</span>'
@@ -925,24 +933,31 @@ function renderTl() {
   }).join('') || '<div class="msg">No TL roster yet.</div>';
   var r = (S.tlr || []).find(function (x) { return x.id === S.tlrSel; });
   if (!r) { $('tmain').innerHTML = '<div class="card msg">' + (mg ? 'Make the TL roster with <b>New TL roster</b>: the shift times, then who is on each one for every weekday.' : 'No TL roster yet. A manager makes it.') + '</div>'; return; }
+  var saved = r, nChg = 0;
+  if (S.tlDraft) r = S.tlDraft;
   var slots = r.slots || [];
-  var h = '<div class="rhead"><div><h2>TL roster</h2><div class="note">Live as soon as it is saved. A person’s Shift TL for a day is the TL on duty when their shift ends'
+  var h = '<div class="rhead"><div><h2>TL roster</h2><div class="note">Change the weekly grid, then press Update TL roster. A person’s Shift TL for a day is the TL on duty when their shift ends'
     + (r.updated_by ? '. Last change by ' + esc(r.updated_by) : '') + '.</div></div><div class="acts">'
     + (mg ? '<button class="ghost" data-tact="addslot" type="button">+ Add shift time</button><button class="ghost" data-tact="dates" type="button">Change dates</button>' : '')
-    + (mg ? '<button class="ghost" data-tact="copy" type="button">Copy to next period</button>' : '')
+    + (mg ? '<button class="ghost" data-tact="copy" type="button">Copy to next period</button><button class="ghost" data-tact="delete" type="button" style="color:var(--r)">Delete</button>' : '')
     + '</div></div>'
-    + '<div class="tlw"><table class="tlgrid"><thead><tr><th class="dayh">Day</th><th class="rangeh" colspan="' + (slots.length + 1) + '">Roster from ' + fmtDate(r.from) + ' ' + r.from.slice(0, 4) + ' – ' + fmtDate(r.to) + ' ' + r.to.slice(0, 4) + '</th></tr>'
+    + '<div class="seg" role="group" aria-label="TL roster view"><button type="button" data-tact="vweek" aria-pressed="' + (S.tlView !== 'dates') + '">Weekly pattern</button><button type="button" data-tact="vdates" aria-pressed="' + (S.tlView === 'dates') + '">Date wise</button></div>';
+  if (S.tlView === 'dates') { $('tmain').innerHTML = h + (S.tlDraft ? '<div class="tlbar" role="status" style="position:static;margin:0 0 10px"><b>Showing weekly changes not saved yet</b><button class="ghost" data-tact="discard" type="button">Discard</button><button data-tact="update" type="button">Update TL roster</button></div>' : '') + tlDatesTable(r, mg); return; }
+  h += '<div class="tlw"><table class="tlgrid"><thead><tr><th class="dayh">Day</th><th class="rangeh" colspan="' + (slots.length + 1) + '">Roster from ' + fmtDate(r.from) + ' ' + r.from.slice(0, 4) + ' – ' + fmtDate(r.to) + ' ' + r.to.slice(0, 4) + '</th></tr>'
     + '<tr><th class="dayh"></th>' + slots.map(function (t, i) {
       return '<th class="sloth">' + t12(t[0]) + ' to ' + t12(t[1]) + (mg ? '<button class="ghost sm" data-tact="slot" data-i="' + i + '" type="button" aria-label="Edit shift time">Edit</button>' : '') + '</th>';
     }).join('') + '<th class="sloth gaph">No TL on duty</th></tr></thead><tbody>';
   WEEK.forEach(function (w, wi) {
     var row = (r.week || {})[w[0]] || [], prev = (r.week || {})[WEEK[(wi + 6) % 7][0]] || [];
     var g = gapsOf({ slots: slots, tls: row }, { slots: slots, tls: prev });
+    var was = (saved.week || {})[w[0]] || [];
     h += '<tr><th class="dayn">' + w[1] + '</th>' + slots.map(function (t, i) {
-      return '<td>' + tlSelect(row[i] || '', 'data-tact="cell" data-w="' + w[0] + '" data-i="' + i + '" aria-label="' + w[1] + ' ' + t12(t[0]) + '"', mg) + '</td>';
+      var chg = S.tlDraft && (row[i] || '') !== (was[i] || ''); if (chg) nChg++;
+      return '<td' + (chg ? ' class="tlchg" title="Was: ' + esc(was[i] ? tlName(was[i]) : 'No one') + '"' : '') + '>' + tlSelect(row[i] || '', 'data-tact="cell" data-w="' + w[0] + '" data-i="' + i + '" aria-label="' + w[1] + ' ' + t12(t[0]) + '"', mg) + '</td>';
     }).join('') + '<td class="gapc">' + (g.length ? '<span class="err">' + gapText(g) + '</span>' : '<span class="mut">—</span>') + '</td></tr>';
   });
   h += '</tbody></table></div>';
+  if (S.tlDraft) h += '<div class="tlbar" role="status"><b>' + (nChg || 'No') + ' change' + (nChg === 1 ? '' : 's') + ' not saved yet</b><button class="ghost" data-tact="discard" type="button">Discard</button><button data-tact="update" type="button"' + (nChg ? '' : ' disabled') + '>Update TL roster</button></div>';
   // single-day changes
   var ds = Object.keys(r.overrides || {}).sort();
   h += '<div class="rhead" style="margin-top:6px"><div><h2 style="font-size:15px">Day changes</h2><div class="note">For one date only, e.g. a TL is off and the other two cover 12 hours each. Replaces that weekday’s row for the date.</div></div>'
@@ -958,6 +973,16 @@ function renderTl() {
   $('tmain').innerHTML = h;
 }
 function dateList(a, b) { var o = []; for (var d = a; d <= b && o.length < 100; d = addDays(d, 1)) o.push(d); return o; }
+function tlDatesTable(r, mg) {
+  return '<div class="tlw"><table class="tlgrid"><thead><tr><th class="dayh">Date</th><th class="sloth" style="text-align:left">Who is on duty</th><th class="sloth gaph">No TL on duty</th>' + (mg ? '<th></th>' : '') + '</tr></thead><tbody>'
+    + dateList(r.from, r.to).map(function (d) {
+      var x = tlDay(r, d), g = gapsOf(x, tlDay(r, addDays(d, -1)));
+      return '<tr' + (d === S.me.today ? ' class="today"' : '') + '><th class="dayn">' + fmtDate(d) + ' <span class="mut">' + dow(d) + '</span>' + (x.changed ? ' <span class="pill s-half" title="Single-day change">Day change</span>' : '') + '</th>'
+        + '<td><div class="dutyl">' + x.slots.map(function (t, i) { return '<span class="duty' + (x.tls[i] ? '' : ' none') + '"><b>' + (x.tls[i] ? esc(tlName(x.tls[i])) : '<span class="mut">No one</span>') + '</b><span class="mut">' + t12(t[0]) + ' – ' + t12(t[1]) + '</span></span>'; }).join('') + '</div></td>'
+        + '<td class="gapc">' + (g.length ? '<span class="err">' + gapText(g) + '</span>' : '<span class="mut">—</span>') + '</td>'
+        + (mg ? '<td><button class="ghost sm" data-tact="editday" data-d="' + d + '" type="button">' + (x.changed ? 'Edit' : 'Change') + '</button>' + (x.changed ? ' <button class="ghost sm" data-tact="delday" data-d="' + d + '" type="button" style="color:var(--r)">Undo</button>' : '') + '</td>' : '') + '</tr>';
+    }).join('') + '</tbody></table></div><p class="note">Each date shows the weekday pattern, or that date’s single-day change.</p>';
+}
 function saveTl(r, msg) {
   return api('/api/tl-rosters', { method: 'PUT', body: r }).then(function (j) { if (r.apply_from && r.apply_from > r.from) S.tlrSel = null; toast((msg || 'TL roster saved') + (j.rows && j.rows.moved ? ' · ' + j.rows.moved + ' rows got a new Shift TL' : '')); loadRows(); return loadTlRosters(); }).catch(function (e) { toast(e.message); return loadTlRosters(); });
 }
@@ -1036,7 +1061,7 @@ function tlDatesDialog(r, copy) {
 }
 $('rvTeam').addEventListener('click', function () { $('teamRoster').hidden = false; $('tlRoster').hidden = true; this.setAttribute('aria-pressed', 'true'); $('rvTl').setAttribute('aria-pressed', 'false'); $('rvNote').textContent = 'Who works which shift time, for a date range. Drag a person to move them.'; });
 $('rvTl').addEventListener('click', function () { $('teamRoster').hidden = true; $('tlRoster').hidden = false; this.setAttribute('aria-pressed', 'true'); $('rvTeam').setAttribute('aria-pressed', 'false'); $('rvNote').textContent = 'Which TL is on each shift time, by weekday. Change single days when a TL is off.'; });
-$('tlist').addEventListener('click', function (e) { var b = e.target.closest('[data-tid]'); if (!b) return; S.tlrSel = b.getAttribute('data-tid'); renderTl(); });
+$('tlist').addEventListener('click', function (e) { var b = e.target.closest('[data-tid]'); if (!b) return; if (S.tlDraft && b.getAttribute('data-tid') !== S.tlrSel) { toast('Update or discard your TL roster changes first.'); return; } S.tlrSel = b.getAttribute('data-tid'); renderTl(); });
 $('newTlr').addEventListener('click', function () {
   var r = (S.tlr || [])[0];
   tlDatesDialog(r || { from: S.me.today, to: addDays(S.me.today, -1), slots: [['06:00', '15:00'], ['14:00', '23:00'], ['22:00', '07:00']], week: {}, overrides: {} }, true);
@@ -1044,14 +1069,22 @@ $('newTlr').addEventListener('click', function () {
 function curTl() { var r = JSON.parse(JSON.stringify((S.tlr || []).find(function (x) { return x.id === S.tlrSel; }))); r.slots = r.slots || []; r.week = r.week || {}; r.overrides = r.overrides || {}; return r; }
 $('tmain').addEventListener('change', function (e) {
   var el = e.target.closest('[data-tact=cell]'); if (!el) return;
-  var r = curTl(), w = el.getAttribute('data-w'), i = Number(el.getAttribute('data-i'));
+  var r = S.tlDraft || curTl(), w = el.getAttribute('data-w'), i = Number(el.getAttribute('data-i'));
   r.week[w] = r.week[w] || r.slots.map(function () { return ''; });
   r.week[w][i] = el.value;
-  saveTlWeek(r, WEEK.find(function (x) { return x[0] === w; })[1] + ': ' + (el.value ? tlName(el.value) : 'No one'));
+  S.tlDraft = r; renderTl();
 });
 $('tmain').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-tact]'); if (!b) return;
   var r = curTl(), a = b.getAttribute('data-tact');
+  if (a === 'vweek' || a === 'vdates') { S.tlView = a === 'vdates' ? 'dates' : 'week'; return renderTl(); }
+  if (a === 'discard') { S.tlDraft = null; return renderTl(); }
+  if (a === 'update') { var dr = S.tlDraft; S.tlDraft = null; return saveTlWeek(dr, 'TL roster updated'); }
+  if (S.tlDraft && a !== 'delete') { toast('Update or discard the changes in the weekly grid first.'); return; }
+  if (a === 'delete') return dialog('<h3>Delete this TL roster?</h3><p>' + fmtDate(r.from) + ' ' + r.from.slice(0, 4) + ' – ' + fmtDate(r.to) + ' ' + r.to.slice(0, 4) + ' · ' + (r.slots || []).length + ' shift times · ' + Object.keys(r.overrides || {}).length + ' day changes</p>'
+    + '<p class="note">Rows of these dates not approved yet get their Shift TL from the team roster instead. This cannot be undone.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="del" type="button" style="background:var(--r);border-color:var(--r)">Delete</button></div>',
+    function (act) { if (act !== 'del') return; S.tlDraft = null; S.tlrSel = null; return api('/api/tl-rosters/' + r.id, { method: 'DELETE' }).then(function () { toast('TL roster deleted'); loadRows(); return loadTlRosters(); }).catch(function (er) { toast(er.message); }); });
   if (a === 'slot') slotDialog(r, Number(b.getAttribute('data-i')));
   if (a === 'addslot') slotDialog(r, null);
   if (a === 'addday') dayDialog(r, null);
