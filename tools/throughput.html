@@ -702,7 +702,7 @@ function renderRosters() {
   }).join('') || '<div class="msg">No roster yet.</div>';
   var r = S.rosters.find(function (x) { return x.id === S.roster; });
   if (!r) { $('rmain').innerHTML = '<div class="card msg">Make the first roster with <b>New roster</b>: pick the dates, put each person in a shift, then close it.</div>'; return; }
-  var draft = r.status === 'draft', can = (draft && (isMgr() || S.me.role === 'tl')) || (!draft && isMgr());
+  var draft = r.status === 'draft', can = isMgr() || S.me.role === 'tl';
   var st = rosterStatus(r);
   var h = '<div class="rhead"><div><h2>Roster ' + fmtDate(r.from) + ' – ' + fmtDate(r.to) + ' ' + r.from.slice(0, 4) + '</h2><div class="note">'
     + (draft ? 'Draft. Data is not read with this roster until it is closed.' : 'Closed by ' + esc(r.closed_by || '') + ' on ' + (r.closed_at ? new Date(r.closed_at).toLocaleDateString('en-GB') : '') + '. Each person’s days in this range are read from their shift time below.')
