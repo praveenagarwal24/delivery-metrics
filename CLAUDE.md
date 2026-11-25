@@ -354,7 +354,7 @@ Spyne Delivery Metrics dashboard.
   taken off are removed.
 - TL roster (`throughput.tl_rosters`, live when saved) is a weekly pattern like the TLs' sheet: `slots` (a column per
   shift time), `week` {'1'..'7' Mon..Sun: [TL per slot, '' = no one]}, `overrides` {date: {slots, tls}} for single days.
-  Managers/admin edit it; a TL may only Copy to next period (a new roster from today on). Rosters saved in the first
+  Only managers/admin edit it (incl. Copy to next period); TLs only view it. Rosters saved in the first
   shape (`base`/`days`) are converted at start (`weeklyFromOld`). A row's Shift TL = the TL on duty when the person's
   shift ends (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
 - Roster / TL roster changes apply from today on by default ("Apply from"); only managers/admin may pick a past date,

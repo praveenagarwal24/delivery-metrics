@@ -905,7 +905,7 @@ function renderTl() {
   var h = '<div class="rhead"><div><h2>TL roster</h2><div class="note">Live as soon as it is saved. A person’s Shift TL for a day is the TL on duty when their shift ends'
     + (r.updated_by ? '. Last change by ' + esc(r.updated_by) : '') + '.</div></div><div class="acts">'
     + (mg ? '<button class="ghost" data-tact="addslot" type="button">+ Add shift time</button><button class="ghost" data-tact="dates" type="button">Change dates</button>' : '')
-    + '<button class="ghost" data-tact="copy" type="button">Copy to next period</button>'
+    + (mg ? '<button class="ghost" data-tact="copy" type="button">Copy to next period</button>' : '')
     + '</div></div>'
     + '<div class="tlw"><table class="tlgrid"><thead><tr><th class="dayh">Day</th><th class="rangeh" colspan="' + (slots.length + 1) + '">Roster from ' + fmtDate(r.from) + ' ' + r.from.slice(0, 4) + ' – ' + fmtDate(r.to) + ' ' + r.to.slice(0, 4) + '</th></tr>'
     + '<tr><th class="dayh"></th>' + slots.map(function (t, i) {

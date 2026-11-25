@@ -1061,12 +1061,12 @@ function mount(app, config, deps) {
       .catch(fail(res, 'tl rosters'));
   });
 
-  // Save a TL roster (managers/admin; a TL may only make a new one from today on, e.g. Copy to next period).
+  // Save a TL roster (managers/admin only; TLs only view it).
   // A change to one that has started applies from apply_from (default today): the old roster ends the day before.
   app.put(BASE + '/api/tl-rosters', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
     const b = req.body || {};
-    if (!isMgr(ctx.role) && (b.id || String(b.from || '') < todayIst())) return res.status(403).json({ error: 'Only a manager can change the TL roster. A TL can copy it to a period starting today or later.' });
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager or admin can change the TL roster.' });
     if (!DATE_RE.test(String(b.from || '')) || !DATE_RE.test(String(b.to || '')) || b.from > b.to) return res.status(400).json({ error: 'Pick a From date on or before the To date.' });
     if (dateList(b.from, b.to, 93).length > 92) return res.status(400).json({ error: 'A TL roster can cover at most 92 days.' });
     const okT = function (v) { return Array.isArray(v) && TIME_RE.test(v[0]) && TIME_RE.test(v[1]) && v[0] !== v[1]; };
