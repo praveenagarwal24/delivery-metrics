@@ -106,6 +106,7 @@ select.cell-sel option{background:var(--card);color:var(--ink)}
 .nitem{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto;width:100%}
 .nitem b{color:var(--ink)}.nitem .nc{font-weight:700;white-space:nowrap}
 .nitem .nt{grid-column:1 / -1;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nitem.nk{background:var(--abg);color:var(--a)}
 .nempty{color:var(--mut);font-size:13px;padding:6px 4px}
 .kk{font-size:11px;margin-top:3px;color:var(--mut);white-space:nowrap}
 .kk-match{color:var(--g)}.kk-mismatch{color:var(--r);font-weight:700}
@@ -476,7 +477,8 @@ function filtered() {
 }
 // Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
 // Managers/admin edit every row, old sheet rows too.
-function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2 && r.tl_email === S.me.email; }
+// TL: the day's Shift TL or the person's reporting manager (approving stays with the Shift TL)
+function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2 && (r.tl_email === S.me.email || r.manager_email === S.me.email); }
 function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
 function render() {
   var rows = filtered();
@@ -504,7 +506,7 @@ function render() {
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
       + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
-      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz last k">' + esc(r.name)
+      + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'].map(function (k) {
           var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
@@ -601,21 +603,32 @@ function csv() {
 // A day shows here from the day after it, until every row of it in your team is approved.
 function loadPending() {
   api('/api/pending').then(function (j) {
-    S.pend = j.days || [];
-    var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0);
+    S.pend = j.days || []; S.kpend = j.keka || [];
+    var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0) + S.kpend.reduce(function (s, d) { return s + d.count; }, 0);
     $('bellw').hidden = false; $('npanel').hidden = true;
     $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
     $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
       + (S.pend.length ? S.pend.map(function (d) {
         return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</span>'
           + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
-      }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>');
+      }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>')
+      + '<h4 style="margin-top:8px">' + (isMgr() ? 'Status does not match Keka (all)' : 'Your people: status does not match Keka') + '</h4>'
+      + (S.kpend.length ? S.kpend.map(function (d) {
+        return '<button type="button" class="nitem nk" data-kd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">⚠ ' + d.count + ' not matching</span>'
+          + '<span class="nt" title="' + esc(d.names.join(', ')) + '">' + esc(d.names.join(', ')) + (d.count > d.names.length ? ' …' : '') + '</span></button>';
+      }).join('') : '<div class="nempty">No Keka mismatches in the last 14 days.</div>');
   }).catch(function () { $('bellw').hidden = true; });
 }
 $('bell').addEventListener('click', function (e) { e.stopPropagation(); var p = $('npanel'); p.hidden = !p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); });
 document.addEventListener('click', function (e) { if (!e.target.closest('#bellw')) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); } });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('npanel').hidden) { $('npanel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); $('bell').focus(); } });
 $('npanel').addEventListener('click', function (e) {
+  var k = e.target.closest('[data-kd]');
+  if (k) {
+    var kd = k.getAttribute('data-kd');
+    $('from').value = kd; $('to').value = kd; $('fAppr').value = ''; $('fKeka').value = 'mismatch'; S.kpi = '';
+    $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows(); return;
+  }
   var b = e.target.closest('[data-pd]'); if (!b) return;
   var d = b.getAttribute('data-pd');
   $('from').value = d; $('to').value = d; $('fAppr').value = 'pending'; S.kpi = '';
@@ -729,6 +742,7 @@ function personDialog(r, p, team, shift) {
       : '<div class="mut">' + esc(p.emp_id) + ' · ' + esc(p.email) + '</div>')
     + '<div class="row2"><div class="f"><label for="dTeam">Team</label><select id="dTeam"' + (isNew ? ' disabled' : '') + '>' + teamOpts + '</select></div><div class="f"><label for="dS">Shift time</label><select id="dS">' + shOpts + '</select></div></div>'
     + '<div class="f"><label for="dTl">TL when no one is on duty in the TL roster</label><select id="dTl">' + tlOpts + '</select></div>'
+    + (!isNew && isMgr() ? '<div class="f"><label for="dMgr">Reporting manager (gets this person\u2019s Keka mismatch alerts)</label><select id="dMgr"><option value="">Not set</option>' + Object.keys(NAMES).map(function (e) { return '<option value="' + e + '"' + (e === p.manager_email ? ' selected' : '') + '>' + esc(NAMES[e]) + '</option>'; }).join('') + '</select></div>' : '')
     + '<div class="acts">' + (isNew ? '' : '<button class="ghost" data-dact="remove" type="button" style="margin-right:auto;color:var(--r)">Remove from roster</button>') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (isNew ? 'Add' : 'Save') + '</button></div>',
   function (act, box) {
     if (act === 'remove') { r.people = r.people.filter(function (x) { return x.emp_id !== p.emp_id; }); return saveRoster(r, p.name + ' removed'); }
@@ -743,8 +757,13 @@ function personDialog(r, p, team, shift) {
       r.people.push({ emp_id: pick.emp_id, name: pick.name, email: pick.email, team: team, shift: box.querySelector('#dS').value, tl_email: box.querySelector('#dTl').value });
       return saveRoster(r, pick.name + ' added');
     }
+    var mgrSel = box.querySelector('#dMgr'), newMgr = mgrSel ? mgrSel.value : null;
+    var moved = p.team !== box.querySelector('#dTeam').value || p.shift !== box.querySelector('#dS').value || p.tl_email !== box.querySelector('#dTl').value;
     p.team = box.querySelector('#dTeam').value; p.shift = box.querySelector('#dS').value; p.tl_email = box.querySelector('#dTl').value;
-    return saveRoster(r);
+    var mgrDone = newMgr != null && newMgr !== (p.manager_email || '')
+      ? api('/api/people/' + encodeURIComponent(p.emp_id), { method: 'PUT', body: { manager_email: newMgr } }).then(function () { toast(p.name + ' now reports to ' + (newMgr ? tlName(newMgr) : 'no one')); })
+      : Promise.resolve();
+    return mgrDone.then(function () { return moved ? saveRoster(r) : loadRosters(); }).catch(function (e) { toast(e.message); });
   });
 }
 function timeDialog(r, team, shift) {

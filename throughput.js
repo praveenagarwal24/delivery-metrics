@@ -38,6 +38,11 @@
  * sync; read here with the shared read-only PG_* login, same as the Keka report page). The page groups the codes
  * (Present / Week-off / Holiday / Leave / Absent / Other) and flashes a status that does not match.
  *
+ * Reporting manager: people.manager_email (seeded from ClickHouse eventila.user_hierarchy_details, corrected with
+ * the Keka org chart; managers edit it on the Roster tab). A TL also sees the rows of their reportees and may fix them
+ * before approval (approving stays with the day's Shift TL). Keka mismatches go to the reporting manager's bell, or
+ * to the day's Shift TL when the person has no manager set.
+ *
  * Storage: RDS schema `throughput` (THROUGHPUT_PG_* override the shared PG_* login, which is read-only).
  * Access: page 'throughput' in server.js asks allowed(). Admins come from APP_SECRETS.THROUGHPUT_ADMINS (comma list);
  * managers and TLs from RDS throughput.access, which the admin manages on the page (Settings → Access, picking people
@@ -86,7 +91,7 @@ function dateList(from, to, max) { const out = []; for (let d = from; d <= to &&
 /* ---------- access ---------- */
 
 // email -> role ('admin' | 'manager' | 'tl') and email -> name; rebuilt from secrets + RDS (refreshRoles).
-let ROLES = new Map(), NAMES = new Map(), ADMINS = new Set();
+let ROLES = new Map(), NAMES = new Map(), ADMINS = new Set(), MANAGERS = new Map();   // MANAGERS: emp_id -> reporting manager email
 function setAdmins(config) {
   ADMINS = new Set(String(config.THROUGHPUT_ADMINS || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(function (x) { return x.indexOf('@') > 0; }));
   if (!ADMINS.size) console.warn('[throughput] THROUGHPUT_ADMINS is not set: no one can manage access');
@@ -101,6 +106,9 @@ async function refreshRoles(config) {
   r.rows.forEach(function (x) { m.set(x.email, x.role); if (x.name) n.set(x.email, x.name); });
   ADMINS.forEach(function (e) { m.set(e, 'admin'); });
   ROLES = m; NAMES = n;
+  const mg = new Map();
+  (await p.query('SELECT emp_id, lower(manager_email) AS m FROM throughput.people WHERE manager_email IS NOT NULL')).rows.forEach(function (x) { mg.set(x.emp_id, x.m); });
+  MANAGERS = mg;
 }
 function allowed(email) { return ROLES.has(String(email || '').toLowerCase()); }
 function emailOf(req) { return String((req.session && req.session.user && req.session.user.email) || '').toLowerCase(); }
@@ -142,6 +150,15 @@ function getKekaPool(config) {
   });
   kekaPool.on('error', function (e) { console.warn('[throughput] keka pool error: ' + e.message); });
   return kekaPool;
+}
+const KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
+  WO: 'weekoff', WOW: 'weekoff', H: 'holiday', 'H(R)': 'holiday',
+  L: 'leave', SL: 'leave', PL: 'leave', UL: 'leave', FL: 'leave', SPL: 'leave', ML: 'leave', PT: 'leave', BL: 'leave', CL: 'leave', CO: 'leave', PTO: 'leave', 'CL:WFH': 'leave',
+  A: 'absent', 'WFH:A': 'absent' };
+const OUR_GROUP = { 'Full Day': 'present', 'Half Day': 'present', 'Leave': 'leave', 'Absent': 'absent', 'Week Off': 'weekoff', 'Holiday': 'holiday' };
+function kekaMismatch(status, code) {
+  const g = KEKA_GROUP[code];
+  return !!(g && OUR_GROUP[status] && g !== OUR_GROUP[status]);
 }
 // { 'emp|date': code } for these rows; an empty map when the table can't be read (the check is then just not shown)
 async function kekaCodes(config, from, to, emps) {
@@ -193,6 +210,7 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS l1_at timestamptz;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS tl_source text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS count_override jsonb;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS sheet_edited boolean NOT NULL DEFAULT false;
+ALTER TABLE throughput.people ADD COLUMN IF NOT EXISTS manager_email text;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS slots jsonb;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS week jsonb;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS overrides jsonb;
@@ -228,6 +246,13 @@ async function migrate(config) {
     console.log('[throughput] roster seeded: ' + r.from + '..' + r.to + ' (draft)');
   }
   await p.query("INSERT INTO throughput.settings (key, value, updated_by) VALUES ('main', $1, 'default') ON CONFLICT DO NOTHING", [JSON.stringify(DEFAULT_SETTINGS)]);
+  // reporting managers, once (later changes are made on the page)
+  if (!(await p.query("SELECT 1 FROM throughput.settings WHERE key = 'managers_seeded'")).rows.length) {
+    const ms = JSON.parse(fs.readFileSync(path.join(__dirname, 'tools', 'throughput_managers_seed.json'), 'utf8')).managers;
+    for (const emp of Object.keys(ms)) await p.query('UPDATE throughput.people SET manager_email = $2 WHERE emp_id = $1 AND manager_email IS NULL', [emp, ms[emp]]);
+    await p.query("INSERT INTO throughput.settings (key, value, updated_by) VALUES ('managers_seeded', 'true', 'seed') ON CONFLICT DO NOTHING");
+    console.log('[throughput] reporting managers seeded: ' + Object.keys(ms).length);
+  }
   // TL rosters saved in the first shape (usual hours per TL + per-day changes) become the weekly shape, same duty
   for (const r of (await p.query('SELECT id, base, days FROM throughput.tl_rosters WHERE slots IS NULL')).rows) {
     const c = weeklyFromOld(r.base || {}, r.days || {});
@@ -691,9 +716,11 @@ function mount(app, config, deps) {
     return { role: role, email: emailOf(req), p: p };
   }
   const fail = function (res, tag) { return function (e) { console.error('[throughput] ' + tag + ': ' + e.message); if (!res.headersSent) res.status(500).json({ error: e.message }); }; };
-  const ownTeam = function (ctx, row) { return row && String(row.tl_email || '').toLowerCase() === ctx.email; };
+  const shiftTl = function (ctx, row) { return row && String(row.tl_email || '').toLowerCase() === ctx.email; };
+  // the day's Shift TL, or the person's reporting manager
+  const ownTeam = function (ctx, row) { return row && (shiftTl(ctx, row) || MANAGERS.get(row.emp_id) === ctx.email); };
   const mayEdit = function (ctx, row) { return isMgr(ctx.role) || (row.source !== 'sheet' && !row.approved && !row.l2 && ownTeam(ctx, row)); };
-  const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || ownTeam(ctx, row)); };
+  const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || shiftTl(ctx, row)); };
 
   app.get([BASE, BASE + '/'], function (req, res) {
     res.set('Cache-Control', 'no-store');
@@ -718,12 +745,12 @@ function mount(app, config, deps) {
     if (!DATE_RE.test(from) || !DATE_RE.test(to)) return res.status(400).json({ error: 'from/to must be YYYY-MM-DD.' });
     const args = [from, to];
     let where = 'work_date BETWEEN $1::date AND $2::date';
-    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $3'; }
+    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND (lower(tl_email) = $3 OR emp_id IN (SELECT emp_id FROM throughput.people WHERE lower(manager_email) = $3))'; }
     try {
       const st = await getSettings(ctx.p);
       const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
       const kk = await kekaCodes(config, from, to, Array.from(new Set(r.rows.map(function (x) { return x.emp_id; }))));
-      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; return o; }) });
+      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; o.manager_email = MANAGERS.get(x.emp_id) || null; return o; }) });
     } catch (e) { fail(res, 'rows')(e); }
   });
 
@@ -827,16 +854,50 @@ function mount(app, config, deps) {
 
   // Days with rows not approved yet, shown from the day after (the bell). TL: own team, L2 rows included
   // (a day stays pending for the TL until the manager approves it).
-  app.get(BASE + '/api/pending', function (req, res) {
+  // Also: days in the last 14 whose status does not match Keka, for the person's reporting manager (or, with no
+  // manager set, the day's Shift TL); managers/admin see all.
+  app.get(BASE + '/api/pending', async function (req, res) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
-    const args = [todayIst()];
+    const today = todayIst();
+    const args = [today];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
     if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
-    ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
-      ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args)
-      .then(function (r) { res.json({ days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }) }); })
-      .catch(fail(res, 'pending'));
+    try {
+      const r = await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
+        ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args);
+      const st = await getSettings(ctx.p), from = addDays(today, -13);
+      const rows = (await ctx.p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND synced_at IS NOT NULL AND work_date BETWEEN $1::date AND $2::date", [from, today])).rows
+        .filter(function (x) { const m = MANAGERS.get(x.emp_id); return isMgr(ctx.role) || m === ctx.email || (!m && String(x.tl_email || '').toLowerCase() === ctx.email); });
+      const kk = await kekaCodes(config, from, today, Array.from(new Set(rows.map(function (x) { return x.emp_id; }))));
+      const kd = {};
+      rows.forEach(function (x) {
+        const code = kk[x.emp_id + '|' + x.work_date];
+        if (!code || !kekaMismatch(rowOut(x, st).status, code)) return;
+        const d = kd[x.work_date] = kd[x.work_date] || { date: x.work_date, count: 0, names: [] };
+        d.count++; if (d.names.length < 6) d.names.push(x.name);
+      });
+      res.json({
+        days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }),
+        keka: Object.keys(kd).sort().reverse().map(function (k) { return kd[k]; })
+      });
+    } catch (e) { fail(res, 'pending')(e); }
+  });
+
+  // Reporting manager of a person (managers/admin); '' clears it.
+  app.put(BASE + '/api/people/:emp', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can change who someone reports to.' });
+    const m = String((req.body && req.body.manager_email) || '').trim().toLowerCase();
+    if (m && !ROLES.has(m)) return res.status(400).json({ error: 'Pick someone who is on the page as TL, manager or admin.' });
+    try {
+      const old = (await ctx.p.query('SELECT manager_email FROM throughput.people WHERE emp_id = $1', [req.params.emp])).rows[0];
+      if (!old) return res.status(404).json({ error: 'No one with that EMP ID.' });
+      await ctx.p.query('UPDATE throughput.people SET manager_email = $2, updated_by = $3, updated_at = now() WHERE emp_id = $1', [req.params.emp, m || null, ctx.email]);
+      await audit(ctx.p, ctx.email, null, req.params.emp, 'reporting manager', { old: old.manager_email, new: m || null });
+      await refreshRoles(config);
+      res.json({ ok: true });
+    } catch (e) { fail(res, 'people put')(e); }
   });
 
   app.get(BASE + '/api/history', function (req, res) {
@@ -844,7 +905,7 @@ function mount(app, config, deps) {
     const ctx = need(req, res); if (!ctx) return;
     const date = String(req.query.date || ''), emp = String(req.query.emp_id || '');
     if (!DATE_RE.test(date) || !emp) return res.status(400).json({ error: 'date and emp_id are required.' });
-    ctx.p.query('SELECT tl_email FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp]).then(function (r) {
+    ctx.p.query('SELECT tl_email, emp_id FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp]).then(function (r) {
       if (!r.rows[0] || (!isMgr(ctx.role) && !ownTeam(ctx, r.rows[0]))) return res.status(404).json({ error: 'Row not found.' });
       return ctx.p.query('SELECT at, by_email, action, detail FROM throughput.audit WHERE work_date = $1 AND emp_id = $2 ORDER BY at DESC LIMIT 200', [date, emp])
         .then(function (a) { res.json({ items: a.rows }); });
@@ -864,13 +925,13 @@ function mount(app, config, deps) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
     try {
-      const people = (await ctx.p.query('SELECT emp_id, name, email, default_tl FROM throughput.people ORDER BY name')).rows;
+      const people = (await ctx.p.query('SELECT emp_id, name, email, default_tl, lower(manager_email) AS manager_email FROM throughput.people ORDER BY name')).rows;
       const byId = new Map(people.map(function (p) { return [p.emp_id, p]; }));
       const rs = (await ctx.p.query('SELECT *, from_date::text AS from_date, to_date::text AS to_date FROM throughput.rosters r ORDER BY r.from_date DESC, r.id DESC LIMIT 60')).rows;
       res.json({
         rosters: rs.map(function (r) {
           const o = rosterOut(r, ctx);
-          o.people = o.people.map(function (p) { const m = byId.get(p.emp_id) || {}; return Object.assign({ name: m.name || p.emp_id, email: m.email || '' }, p); });
+          o.people = o.people.map(function (p) { const m = byId.get(p.emp_id) || {}; return Object.assign({ name: m.name || p.emp_id, email: m.email || '', manager_email: m.manager_email || null }, p); });
           return o;
         }),
         people: people

@@ -364,6 +364,12 @@ Spyne Delivery Metrics dashboard.
   login, like keka_report.js). The page groups codes as the Keka report does (Present / Week-off / Holiday / Leave /
   Absent / Other) and flashes a status cell whose group differs (Full/Half Day = Present). Old sheet days are not
   checked; TLs get an "Approve anyway" prompt for mismatched days. Only people the Keka sync loads are checked.
+- Reporting manager: `people.manager_email`, seeded once from tools/throughput_managers_seed.json (ClickHouse
+  eventila.user_hierarchy_details l1_manager_id, corrected with the Keka org chart: Mukesh Koli -> Kishor, Ankul ->
+  Nitin; ajay.dev@spyne.co.in = ajay.dev@spyne.ai). 8 people have none yet. Managers set it in the Roster person dialog
+  (PUT /api/people/:emp). A TL sees and may fix (before approval) their reportees' rows; approving stays with the Shift
+  TL. The bell's Keka section (/api/pending `keka`, last 14 days) goes to the reporting manager, or to the Shift TL when
+  no manager is set; managers/admin see all.
 - Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
   page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
   rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster
