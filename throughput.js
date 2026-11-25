@@ -939,7 +939,7 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'rosters')(e); }
   });
 
-  // Create (no id) or change a draft roster. TLs change only their own people; managers everything.
+  // Create (no id) or change a roster. TLs and managers both edit; only managers/admin change past days.
   app.put(BASE + '/api/rosters', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
     const b = req.body || {};
@@ -976,7 +976,8 @@ function mount(app, config, deps) {
       if (b.id) {
         old = (await client.query('SELECT * FROM throughput.rosters WHERE id = $1 FOR UPDATE', [Number(b.id)])).rows[0];
         if (!old) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Roster not found.' }); }
-        if (old.status !== 'draft' && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'This roster is closed. Only a manager can change it now.' }); }
+        // TLs change closed rosters too, but only from today on; past days stay as they were
+        if (old.status !== 'draft' && !isMgr(ctx.role) && !(DATE_RE.test(String(b.apply_from || '')) && b.apply_from >= todayIst())) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Pick a date from today on for this change. Only a manager or admin can change past days.' }); }
         const oldFrom = old.from_date.toISOString().slice(0, 10), oldTo = old.to_date.toISOString().slice(0, 10);
         const from = String(b.apply_from || '');
         if (DATE_RE.test(from) && from < todayIst() && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Only a manager or admin can change past days.' }); }

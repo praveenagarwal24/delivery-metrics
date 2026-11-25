@@ -359,7 +359,8 @@ Spyne Delivery Metrics dashboard.
   shift ends (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
 - Roster / TL roster changes apply from today on by default ("Apply from"); only managers/admin may pick a past date,
   close a roster that starts before today, or change a past single day.
-- Team roster: drag a person's chip onto another shift time / team to move them (same apply-from rule).
+- Team roster: every TL/manager/admin sees all of it and edits it, closed rosters too (TLs from today on; only managers/admin
+  reopen or change past days). Drag a person's chip onto another shift time / team to move them (same apply-from rule).
 - Keka check: /api/rows adds `keka_code` per row from `public.keka_daily_status` (read with the shared read-only PG_*
   login, like keka_report.js). The page groups codes as the Keka report does (Present / Week-off / Holiday / Leave /
   Absent / Other) and flashes a status cell whose group differs (Full/Half Day = Present). Old sheet days are not
