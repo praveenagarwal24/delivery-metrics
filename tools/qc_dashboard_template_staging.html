@@ -203,7 +203,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .cal-dot{width:5px;height:5px;border-radius:50%;display:inline-block;margin:0 1px}
 .cal-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:11px;color:var(--mut);align-items:center}
 .cal-legend span{display:inline-flex;align-items:center;gap:5px}
-.cal-tip{position:fixed;z-index:999;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:11.5px;color:var(--txt);pointer-events:none;white-space:nowrap;display:none;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.cal-tip{position:fixed;z-index:999;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:11.5px;color:var(--txt);pointer-events:none;white-space:pre-line;display:none;box-shadow:0 4px 12px rgba(0,0,0,.4);max-width:220px}
 .cal-sum{background:var(--card);text-align:center!important;min-width:48px;padding:3px 4px!important;font-size:12px;white-space:nowrap}
 .cal-tbl .cal-hlr>td{background:rgba(1,198,220,.15)}
 .cal-tbl td.cal-hlc,.cal-tbl th.cal-hlc{background:rgba(1,198,220,.15)!important}
@@ -1382,7 +1382,7 @@ function rCal(){
     dates.forEach(function(dt){
       var v=dtT[dt][k];grand+=v;
       var names=dtN[dt]&&dtN[dt][k]?dtN[dt][k]:[];
-      var ntip=names.length?names.join(', '):'';
+      var ntip=names.length?names.join('\n'):'';
       foot+='<td style="'+(v>0?'color:var(--txt);font-weight:600':'color:var(--mut)')+'"'+(ntip?' data-tip="'+escAttr(ntip)+'"':'')+'>'+v+'</td>';
     });
     SH.forEach(function(_,si){foot+='<td class="cal-sum" style="'+(si===0?'border-left:2px solid var(--line);':'')+(si===ki?'font-weight:700;color:var(--txt)':'color:var(--mut)')+'">'+
