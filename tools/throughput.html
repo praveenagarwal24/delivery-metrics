@@ -43,10 +43,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 1
 @media (prefers-color-scheme:dark){:where(:root:not([data-theme=light])) button{color:#0f1218}}
 :where(:root[data-theme=dark]) button{color:#0f1218}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
-.colsw{position:relative;align-self:flex-end}.colsw summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-weight:500;background:var(--card)}
-.colsw summary::-webkit-details-marker{display:none}
-.colsp{position:absolute;right:0;top:calc(100% + 4px);z-index:30;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px 12px;display:grid;gap:6px;min-width:190px}
-.colsp label{display:flex;gap:8px;align-items:center;font-size:13px;white-space:nowrap;cursor:pointer}
+#tbl th.wdh{cursor:pointer;user-select:none}#tbl th.wdh:hover{color:var(--acc)}
+#tbl th.wdh .car{display:inline-block;margin-right:4px;transition:transform .15s}#tbl.wdshut th.wdh .car{transform:rotate(-90deg)}
+#tbl.wdshut [data-ck]{display:none}#tbl:not(.wdshut) [data-wdx]{display:none}#tbl [data-wdx]{color:var(--mut);text-align:center}
 button.sm{min-height:28px;padding:3px 10px;font-size:12.5px}
 button[disabled]{opacity:.5;cursor:not-allowed}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
@@ -250,7 +249,6 @@ td.kmis{box-shadow:inset 0 0 0 2px var(--r);background:var(--rbg)!important}
       <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
       <div class="f"><label for="fKeka">Keka check</label><select id="fKeka"><option value="">All</option><option value="mismatch">Does not match Keka</option><option value="match">Matches Keka</option><option value="other">Keka: Other</option><option value="none">No Keka data</option></select></div>
       <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
-      <details class="colsw" id="colsw"><summary class="ghost">Columns</summary><div class="colsp" id="colsp"></div></details>
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
 
@@ -363,16 +361,10 @@ var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends
 var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
 var NAMES = {};       // everyone with a role (admins too)
 
-var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null, shut: new Set(), hide: new Set() };
-// Work-count columns a viewer can hide (remembered in this browser only)
+var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null, shut: new Set(), wdShut: false };
+// Work done columns fold together from their group header (remembered in this browser only)
 var CK = [['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video']];
-try { (JSON.parse(localStorage.getItem('tp-hide-cols') || '[]') || []).forEach(function (k) { if (CK.some(function (c) { return c[0] === k; })) S.hide.add(k); }); } catch (e) {}
-function colsUi() {
-  $('colsp').innerHTML = CK.map(function (c) { return '<label><input type="checkbox" data-ckt="' + c[0] + '"' + (S.hide.has(c[0]) ? '' : ' checked') + '> ' + c[1] + '</label>'; }).join('');
-  var st = document.getElementById('ckStyle'); if (!st) { st = document.createElement('style'); st.id = 'ckStyle'; document.head.appendChild(st); }
-  st.textContent = Array.from(S.hide).map(function (k) { return '#tbl [data-ck="' + k + '"]{display:none}'; }).join('');
-  $('colsw').querySelector('summary').textContent = S.hide.size ? 'Columns (' + S.hide.size + ' hidden)' : 'Columns';
-}
+try { S.wdShut = localStorage.getItem('tp-wd-shut') === '1'; } catch (e) {}
 var $ = function (id) { return document.getElementById(id); };
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function n0(v) { return v ? Math.round(v).toLocaleString('en-IN') : ''; }
@@ -509,9 +501,9 @@ function render() {
   $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
   $('count').textContent = rows.length + ' of ' + base.length + ' rows';
   if (!rows.length) { $('tw').innerHTML = '<div class="msg">No rows for these filters. Change the dates or clear a filter.</div>'; updSel(); return; }
-  var h = '<table id="tbl"><thead><tr class="grp"><th colspan="6" class="fz last" style="left:0"></th><th></th>' + (CK.length - S.hide.size ? '<th colspan="' + (CK.length - S.hide.size) + '" class="wgrp">Work done (counts)</th>' : '') + '<th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
+  var h = '<table id="tbl"' + (S.wdShut ? ' class="wdshut"' : '') + '><thead><tr class="grp"><th colspan="6" class="fz last" style="left:0"></th><th></th><th colspan="' + (S.wdShut ? 1 : 6) + '" class="wgrp wdh" id="wdh" title="Click to ' + (S.wdShut ? 'show' : 'hide') + ' the work done columns"><span class="car" aria-hidden="true">▾</span>Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
     + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz last">Name</th><th>EMP ID</th>'
-    + '' + CK.map(function (c) { return '<th class="n wgrp" data-ck="' + c[0] + '">' + c[1] + '</th>'; }).join('') + ''
+    + '' + CK.map(function (c) { return '<th class="n wgrp" data-ck>' + c[1] + '</th>'; }).join('') + '<th class="wgrp" data-wdx title="Work done columns are folded. Click Work done to show them.">⋯</th>'
     + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
     + '<th>Status</th><th>Remarks</th><th>Approval</th></tr></thead><tbody>';
   // By shift: one block per day and shift time, people of that shift together
@@ -533,7 +525,7 @@ function render() {
       var g = groups[lastG], shut = S.shut.has(lastG), cnt = {}, tls = {}, mine = g.filter(waitsForMe), np = g.filter(pending).length;
       g.forEach(function (x) { cnt[x.status] = (cnt[x.status] || 0) + 1; if (x.tl_email) tls[tlName(x.tl_email)] = 1; });
       var allSel = mine.length && mine.every(function (x) { return S.sel.has(x.date + '|' + x.emp_id); });
-      h += '<tr class="shg' + (shut ? ' shut' : '') + '" data-grp="' + esc(lastG) + '"><td colspan="' + (22 - S.hide.size) + '"><span class="shl">'
+      h += '<tr class="shg' + (shut ? ' shut' : '') + '" data-grp="' + esc(lastG) + '"><td colspan="' + (S.wdShut ? 17 : 22) + '"><span class="shl">'
         + (mine.length ? '<input type="checkbox" class="gsel" aria-label="Select this shift’s rows you can approve"' + (allSel ? ' checked' : '') + '>' : '')
         + '<span class="car" aria-hidden="true">▾</span><b>' + fmtDate(r.date) + ' ' + dow(r.date) + ' · ' + esc(shiftLabel(r) || 'No shift') + '</b>'
         + '<span>' + g.length + (g.length === 1 ? ' person' : ' people') + '</span>'
@@ -555,7 +547,7 @@ function render() {
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
       + '<td class="fz">' + (isMgr() ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
-      + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck="' + k + '" class="n'); }).join('');
+      + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck class="n'); }).join('') + '<td data-wdx>⋯</td>';
     function cnt1(k) { return [k].map(function (k) {
           var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
           if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
@@ -1135,14 +1127,6 @@ $('qBtn').addEventListener('click', doSearch);
 $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
 $('q').addEventListener('search', function () { if (!$('q').value) doSearch(); });
 $('csv').addEventListener('click', csv);
-colsUi();
-$('colsp').addEventListener('change', function (e) {
-  var k = e.target.getAttribute('data-ckt'); if (!k) return;
-  if (e.target.checked) S.hide.delete(k); else S.hide.add(k);
-  try { localStorage.setItem('tp-hide-cols', JSON.stringify(Array.from(S.hide))); } catch (x) {}
-  colsUi(); render();
-});
-document.addEventListener('click', function (e) { var w = $('colsw'); if (w.open && !w.contains(e.target)) w.open = false; });
 $('kpis').addEventListener('click', function (e) { var b = e.target.closest('.kpi'); if (!b) return; var k = b.getAttribute('data-k'); S.kpi = S.kpi === k ? '' : k; render(); });
 $('tw').addEventListener('change', function (e) {
   var tr = e.target.closest('tr'); if (!tr) return;
@@ -1153,6 +1137,11 @@ $('tw').addEventListener('change', function (e) {
   var f = e.target.getAttribute('data-f'); if (f) saveField(key, f, e.target.value);
 });
 $('tw').addEventListener('click', function (e) {
+  if (e.target.closest('#wdh, th[data-wdx]')) {
+    S.wdShut = !S.wdShut;
+    try { localStorage.setItem('tp-wd-shut', S.wdShut ? '1' : '0'); } catch (x) {}
+    render(); return;
+  }
   var gr = e.target.closest('tr.shg');
   if (gr) { if (e.target.classList.contains('gsel')) return; var gk = gr.getAttribute('data-grp'); if (S.shut.has(gk)) S.shut.delete(gk); else S.shut.add(gk); render(); return; }
   var b = e.target.closest('[data-act]'); if (!b) return;
