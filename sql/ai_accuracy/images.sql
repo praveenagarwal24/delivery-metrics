@@ -10,11 +10,17 @@
 --   After QC tool   = (QC'd - manual) / QC'd                    (card 11925 post_qc_tool_accuracy)
 -- Differences from the card: bucketed by QC-done day (IST, Monday weeks) instead of the image's created week; edits
 -- count from 30 days before the chunk (not just from the window start). Same internal/test enterprise exclusions.
--- Vehicle type: SKU -> inventory.dealerVinMapping (by skuId, else dealerVinId) make+model -> inventory.vehicleTypes
--- (as card 11894); no match = 'Other'. Hero angle = frame_seq_no '1' (as card 11816).
+-- Vehicle type: `pat` = VIN pattern (sku_name's first 8 chars + model-year char 10, only for valid 17-char VINs), decoded
+-- online by ai_accuracy.js (NHTSA vPIC); `dbvt` = our database type (SKU -> inventory.dealerVinMapping by skuId, else
+-- dealerVinId, make+model -> inventory.vehicleTypes, as card 11894), used when the VIN isn't found online.
+-- Angle (`ab`): 'Hero' = Exterior image with frame_seq_no '1' (card 11816 takes frame 1 of every category; interior
+-- frame 1 is not a hero angle); other Exterior images by ai_angle in 45-degree buckets
+-- ('0'..'315' = start of the bucket); anything else 'none'. Sub-ROI = ai_image.ai_tag (as card 11871).
+-- Source = ai_sku.source, labelled like the Delivery Metrics Images tab (API / FTP / iOS App / Android App / Console / Other).
 --
--- Output: kind 'f' = image counts per day x enterprise x team x user (uploader) x QC agent x category x hero x
--- vehicle type; kind 'r' = images per correction reason (same dims without the two user columns).
+-- Output: kind 'f' = image counts per day x enterprise x team x user (uploader) x QC agent x category x sub-ROI x angle x
+-- source x VIN pattern x db type; kind 'r' = images per correction reason (same dims without the two user columns).
+-- Region / customer segment are looked up per team / enterprise by ai_accuracy.js (not in this query).
 -- Query Doctor (QD001): image_reedit is sorted by id with no prunable time column, so it is bounded by
 -- {{REEDIT_MIN_ID}} = the first id created at/after (chunk start - 30 days), found by ai_accuracy.js with a binary
 -- search on id (each probe reads one granule; ids rise with created_on). dealerVinMapping is bounded to mappings
@@ -34,14 +40,16 @@ img AS MATERIALIZED (
   SELECT image_id,
          argMax(enterprise_id, _peerdb_version) AS ent, argMax(team_id, _peerdb_version) AS team,
          argMax(user_id, _peerdb_version) AS usr, argMax(image_category, _peerdb_version) AS cat,
-         argMax(frame_seq_no, _peerdb_version) = '1' AS hero, argMax(sku_id, _peerdb_version) AS sku
+         argMax(ai_tag, _peerdb_version) AS tag, argMax(frame_seq_no, _peerdb_version) = '1' AS hero,
+         argMax(ai_angle, _peerdb_version) AS ang, argMax(sku_id, _peerdb_version) AS sku
   FROM eventila.ai_image
   WHERE created_on >= w_start - INTERVAL 30 DAY AND created_on < w_end AND image_id IN (SELECT image_id FROM qc) AND _peerdb_is_deleted = 0
   GROUP BY image_id
   HAVING ent NOT IN ('4bc9d1ce6','TaD1VC1Ko','93e1a2855','39b5a5268','28733e36c','197d146c4','af5e033aa','2LA80M7WO','1ff0e3f32','PV3J5E8H9')
 ),
 sk AS MATERIALIZED (
-  SELECT sku_id, argMax(dealerVinId, _peerdb_version) AS dv
+  SELECT sku_id, argMax(dealerVinId, _peerdb_version) AS dv, upper(argMax(sku_name, _peerdb_version)) AS vin,
+         upper(ifNull(argMax(source, _peerdb_version), '')) AS src_raw
   FROM eventila.ai_sku
   WHERE created_on >= w_start - INTERVAL 60 DAY AND created_on < w_end AND sku_id IN (SELECT sku FROM img)
   GROUP BY sku_id
@@ -57,7 +65,11 @@ mm AS MATERIALIZED (
 vt AS MATERIALIZED (SELECT make, model, any(vehicleType) AS vtype FROM inventory.vehicleTypes WHERE vehicleType != '' GROUP BY make, model),
 skvt AS MATERIALIZED (
   SELECT sk.sku_id AS sku,
-         coalesce(nullIf(any(v1.vtype), ''), nullIf(any(v2.vtype), ''), 'Other') AS vtype
+         coalesce(nullIf(any(v1.vtype), ''), nullIf(any(v2.vtype), ''), '') AS dbvt,
+         if(match(any(sk.vin), '^[A-HJ-NPR-Z0-9]{17}$'), concat(substring(any(sk.vin), 1, 8), substring(any(sk.vin), 10, 1)), '') AS pat,
+         any(sk.vin) AS vin,
+         multiIf(any(sk.src_raw) = 'API', 'API', any(sk.src_raw) = 'FTP', 'FTP', any(sk.src_raw) = 'APP_IOS', 'iOS App',
+                 any(sk.src_raw) = 'APP_ANDROID', 'Android App', any(sk.src_raw) = 'CONSOLE', 'Console', 'Other') AS src
   FROM sk
   LEFT JOIN (SELECT skuId, any(mk) mk, any(md) md FROM mm WHERE skuId != '' GROUP BY skuId) a ON a.skuId = sk.sku_id
   LEFT JOIN vt v1 ON v1.make = a.mk AND v1.model = a.md
@@ -75,15 +87,19 @@ re AS MATERIALIZED (
 reimg AS MATERIALIZED (SELECT image_id, max(act = 'qc_editingtool') AS has_qc, max(act = 're-edit') AS has_man FROM re GROUP BY image_id),
 base AS MATERIALIZED (
   SELECT qc.image_id AS image_id, toDate(qc.qc_at + INTERVAL 330 MINUTE) AS d, img.ent AS ent, img.team AS team, img.usr AS usr,
-         qc.qc_user AS qcu, ifNull(nullIf(img.cat, ''), 'Unknown') AS cat, img.hero AS hero, if(ifNull(skvt.vtype, '') = '', 'Other', skvt.vtype) AS vtype
+         qc.qc_user AS qcu, ifNull(nullIf(img.cat, ''), 'Unknown') AS cat, ifNull(nullIf(img.tag, ''), '(none)') AS tag,
+         multiIf(img.hero AND img.cat IN ('Exterior', 'Exterior_Banner'), 'Hero', img.cat IN ('Exterior', 'Exterior_Banner') AND img.ang IS NOT NULL,
+                 toString(intDiv(((assumeNotNull(img.ang) % 360) + 360) % 360, 45) * 45), 'none') AS ab,
+         ifNull(nullIf(skvt.src, ''), 'Other') AS src, ifNull(skvt.pat, '') AS pat, ifNull(skvt.dbvt, '') AS dbvt,
+         img.sku AS sku, ifNull(skvt.vin, '') AS vin
   FROM qc INNER JOIN img ON img.image_id = qc.image_id LEFT JOIN skvt ON skvt.sku = img.sku
 )
-SELECT 'f' AS kind, d, ent, team, usr, qcu, cat, hero, vtype, '' AS act, '' AS reason,
+SELECT 'f' AS kind, d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt, '' AS act, '' AS reason,
        count() AS verified, countIf(r.has_man = 0 AND r.has_qc = 1) AS qc_corr, countIf(r.has_man = 1) AS manual
 FROM base LEFT JOIN reimg r ON r.image_id = base.image_id
-GROUP BY d, ent, team, usr, qcu, cat, hero, vtype
+GROUP BY d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt
 UNION ALL
-SELECT 'r' AS kind, d, ent, team, '' AS usr, '' AS qcu, cat, hero, vtype, re.act AS act, ifNull(nullIf(re.reason, ''), '(blank)') AS reason,
+SELECT 'r' AS kind, d, ent, team, '' AS usr, '' AS qcu, cat, tag, ab, src, pat, dbvt, re.act AS act, ifNull(nullIf(re.reason, ''), '(blank)') AS reason,
        uniqExact(base.image_id) AS verified, 0 AS qc_corr, 0 AS manual
 FROM base INNER JOIN re ON re.image_id = base.image_id
-GROUP BY d, ent, team, cat, hero, vtype, act, reason
+GROUP BY d, ent, team, cat, tag, ab, src, pat, dbvt, act, reason
