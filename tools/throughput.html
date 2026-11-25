@@ -60,8 +60,14 @@ button[disabled]{opacity:.5;cursor:not-allowed}
 .presets{display:flex;flex-wrap:wrap;gap:6px}
 .presets button{background:var(--bg);color:var(--ink);border:1px solid var(--line);font-weight:500;font-size:12.5px;min-height:30px;padding:4px 10px;border-radius:999px}
 .presets button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
-.filters{background:var(--card)}
+.filters{background:var(--card);position:relative;z-index:40}
 .filters .f{min-width:130px}
+.msel{position:relative}.msel summary{list-style:none;cursor:pointer;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 28px 7px 9px;min-height:36px;box-sizing:border-box;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis;position:relative}
+.msel summary::-webkit-details-marker{display:none}.msel summary::after{content:'';position:absolute;right:10px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--mut);border-bottom:1.5px solid var(--mut);transform:translateY(-70%) rotate(45deg)}
+.mselp{position:absolute;left:0;top:calc(100% + 4px);z-index:30;max-height:min(440px,70vh);background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px 10px;display:grid;gap:4px;min-width:220px;overflow:auto}
+.mselp label{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);white-space:nowrap;cursor:pointer;padding:3px 2px}
+.mselp input{min-height:0;margin:0;padding:0}
+.mselp .mall{border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:2px;font-weight:600}
 .srch{display:flex;gap:6px}.srch input{flex:1;min-width:0}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
 .kpi{padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
@@ -242,10 +248,10 @@ td.kmis{box-shadow:inset 0 0 0 2px var(--r);background:var(--rbg)!important}
 
     <div class="card filters">
       <div class="f"><label for="fTl">Shift TL</label><select id="fTl"><option value="">All TLs</option></select></div>
-      <div class="f"><label for="fTeam">Team</label><select id="fTeam"><option value="">All teams</option></select></div>
-      <div class="f"><label for="fShift">Shift time</label><select id="fShift"><option value="">All shift times</option></select></div>
-      <div class="f"><label for="fView">Show</label><select id="fView"><option value="shift">By shift</option><option value="person">By person</option></select></div>
-      <div class="f"><label for="fStatus">Status</label><select id="fStatus"><option value="">All</option></select></div>
+      <div class="f"><label id="fTeamL">Team</label><details class="msel" id="fTeamW"><summary id="fTeamS" aria-labelledby="fTeamL"></summary><div class="mselp" id="fTeam" role="group" aria-labelledby="fTeamL"></div></details></div>
+      <div class="f"><label id="fShiftL">Shift time</label><details class="msel" id="fShiftW"><summary id="fShiftS" aria-labelledby="fShiftL"></summary><div class="mselp" id="fShift" role="group" aria-labelledby="fShiftL"></div></details></div>
+      <div class="f"><label for="fView">Group rows</label><select id="fView" title="By shift: one block per day and shift time. By person: a plain list."><option value="shift">By shift</option><option value="person">By person</option></select></div>
+      <div class="f"><label id="fStatusL">Status</label><details class="msel" id="fStatusW"><summary id="fStatusS" aria-labelledby="fStatusL"></summary><div class="mselp" id="fStatus" role="group" aria-labelledby="fStatusL"></div></details></div>
       <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
       <div class="f"><label for="fKeka">Keka check</label><select id="fKeka"><option value="">All</option><option value="mismatch">Does not match Keka</option><option value="match">Matches Keka</option><option value="other">Keka: Other</option><option value="none">No Keka data</option></select></div>
       <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
@@ -363,7 +369,7 @@ var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends
 var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
 var NAMES = {};       // everyone with a role (admins too)
 
-var S = { me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null, shut: new Set(), wdShut: false };
+var S = { shiftSel: new Set(), teamSel: new Set(), statusSel: new Set(), me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null, shut: new Set(), wdShut: false };
 // Work done columns fold together from their group header (remembered in this browser only)
 var CK = [['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video']];
 try { S.wdShut = localStorage.getItem('tp-wd-shut') === '1'; } catch (e) {}
@@ -439,8 +445,8 @@ function fillFilters() {
   var tl = $('fTl'); tl.length = 1;
   Object.keys(TL_NAMES).forEach(function (e) { if (S.me.role === 'tl' && e !== S.me.email) return; var o = document.createElement('option'); o.value = e; o.textContent = TL_NAMES[e]; tl.appendChild(o); });
   tl.parentNode.hidden = S.me.role === 'tl';
-  var tm = $('fTeam'); tm.length = 1; TEAM_ORDER.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = TEAMS[k].label; tm.appendChild(o); });
-  var fs = $('fStatus'); fs.length = 1; STATUSES.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = k; fs.appendChild(o); });
+  fillMsel('fTeam', 'All teams', 'teams', TEAM_ORDER.map(function (k) { return [k, TEAMS[k].label]; }), S.teamSel);
+  fillMsel('fStatus', 'All', 'statuses', STATUSES.map(function (k) { return [k, k]; }), S.statusSel);
 }
 
 /* ---------- daily log ---------- */
@@ -456,22 +462,33 @@ function loadRows() {
 }
 // Shift timings change with the roster, so a shift is shown and filtered by its time, not its slot number.
 function shiftLabel(r) { return r.shift_time || r.shift || ''; }
+// Shift time filter: pick one or more; none picked = all
 function fillShiftFilter() {
-  var sel = $('fShift'), cur = sel.value, seen = {};
+  var seen = {};
   S.rows.forEach(function (r) { var l = shiftLabel(r); if (l && !seen[l]) seen[l] = r.shift_start != null ? r.shift_start : 99; });
-  sel.length = 1;
-  Object.keys(seen).sort(function (a, b) { return seen[a] - seen[b] || a.localeCompare(b); }).forEach(function (l) { var o = document.createElement('option'); o.value = l; o.textContent = l; sel.appendChild(o); });
-  sel.value = seen[cur] != null ? cur : '';
+  S.shiftSel.forEach(function (l) { if (seen[l] == null) S.shiftSel.delete(l); });
+  var ls = Object.keys(seen).sort(function (a, b) { return seen[a] - seen[b] || a.localeCompare(b); });
+  fillMsel('fShift', 'All shift times', 'shift times', ls.map(function (l) { return [l, l]; }), S.shiftSel);
 }
+// A filter where several values can be picked (checkbox list); none picked = all
+function fillMsel(id, allText, plural, opts, sel) {
+  $(id).innerHTML = '<label class="mall"><input type="checkbox" data-all' + (sel.size ? '' : ' checked') + '> ' + esc(allText) + '</label>'
+    + opts.map(function (o) { return '<label><input type="checkbox" value="' + esc(o[0]) + '"' + (sel.has(o[0]) ? ' checked' : '') + '> ' + esc(o[1]) + '</label>'; }).join('');
+  var names = opts.filter(function (o) { return sel.has(o[0]); }).map(function (o) { return o[1]; });
+  $(id + 'S').textContent = !names.length ? allText : names.length === 1 ? names[0] : names.length + ' ' + plural;
+  $(id + 'S').title = names.join(', ');
+  MSEL[id] = { all: allText, plural: plural, opts: opts, sel: sel };
+}
+var MSEL = {};
 function pending(r) { return r.source !== 'sheet' && !r.approved; }
 function waitsForMe(r) { return pending(r) && canApprove(r) && r.read !== false; }
 function filtered() {
-  var tl = $('fTl').value, tm = $('fTeam').value, sh = $('fShift').value, st = $('fStatus').value, ap = $('fAppr').value, q = (S.q || '').toLowerCase();
+  var tl = $('fTl').value, tm = S.teamSel, sh = S.shiftSel, st = S.statusSel, ap = $('fAppr').value, q = (S.q || '').toLowerCase();
   return S.rows.filter(function (r) {
     if (tl && r.tl_email !== tl) return false;
-    if (tm && r.team !== tm) return false;
-    if (sh && shiftLabel(r) !== sh) return false;
-    if (st && r.status !== st) return false;
+    if (tm.size && !tm.has(r.team)) return false;
+    if (sh.size && !sh.has(shiftLabel(r))) return false;
+    if (st.size && !st.has(r.status)) return false;
     if (ap === 'pending' && !pending(r)) return false;
     if (ap === 'approved' && !(r.approved || r.source === 'sheet')) return false;
     if (ap === 'changed' && !r.data_changed) return false;
@@ -1127,7 +1144,15 @@ $('drApply').addEventListener('click', function () {
 });
 document.addEventListener('click', function (e) { if (!$('drPop').hidden && !e.target.closest('.drw')) drOpen(false); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drPop').hidden) { drOpen(false); $('drBtn').focus(); } });
-['fTl', 'fTeam', 'fShift', 'fStatus', 'fAppr', 'fKeka', 'fView'].forEach(function (id) { $(id).addEventListener('change', render); });
+['fTl', 'fAppr', 'fKeka', 'fView'].forEach(function (id) { $(id).addEventListener('change', render); });
+['fShift', 'fTeam', 'fStatus'].forEach(function (id) {
+  $(id).addEventListener('change', function (e) {
+    var c = e.target, m = MSEL[id]; if (c.type !== 'checkbox' || !m) return;
+    if (c.hasAttribute('data-all')) m.sel.clear(); else if (c.checked) m.sel.add(c.value); else m.sel.delete(c.value);
+    fillMsel(id, m.all, m.plural, m.opts, m.sel); render();
+  });
+});
+document.addEventListener('click', function (e) { document.querySelectorAll('details.msel[open]').forEach(function (w) { if (!w.contains(e.target)) w.open = false; }); });
 // the name filter applies on Search (or Enter), not while typing
 function doSearch() { S.q = $('q').value.trim(); render(); }
 $('qBtn').addEventListener('click', doSearch);
