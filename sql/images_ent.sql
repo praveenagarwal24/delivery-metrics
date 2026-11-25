@@ -443,6 +443,13 @@ ent_name AS (
     GROUP BY enterprise_id
 ),
 
+rt_name AS (
+    SELECT team_id, any(team_name) AS rooftop
+    FROM eventila.enterprise_team_details FINAL
+    WHERE _peerdb_is_deleted = 0 AND team_id IN (SELECT team_id FROM rooftops)
+    GROUP BY team_id
+),
+
 -- grouping sets: week (sort_group 0), month (sort_group 1), day (sort_group 2); periods as in images_vin.sql
 by_ent AS (
     SELECT
@@ -462,6 +469,11 @@ by_ent AS (
         countIf(tat_hrs IS NOT NULL) AS measured, countIf(tat_hrs > 6) AS breached,
         countIf(has_input AND is_cfg) AS cfg_not_set,   -- Config not set VINs (already inside delivered)
         countIf(has_input AND is_vpo) AS vin_push_off,  -- VIN push off VINs (already inside delivered)
+        -- rooftops behind those VINs: "name<TAB>count" lines (team name, team_id if unnamed)
+        arrayStringConcat(arrayMap((k, v) -> concat(k, '\t', toString(v)),
+            (sumMapIf([if(ifNull(rt.rooftop, '') = '', base.team_id, rt.rooftop)], [toUInt64(1)], has_input AND is_cfg) AS cfg_m).1, cfg_m.2), '\n') AS cfg_rooftops,
+        arrayStringConcat(arrayMap((k, v) -> concat(k, '\t', toString(v)),
+            (sumMapIf([if(ifNull(rt.rooftop, '') = '', base.team_id, rt.rooftop)], [toUInt64(1)], has_input AND is_vpo) AS vpo_m).1, vpo_m.2), '\n') AS vpo_rooftops,
         countIf(issue = 'QC done, feed never pushed') AS iss_no_push,
         countIf(issue = 'Processed, waiting in QC') AS iss_wait_qc,
         countIf(issue = 'Processing not finished') AS iss_proc_open,
@@ -470,6 +482,7 @@ by_ent AS (
         countIf(issue = 'Not started') AS iss_not_started,
         countIf(issue = 'Other') AS iss_other
     FROM base
+    LEFT JOIN rt_name AS rt ON rt.team_id = base.team_id
     GROUP BY GROUPING SETS ((created_week, region, source, customer_segment, enterprise_id),
                             (created_month, region, source, customer_segment, enterprise_id),
                             (created_day, region, source, customer_segment, enterprise_id))
