@@ -332,7 +332,9 @@ var BASE = '/throughput';
 var DEMO = !!window.TP_DEMO;
 var TEAMS = { images: { label: 'Images', cls: 't-img' }, '360': { label: '360', cls: 't-360' }, autopix: { label: 'Autopix', cls: 't-ap' }, video: { label: 'Video', cls: 't-vid' } };
 var TEAM_ORDER = ['images', '360', 'autopix', 'video'];
-var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3', 'Shift 4', 'Shift 5'];
+// A team's shifts are named slots ('Shift 1', 'Shift 2', …) holding a time; shown in start-time order
+function teamSlots(r, tk) { var sh = r.shifts[tk] || {}; return Object.keys(sh).sort(function (a, b) { return sh[a][0].localeCompare(sh[b][0]) || a.localeCompare(b, undefined, { numeric: true }); }); }
+function nextSlot(r, tk) { var sh = r.shifts[tk] || {}, n = 1; while (sh['Shift ' + n]) n++; return 'Shift ' + n; }
 var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 var STATUS_CLS = { 'Not read yet': 's-weekoff', 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
 // Keka day types, as on the Keka attendance report page (tools/keka_report.html)
@@ -716,12 +718,12 @@ function renderRosters() {
     var range = r.team_ranges && r.team_ranges[tk];
     h += '<div class="team"><header><span><span class="pill ' + TEAMS[tk].cls + '">' + TEAMS[tk].label + '</span>'
       + (range ? ' <span class="mut" style="font-weight:400;font-size:12.5px">' + fmtDate(range[0]) + ' – ' + fmtDate(range[1]) + '</span>' : '') + '</span><span class="mut" style="font-weight:500">' + ppl.length + '</span></header><div class="shifts">';
-    SHIFTS.forEach(function (sk) {
+    teamSlots(r, tk).concat(can ? [nextSlot(r, tk)] : []).forEach(function (sk) {
       var t = shifts[sk];
       var inShift = ppl.filter(function (p) { return p.shift === sk; });
       var b = S.me.settings.buffer_before, a = S.me.settings.buffer_after;
       if (!t && !can) return;
-      h += '<div class="sh' + (t ? '' : ' empty') + '"><div class="st">' + (t ? t12(t[0]) + ' – ' + t12(t[1]) : 'Add a shift time') + (can ? ' <button class="ghost sm" data-ract="time" data-team="' + tk + '" data-shift="' + sk + '" type="button" aria-label="Edit time">' + (t ? 'Edit' : 'Set') + '</button>' : '') + '</div>'
+      h += '<div class="sh' + (t ? '' : ' empty') + '"><div class="st">' + (t ? t12(t[0]) + ' – ' + t12(t[1]) + (can ? ' <button class="ghost sm" data-ract="time" data-team="' + tk + '" data-shift="' + sk + '" type="button" aria-label="Edit time">Edit</button>' : '') : '<button class="ghost sm" data-ract="time" data-team="' + tk + '" data-shift="' + sk + '" type="button">+ Add shift</button>') + '</div>'
         + (t ? '<div class="sw">Counts ' + hm((toH(t[0]) - b + 24) % 24) + ' → ' + hm((toH(t[1]) + a) % 24) + '<br>Updates ' + hm((toH(t[1]) - S.me.settings.update_before_end / 60 + 24) % 24) + ' and ' + hm((toH(t[1]) + a) % 24) + '</div>' : '<div class="sw">&nbsp;<br>&nbsp;</div>')
         + '<div class="ppl"' + (can && t ? ' data-drop-team="' + tk + '" data-drop-shift="' + sk + '"' : '') + '>' + inShift.map(function (p) {
           return '<button type="button" class="chip" data-pid="' + esc(p.emp_id) + '" ' + (can ? 'draggable="true" title="Drag to another shift or team, or click to edit"' : 'disabled') + '><span>' + esc(p.name) + '</span>' + (can ? '<small aria-hidden="true">⠿</small>' : '') + '</button>';
@@ -773,7 +775,7 @@ function personDialog(r, p, team, shift) {
   var taken = new Set(r.people.map(function (x) { return x.emp_id; }));
   var opts = isNew ? S.people.filter(function (x) { return !taken.has(x.emp_id); }) : [];
   var tlOpts = Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (p && p.tl_email === e ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('');
-  var shOpts = SHIFTS.filter(function (s) { return (r.shifts[team] || {})[s]; }).map(function (s) { var tt = r.shifts[team][s]; return '<option value="' + s + '"' + ((p ? p.shift : shift) === s ? ' selected' : '') + '>' + t12(tt[0]) + ' – ' + t12(tt[1]) + '</option>'; }).join('');
+  var shOpts = teamSlots(r, team).map(function (s) { var tt = r.shifts[team][s]; return '<option value="' + s + '"' + ((p ? p.shift : shift) === s ? ' selected' : '') + '>' + t12(tt[0]) + ' – ' + t12(tt[1]) + '</option>'; }).join('');
   var teamOpts = TEAM_ORDER.map(function (t) { return '<option value="' + t + '"' + (t === team ? ' selected' : '') + '>' + TEAMS[t].label + '</option>'; }).join('');
   var stt = (r.shifts[team] || {})[shift];
   dialog('<h3>' + (isNew ? 'Add person to ' + TEAMS[team].label + (stt ? ' · ' + t12(stt[0]) + ' – ' + t12(stt[1]) : '') : esc(p.name)) + '</h3>'
@@ -808,12 +810,17 @@ function personDialog(r, p, team, shift) {
   });
 }
 function timeDialog(r, team, shift) {
-  var t = (r.shifts[team] || {})[shift] || ['09:00', '18:00'];
-  dialog('<h3>' + TEAMS[team].label + ' shift time</h3><div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + t[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + t[1] + '"></div></div>'
-    + '<p class="note">An end time earlier than the start runs past midnight. The day is filed under the date the shift starts.</p>'
-    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  var t = (r.shifts[team] || {})[shift] || ['09:00', '18:00'], isNew = !(r.shifts[team] || {})[shift];
+  var used = r.people.some(function (p) { return p.team === team && p.shift === shift; });
+  dialog('<h3>' + TEAMS[team].label + (isNew ? ': new shift' : ' shift time') + '</h3><div class="row2"><div class="f"><label for="dA">Start</label><input id="dA" type="time" value="' + t[0] + '"></div><div class="f"><label for="dB">End</label><input id="dB" type="time" value="' + t[1] + '"></div></div>'
+    + '<p class="note">An end time earlier than the start runs past midnight. The day is filed under the date the shift starts.' + (isNew ? ' Then add people to it or drag them in.' : used ? ' To remove this shift, move its people to another shift first.' : '') + '</p>'
+    + '<div class="acts">' + (!isNew && !used ? '<button class="ghost" data-dact="del" type="button" style="color:var(--r);margin-right:auto">Remove shift</button>' : '') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (isNew ? 'Add shift' : 'Save') + '</button></div>',
   function (act, box) {
+    if (act === 'del') { delete r.shifts[team][shift]; return saveRoster(r, TEAMS[team].label + ' shift removed'); }
     if (act !== 'save') return;
+    var na = box.querySelector('#dA').value, nb = box.querySelector('#dB').value;
+    if (!na || !nb || na === nb) { toast('Pick a start and an end time that differ.'); return false; }
+    if (teamSlots(r, team).some(function (k) { return k !== shift && r.shifts[team][k][0] === na && r.shifts[team][k][1] === nb; })) { toast(TEAMS[team].label + ' already has ' + t12(na) + ' – ' + t12(nb) + '.'); return false; }
     r.shifts[team] = r.shifts[team] || {}; r.shifts[team][shift] = [box.querySelector('#dA').value, box.querySelector('#dB').value];
     return saveRoster(r);
   });
