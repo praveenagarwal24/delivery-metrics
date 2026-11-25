@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>AI Accuracy — Images</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f5f9; --surface: #ffffff; --surface-2: #fbfaff; --line: #e6e2ee; --line-2: #f0edf5;
+    --ink: #1a1a1f; --ink-2: #52514e; --muted: #77727f;
+    --brand: #6e1db9; --brand-soft: #f1e8fb;
+    --s1: #2a78d6; --s2: #eb6834; --bar: #b9a4d6;
+    --good: #0b7a3e; --good-bg: #e5f4ea; --bad: #b3261e; --bad-bg: #fbe9e7;
+    --heat: 214, 69, 65;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #141316; --surface: #1c1b1f; --surface-2: #222126; --line: #34313a; --line-2: #2a282e;
+      --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9a96a3;
+      --brand: #b58cf0; --brand-soft: #2c2338;
+      --s1: #3987e5; --s2: #d95926; --bar: #6d5a8a;
+      --good: #5cc58a; --good-bg: #17301f; --bad: #ff8a80; --bad-bg: #3a1d1b;
+      --heat: 230, 103, 103;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141316; --surface: #1c1b1f; --surface-2: #222126; --line: #34313a; --line-2: #2a282e;
+    --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9a96a3;
+    --brand: #b58cf0; --brand-soft: #2c2338;
+    --s1: #3987e5; --s2: #d95926; --bar: #6d5a8a;
+    --good: #5cc58a; --good-bg: #17301f; --bad: #ff8a80; --bad-bg: #3a1d1b;
+    --heat: 230, 103, 103;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  a { color: var(--brand); }
+  .strip { height: 3px; background: linear-gradient(90deg, #6e1db9, #2a78d6); }
+  header { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 1380px; margin: 0 auto; padding: 0 24px; }
+  .hdr { display: flex; align-items: center; gap: 16px; padding: 14px 0; flex-wrap: wrap; }
+  .hdr h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  .hdr .sub { color: var(--muted); font-size: 12.5px; }
+  .hdr .right { margin-left: auto; display: flex; gap: 14px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 0 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { background: var(--surface); border: 0; padding: 7px 14px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--brand); color: #fff; }
+  select, input[type=search], input[list] { font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+  label.f { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--brand-soft); color: var(--ink); border-radius: 999px; padding: 4px 6px 4px 11px; font-size: 12.5px; }
+  .pill b { font-weight: 600; }
+  .pill button { border: 0; background: transparent; cursor: pointer; color: var(--ink-2); font-size: 14px; line-height: 1; padding: 0 4px; }
+  .btn { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 8px; padding: 6px 11px; cursor: pointer; }
+  .btn:hover { border-color: var(--brand); color: var(--brand); }
+  main { padding: 18px 0 40px; }
+  .banner { background: var(--brand-soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+  .banner.err { background: var(--bad-bg); }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .l { font-size: 12px; color: var(--muted); }
+  .kpi .v { font-size: 26px; font-weight: 650; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi .d { font-size: 12px; color: var(--ink-2); }
+  .delta { display: inline-flex; align-items: center; gap: 3px; border-radius: 6px; padding: 1px 6px; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .delta.up { color: var(--good); background: var(--good-bg); }
+  .delta.down { color: var(--bad); background: var(--bad-bg); }
+  .delta.flat { color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; }
+  .card > .ch { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .card > .ch h2 { margin: 0; font-size: 14.5px; font-weight: 650; }
+  .card > .ch .hint { color: var(--muted); font-size: 12px; }
+  .card > .ch .sp { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chartbox { position: relative; padding: 8px 16px 12px; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); padding: 8px 16px 0; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; white-space: nowrap; z-index: 5; }
+  .tip b { font-weight: 600; }
+  .tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+  .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+  .tbl { overflow: auto; max-height: 640px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.8px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line-2); text-align: right; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--surface-2); color: var(--ink-2); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; z-index: 1; }
+  th.nm, td.nm { text-align: left; white-space: normal; min-width: 220px; }
+  td.nm .s { color: var(--muted); font-size: 11.5px; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--brand-soft); }
+  td.heat { min-width: 58px; }
+  th.per { min-width: 58px; }
+  .muted { color: var(--muted); }
+  .foot { color: var(--muted); font-size: 12px; padding: 10px 16px 14px; line-height: 1.6; }
+  .empty { padding: 24px 16px; color: var(--muted); }
+  @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .wrap { padding: 0 16px; } .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="strip"></div>
+<header>
+  <div class="wrap">
+    <div class="hdr">
+      <div>
+        <h1>AI Accuracy — Images</h1>
+        <div class="sub">How often QC had to fix the AI's output: by enterprise, team, user, QC agent, hero angle, image category and vehicle type</div>
+      </div>
+      <div class="right"><span id="status">Loading…</span><a href="/index">All dashboards</a></div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="grain">
+        <button data-g="day">Daily</button><button data-g="week" class="on">Weekly</button><button data-g="month">Monthly</button>
+      </div>
+      <label class="f">Period<select id="period"></select></label>
+      <label class="f">Enterprise<input id="entIn" list="entList" placeholder="All enterprises" size="22"><datalist id="entList"></datalist></label>
+      <label class="f">Image category<select id="cat"><option value="">All</option></select></label>
+      <label class="f">Angle<select id="hero"><option value="">All angles</option><option value="1">Hero angle only</option><option value="0">Other angles</option></select></label>
+      <label class="f">Vehicle type<select id="vt"><option value="">All</option></select></label>
+      <div class="pills" id="pills"></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banner"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <div class="ch"><h2>AI accuracy trend</h2><span class="hint" id="trendHint"></span></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>AI accuracy (no fix needed)</span><span><i style="background:var(--s2)"></i>After QC tool (no manual re-edit)</span></div>
+    <div class="chartbox" id="trendBox"><svg id="trend" width="100%" height="240"></svg><div class="tip" id="tip"></div></div>
+    <div class="chartbox" id="volBox" style="padding-top:0"><svg id="vol" width="100%" height="70"></svg><div class="tip" id="tip2"></div></div>
+  </div>
+
+  <div class="card">
+    <div class="ch">
+      <h2>Breakdown</h2><span class="hint" id="bdHint">Click a row to filter the page by it.</span>
+      <div class="sp">
+        <input type="search" id="q" placeholder="Search" size="18">
+        <label class="f" style="flex-direction:row;align-items:center;gap:6px">Min images
+          <select id="minN"><option>0</option><option>10</option><option selected>50</option><option>100</option><option>500</option><option>1000</option></select></label>
+        <button class="btn" id="csv">Download CSV</button>
+      </div>
+    </div>
+    <div class="tabs" id="tabs">
+      <button data-d="ent" class="on">Enterprise</button><button data-d="team">Team</button><button data-d="usr">User</button>
+      <button data-d="qcu">QC agent</button><button data-d="hero">Hero angle</button><button data-d="cat">Image category</button><button data-d="vt">Vehicle type</button>
+    </div>
+    <div class="tbl" id="tbl"></div>
+  </div>
+
+  <div class="card">
+    <div class="ch"><h2>What QC fixed — reasons</h2><span class="hint">Images per correction reason (an image can have more than one).</span>
+      <div class="sp"><button class="btn" id="csvR">Download CSV</button></div></div>
+    <div class="tbl" id="rtbl"></div>
+  </div>
+
+  <div class="card">
+    <div class="foot">
+      <b>Images QC'd</b>: images that went qc_inprogress → qc_done, counted once on the IST day of their first QC done (weeks start Monday).
+      <b>Fixed in QC tool</b>: had a QC editing-tool edit (image_reedit <i>qc_editingtool</i>) and no manual re-edit.
+      <b>Manual re-edit</b>: sent for a manual re-edit (image_reedit <i>re-edit</i>).<br>
+      <b>AI accuracy</b> = (QC'd − fixed in QC tool − manual re-edit) ÷ QC'd. <b>After QC tool</b> = (QC'd − manual re-edit) ÷ QC'd.
+      Same definition as Metabase card 11925 (dashboard 1711 “Studio AI Analytics”). Internal/test enterprises are excluded.
+      <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done. <b>Hero angle</b> = frame 1.
+      <b>Vehicle type</b> from the VIN's make + model (inventory vehicle types); no match = Other.
+      Data: last 13 weeks from ClickHouse; this week refreshes at most hourly, older weeks daily, only while someone has the page open.
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var BASE = '/ai-accuracy-images';
+  var DIM_LABEL = { ent: 'Enterprise', team: 'Team', usr: 'User', qcu: 'QC agent', hero: 'Hero angle', cat: 'Image category', vt: 'Vehicle type' };
+  var NEXT_TAB = { ent: 'team', team: 'usr' };
+  var st = { grain: 'week', period: 1, tab: 'ent', f: {}, fname: {}, sort: { k: 'v', dir: -1 }, rsort: { k: 'n', dir: -1 } };
+  var data = null, pollT = null, reqSeq = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtN(n) { return Math.round(n).toLocaleString('en-IN'); }
+  function pct(x, d) { return x == null || !isFinite(x) ? '–' : (x * 100).toFixed(d == null ? 1 : d) + '%'; }
+  function acc(v, q, m) { return v > 0 ? (v - q - m) / v : null; }
+  function post(v, m) { return v > 0 ? (v - m) / v : null; }
+
+  /* ---------- URL state ---------- */
+  function readHash() {
+    var h = new URLSearchParams(location.hash.slice(1));
+    if (h.get('g')) st.grain = h.get('g');
+    if (h.get('p') != null && h.get('p') !== '') st.period = +h.get('p');
+    if (h.get('t')) st.tab = h.get('t');
+    ['ent', 'team', 'usr', 'qcu', 'cat', 'vt', 'hero'].forEach(function (k) { if (h.get(k)) st.f[k] = h.get(k); if (h.get(k + 'N')) st.fname[k] = h.get(k + 'N'); });
+  }
+  function writeHash() {
+    var h = new URLSearchParams();
+    h.set('g', st.grain); h.set('p', st.period); h.set('t', st.tab);
+    Object.keys(st.f).forEach(function (k) { if (st.f[k] !== '' && st.f[k] != null) { h.set(k, st.f[k]); if (st.fname[k]) h.set(k + 'N', st.fname[k]); } });
+    history.replaceState(null, '', '#' + h.toString());
+  }
+
+  /* ---------- data ---------- */
+  function load() {
+    var p = new URLSearchParams({ grain: st.grain });
+    Object.keys(st.f).forEach(function (k) { if (st.f[k] !== '' && st.f[k] != null) p.set(k, st.f[k]); });
+    var my = ++reqSeq;
+    return fetch(BASE + '/api/data?' + p.toString(), { credentials: 'same-origin' }).then(function (r) {
+      if (r.status === 401) { location.reload(); return null; }   // sign-in expired: the page load signs in again
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+    }).then(function (j) {
+      if (!j || my !== reqSeq) return;
+      data = j;
+      render();
+      clearTimeout(pollT);
+      if (j.status.refreshing || j.status.loaded < j.status.weeks && !j.status.lastError) pollT = setTimeout(load, 8000);
+    }).catch(function (e) {
+      $('banner').innerHTML = '<div class="banner err">Could not load the data: ' + esc(e.message) + '. <a href="#" id="retry">Try again</a></div>';
+      $('retry').onclick = function (ev) { ev.preventDefault(); load(); };
+    });
+  }
+
+  /* ---------- render ---------- */
+  function render() {
+    var s = data.status;
+    var P = data.periods.length;
+    if (st.period >= P) st.period = Math.min(1, P - 1);
+    $('status').textContent = s.newestAt ? 'Updated ' + new Date(s.newestAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (s.refreshing ? ' · refreshing…' : '') : 'Loading…';
+    var b = '';
+    if (s.loaded < s.weeks) b += '<div class="banner">Loading data from ClickHouse: ' + s.loaded + ' of ' + s.weeks + ' weeks ready' + (s.loaded ? ' — older periods fill in as they load.' : ' — the first load takes a couple of minutes.') + '</div>';
+    if (s.lastError) b += '<div class="banner err">Week of ' + esc(s.lastError.week) + ' failed to load (' + esc(s.lastError.message.slice(0, 120)) + '). It is tried again on a later visit (at most every 10 min).</div>';
+    $('banner').innerHTML = b;
+    renderControls();
+    renderKpis();
+    renderTrend();
+    renderTable();
+    renderReasons();
+    writeHash();
+  }
+
+  function renderControls() {
+    Array.prototype.forEach.call($('grain').children, function (bt) { bt.classList.toggle('on', bt.dataset.g === st.grain); });
+    $('period').innerHTML = data.periods.map(function (p, i) {
+      var r = p.from === p.to ? p.from : p.from + ' → ' + p.to;
+      return '<option value="' + i + '"' + (i === st.period ? ' selected' : '') + '>' + esc(p.label + (p.partial ? ' (so far)' : '') + ' · ' + r) + '</option>';
+    }).join('');
+    var o = data.options || { ent: [], cat: [], vt: [] };
+    $('entList').innerHTML = o.ent.map(function (e) { return '<option value="' + esc(e.name) + '">'; }).join('');
+    var opt = function (arr, cur) { return '<option value="">All</option>' + arr.map(function (e) { return '<option value="' + esc(e.id) + '"' + (e.id === cur ? ' selected' : '') + '>' + esc(e.name) + '</option>'; }).join(''); };
+    $('cat').innerHTML = opt(o.cat, st.f.cat || '');
+    $('vt').innerHTML = opt(o.vt, st.f.vt || '');
+    $('hero').value = st.f.hero || '';
+    if (document.activeElement !== $('entIn')) $('entIn').value = st.f.ent ? (st.fname.ent || st.f.ent) : '';
+    var pills = '';
+    ['ent', 'team', 'usr', 'qcu'].forEach(function (k) {
+      if (!st.f[k]) return;
+      pills += '<span class="pill">' + DIM_LABEL[k] + ': <b>' + esc(st.fname[k] || st.f[k]) + '</b><button data-k="' + k + '" title="Remove">×</button></span>';
+    });
+    if (Object.keys(st.f).some(function (k) { return st.f[k]; })) pills += '<button class="btn" id="clearAll">Clear all</button>';
+    $('pills').innerHTML = pills;
+    Array.prototype.forEach.call($('pills').querySelectorAll('.pill button'), function (bt) { bt.onclick = function () { setFilter(bt.dataset.k, '', ''); }; });
+    if ($('clearAll')) $('clearAll').onclick = function () { st.f = {}; st.fname = {}; load(); };
+  }
+
+  function T(i) { return { v: data.trend[i * 3] || 0, q: data.trend[i * 3 + 1] || 0, m: data.trend[i * 3 + 2] || 0 }; }
+
+  function deltaHtml(cur, prev, betterUp, unit) {
+    if (cur == null || prev == null) return '<span class="delta flat">no earlier data</span>';
+    var d = (cur - prev) * 100;
+    if (Math.abs(d) < 0.05) return '<span class="delta flat">± 0.0 pp</span>';
+    var good = betterUp ? d > 0 : d < 0;
+    return '<span class="delta ' + (good ? 'up' : 'down') + '">' + (d > 0 ? '▲ +' : '▼ ') + d.toFixed(1) + (unit || ' pp') + '</span>';
+  }
+
+  function renderKpis() {
+    var i = st.period, P = data.periods.length;
+    var c = T(i), p = i + 1 < P ? T(i + 1) : null;
+    var prevLabel = i + 1 < P ? data.periods[i + 1].label : '';
+    var pv = p && p.v > 0 ? p : null;
+    var k = [
+      { l: 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), pv && acc(pv.v, pv.q, pv.m), true) },
+      { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), pv && post(pv.v, pv.m), true) },
+      { l: "Images QC'd", v: fmtN(c.v), d: pv ? '<span class="muted">' + fmtN(pv.v) + ' in ' + esc(prevLabel) + '</span>' : '' },
+      { l: 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: (c.v ? fmtN(c.q) + ' images · ' : '') + deltaHtml(c.v ? c.q / c.v : null, pv ? pv.q / pv.v : null, false) },
+      { l: 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: (c.v ? fmtN(c.m) + ' images · ' : '') + deltaHtml(c.v ? c.m / c.v : null, pv ? pv.m / pv.v : null, false) }
+    ];
+    $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi"><div class="l">' + x.l + ' · ' + esc(data.periods[i].label) + '</div><div class="v">' + x.v + '</div><div class="d">' + x.d + (prevLabel && x.l !== "Images QC'd" ? ' <span class="muted">vs ' + esc(prevLabel) + '</span>' : '') + '</div></div>'; }).join('');
+  }
+
+  /* ---------- trend chart (one axis: both series are %) ---------- */
+  function renderTrend() {
+    var P = data.periods.length, svg = $('trend'), W = svg.clientWidth || 900, H = 240;
+    var padL = 44, padR = 96, padT = 14, padB = 26;
+    var pts = [];
+    for (var i = P - 1; i >= 0; i--) { var t = T(i); pts.push({ i: i, p: data.periods[i], a: acc(t.v, t.q, t.m), b: post(t.v, t.m), t: t }); }
+    var vals = []; pts.forEach(function (x) { if (x.a != null) vals.push(x.a, x.b); });
+    if (!vals.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">No images in this selection</text>'; $('vol').innerHTML = ''; return; }
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    lo = Math.max(0, Math.floor((lo - 0.02) * 50) / 50); hi = Math.min(1, Math.ceil((hi + 0.005) * 50) / 50);
+    if (hi - lo < 0.04) lo = Math.max(0, hi - 0.04);
+    var n = pts.length, x = function (k) { return padL + (n === 1 ? (W - padL - padR) / 2 : k * (W - padL - padR) / (n - 1)); };
+    var y = function (v) { return padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB); };
+    var g = '';
+    var step = (hi - lo) > 0.2 ? 0.05 : (hi - lo) > 0.08 ? 0.02 : 0.01;
+    for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+      g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line-2)"/><text x="' + (padL - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + Math.round(v * 100) + '%</text>';
+    }
+    var every = Math.ceil(n / 14);
+    pts.forEach(function (pt, k) { if ((n - 1 - k) % every === 0) g += '<text x="' + x(k) + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(pt.p.label) + '</text>'; });
+    var line = function (key, col) {
+      var d = '', on = false;
+      pts.forEach(function (pt, k) { if (pt[key] == null) { on = false; return; } d += (on ? 'L' : 'M') + x(k).toFixed(1) + ',' + y(pt[key]).toFixed(1); on = true; });
+      var s = '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      pts.forEach(function (pt, k) { if (pt[key] != null) s += '<circle cx="' + x(k) + '" cy="' + y(pt[key]) + '" r="' + (pt.i === st.period ? 5 : 3) + '" fill="' + col + '" stroke="var(--surface)" stroke-width="2"/>'; });
+      return s;
+    };
+    g += line('b', 'var(--s2)') + line('a', 'var(--s1)');
+    var last = pts[pts.length - 1];
+    if (last.a != null) {
+      var ya = y(last.a), yb = y(last.b); if (Math.abs(ya - yb) < 14) { if (ya > yb) ya = yb + 14; else yb = ya + 14; }
+      g += '<text x="' + (x(n - 1) + 10) + '" y="' + (yb + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.b) + ' after QC tool</text>';
+      g += '<text x="' + (x(n - 1) + 10) + '" y="' + (ya + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.a) + ' AI</text>';
+    }
+    var selK = pts.findIndex(function (pt) { return pt.i === st.period; });
+    if (selK >= 0) g = '<rect x="' + (x(selK) - 10) + '" y="' + padT + '" width="20" height="' + (H - padT - padB) + '" fill="var(--brand-soft)" rx="4"/>' + g;
+    g += '<rect id="hit" x="' + padL + '" y="0" width="' + (W - padL - padR) + '" height="' + H + '" fill="transparent"/><line id="xh" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>';
+    svg.innerHTML = g;
+    $('trendHint').textContent = (st.grain === 'day' ? 'Last 28 days' : st.grain === 'month' ? 'Last ' + n + ' months' : 'Last ' + n + ' weeks') + ' · click a point to pick that period';
+    var nearest = function (ev) { var r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, best = 0, bd = 1e9; pts.forEach(function (pt, k) { var dd = Math.abs(x(k) - mx); if (dd < bd) { bd = dd; best = k; } }); return best; };
+    var tip = $('tip'), xh = svg.querySelector('#xh'), hit = svg.querySelector('#hit');
+    hit.onmousemove = function (ev) {
+      var k = nearest(ev), pt = pts[k];
+      xh.setAttribute('x1', x(k)); xh.setAttribute('x2', x(k)); xh.setAttribute('visibility', 'visible');
+      tip.style.display = 'block';
+      tip.innerHTML = '<b>' + esc(pt.p.label) + '</b> <span class="muted">' + esc(pt.p.from === pt.p.to ? pt.p.from : pt.p.from + ' → ' + pt.p.to) + (pt.p.partial ? ' (so far)' : '') + '</span><br>'
+        + '<span style="color:var(--s1)">●</span> AI accuracy <b>' + pct(pt.a) + '</b><br><span style="color:var(--s2)">●</span> After QC tool <b>' + pct(pt.b) + '</b><br>'
+        + "Images QC'd " + fmtN(pt.t.v) + ' · QC tool ' + fmtN(pt.t.q) + ' · manual ' + fmtN(pt.t.m);
+      var left = x(k) + 14; if (left + 260 > W) left = x(k) - 270; tip.style.left = left + 'px'; tip.style.top = '20px';
+    };
+    hit.onmouseleave = function () { tip.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); };
+    hit.onclick = function (ev) { st.period = pts[nearest(ev)].i; render(); };
+    renderVol(pts, x, W);
+  }
+
+  function renderVol(pts, x, W) {
+    var svg = $('vol'), H = 70, max = Math.max.apply(null, pts.map(function (p) { return p.t.v; })) || 1, n = pts.length;
+    var bw = Math.max(4, Math.min(28, (W - 140) / n * 0.55)), g = '<text x="0" y="12">Images QC\'d</text>';
+    pts.forEach(function (pt, k) {
+      var h = Math.max(pt.t.v ? 2 : 0, (pt.t.v / max) * (H - 22));
+      g += '<rect data-k="' + k + '" x="' + (x(k) - bw / 2) + '" y="' + (H - 4 - h) + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + (pt.i === st.period ? 'var(--brand)' : 'var(--bar)') + '"/>';
+    });
+    svg.innerHTML = g;
+    var tip = $('tip2');
+    Array.prototype.forEach.call(svg.querySelectorAll('rect'), function (r) {
+      var pt = pts[+r.dataset.k];
+      r.onmousemove = function () { tip.style.display = 'block'; tip.innerHTML = '<b>' + esc(pt.p.label) + '</b> · ' + fmtN(pt.t.v) + " images QC'd"; var l = x(+r.dataset.k) + 12; if (l + 200 > W) l -= 220; tip.style.left = l + 'px'; tip.style.top = '0px'; };
+      r.onmouseleave = function () { tip.style.display = 'none'; };
+      r.onclick = function () { st.period = pt.i; render(); };
+      r.style.cursor = 'pointer';
+    });
+  }
+
+  /* ---------- breakdown table ---------- */
+  var HEAT_N = 8;
+  function heat(a) {
+    if (a == null) return '';
+    var e = Math.max(0, Math.min(1, (0.95 - a) / 0.2));         // 95%+ accurate -> clear, 75% or less -> deepest
+    return 'background:rgba(var(--heat),' + (e * 0.6).toFixed(3) + ')';
+  }
+  function rowsFor(dim) {
+    var i = st.period, P = data.periods.length, minN = +$('minN').value, q = $('q').value.trim().toLowerCase();
+    return (data.dims[dim] || []).map(function (r) {
+      var v = r.p[i * 3], qq = r.p[i * 3 + 1], m = r.p[i * 3 + 2];
+      var pv = i + 1 < P ? r.p[(i + 1) * 3] : 0, pq = i + 1 < P ? r.p[(i + 1) * 3 + 1] : 0, pm = i + 1 < P ? r.p[(i + 1) * 3 + 2] : 0;
+      var a = acc(v, qq, m), pa = acc(pv, pq, pm);
+      var tr = [];
+      for (var k = Math.min(P - 1, i + HEAT_N - 1); k >= i; k--) tr.push({ k: k, v: r.p[k * 3], a: acc(r.p[k * 3], r.p[k * 3 + 1], r.p[k * 3 + 2]) });
+      return { id: r.id, name: r.name, sub: r.sub, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: a != null && pa != null && pv >= 10 ? a - pa : null, tr: tr };
+    }).filter(function (r) { return r.v > 0 && r.v >= minN && (!q || (r.name + ' ' + r.sub + ' ' + r.id).toLowerCase().indexOf(q) >= 0); });
+  }
+  function sortRows(rows, s) {
+    return rows.sort(function (x, y) {
+      var a = x[s.k], b = y[s.k];
+      if (typeof a === 'string' || typeof b === 'string') return s.dir * String(a || '').localeCompare(String(b || ''));
+      if (a == null) return 1; if (b == null) return -1;
+      return s.dir * (a - b);
+    });
+  }
+  function renderTable() {
+    Array.prototype.forEach.call($('tabs').children, function (bt) { bt.classList.toggle('on', bt.dataset.d === st.tab); });
+    var dim = st.tab, rows = sortRows(rowsFor(dim), st.sort);
+    var hasSub = dim === 'team' || dim === 'usr';
+    var per = rows.length ? rows[0].tr : [];
+    var arrow = function (k) { return st.sort.k === k ? (st.sort.dir < 0 ? ' ▼' : ' ▲') : ''; };
+    var h = '<table><thead><tr><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
+      + '<th data-k="v">Images QC\'d' + arrow('v') + '</th><th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">Change' + arrow('d') + '</th>'
+      + '<th data-k="b">After QC tool' + arrow('b') + '</th><th data-k="qp">Fixed in QC tool' + arrow('qp') + '</th><th data-k="mp">Manual re-edit' + arrow('mp') + '</th>'
+      + per.map(function (t) { return '<th class="per" title="AI accuracy in ' + esc(data.periods[t.k].from) + '">' + esc(data.periods[t.k].label) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.slice(0, 1500).forEach(function (r, idx) {
+      h += '<tr class="click" data-i="' + idx + '"><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
+        + '<td>' + fmtN(r.v) + '</td><td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td>'
+        + '<td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.a, r.a - r.d, true)) + '</td>'
+        + '<td>' + pct(r.b) + '</td><td>' + pct(r.qp) + '</td><td>' + pct(r.mp, 2) + '</td>'
+        + r.tr.map(function (t) { return '<td class="heat" style="' + heat(t.a) + '" title="' + fmtN(t.v || 0) + ' images">' + (t.a == null ? '<span class="muted">–</span>' : pct(t.a, 0)) + '</td>'; }).join('') + '</tr>';
+    });
+    h += '</tbody></table>';
+    if (!rows.length) h = '<div class="empty">No rows for this selection' + (+$('minN').value ? ' (try a lower “Min images”)' : '') + '.</div>';
+    else if (rows.length > 1500) h += '<div class="empty">Showing the first 1,500 of ' + fmtN(rows.length) + ' rows — search or raise “Min images”, or download the CSV.</div>';
+    $('tbl').innerHTML = h;
+    $('bdHint').textContent = rows.length + ' ' + DIM_LABEL[dim].toLowerCase() + (rows.length === 1 ? '' : 's') + ' · ' + data.periods[st.period].label + ' · click a row to filter the page by it';
+    Array.prototype.forEach.call($('tbl').querySelectorAll('th[data-k]'), function (th) {
+      th.onclick = function () { var k = th.dataset.k; st.sort = { k: k, dir: st.sort.k === k ? -st.sort.dir : (k === 'name' ? 1 : -1) }; renderTable(); };
+    });
+    Array.prototype.forEach.call($('tbl').querySelectorAll('tr.click'), function (tr) {
+      tr.onclick = function () {
+        var r = rows[+tr.dataset.i];
+        if (dim === 'hero') { st.f.hero = r.id; load(); return; }
+        if (dim === 'cat' || dim === 'vt') { st.f[dim] = r.id; load(); return; }
+        st.f[dim] = r.id; st.fname[dim] = r.name;
+        if (NEXT_TAB[dim]) st.tab = NEXT_TAB[dim];
+        load();
+      };
+    });
+    renderTable.rows = rows;
+  }
+
+  /* ---------- reasons ---------- */
+  function renderReasons() {
+    if (data.reasonsHidden) { $('rtbl').innerHTML = '<div class="empty">Reasons are not split by user or QC agent. Remove the User / QC agent filter to see them.</div>'; renderReasons.rows = []; return; }
+    var i = st.period, P = data.periods.length, tot = T(i).v, ptot = i + 1 < P ? T(i + 1).v : 0;
+    var rows = data.reasons.map(function (r) {
+      var n = r.p[i] || 0, pn = i + 1 < P ? r.p[i + 1] || 0 : 0;
+      var tr = []; for (var k = Math.min(P - 1, i + HEAT_N - 1); k >= i; k--) tr.push({ k: k, n: r.p[k] || 0, s: T(k).v ? (r.p[k] || 0) / T(k).v : null });
+      return { reason: r.reason, act: r.act === 'manual' ? 'Manual re-edit' : 'QC tool', n: n, s: tot ? n / tot : null, d: tot && ptot ? n / tot - pn / ptot : null, tr: tr };
+    }).filter(function (r) { return r.n > 0; });
+    sortRows(rows, st.rsort);
+    var arrow = function (k) { return st.rsort.k === k ? (st.rsort.dir < 0 ? ' ▼' : ' ▲') : ''; };
+    var per = rows.length ? rows[0].tr : [];
+    var h = '<table><thead><tr><th class="nm" data-k="reason">Reason' + arrow('reason') + '</th><th data-k="act" style="text-align:left">Fixed by' + arrow('act') + '</th>'
+      + '<th data-k="n">Images' + arrow('n') + '</th><th data-k="s">% of images QC\'d' + arrow('s') + '</th><th data-k="d">Change' + arrow('d') + '</th>'
+      + per.map(function (t) { return '<th class="per" title="% of images QC\'d">' + esc(data.periods[t.k].label) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      h += '<tr><td class="nm">' + esc(r.reason) + '</td><td style="text-align:left">' + r.act + '</td><td>' + fmtN(r.n) + '</td><td>' + pct(r.s, 2) + '</td>'
+        + '<td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.s, r.s - r.d, false)) + '</td>'
+        + r.tr.map(function (t) { return '<td title="' + fmtN(t.n) + ' images">' + (t.s == null ? '–' : pct(t.s, 1)) + '</td>'; }).join('') + '</tr>';
+    });
+    h += '</tbody></table>';
+    $('rtbl').innerHTML = rows.length ? h : '<div class="empty">No corrections in this selection.</div>';
+    Array.prototype.forEach.call($('rtbl').querySelectorAll('th[data-k]'), function (th) {
+      th.onclick = function () { var k = th.dataset.k; st.rsort = { k: k, dir: st.rsort.k === k ? -st.rsort.dir : (k === 'reason' || k === 'act' ? 1 : -1) }; renderReasons(); };
+    });
+    renderReasons.rows = rows;
+  }
+
+  /* ---------- CSV ---------- */
+  function csv(name, head, lines) {
+    var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var txt = [head].concat(lines).map(function (l) { return l.map(q).join(','); }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+  var r4 = function (x) { return x == null ? '' : (x * 100).toFixed(2); };
+  $('csv').onclick = function () {
+    var rows = renderTable.rows || [], p = data.periods[st.period];
+    var per = rows.length ? rows[0].tr : [];
+    csv('ai-accuracy-' + st.tab + '-' + p.key + '.csv',
+      [DIM_LABEL[st.tab], 'Parent', 'Id', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'Change pp'].concat(per.map(function (t) { return data.periods[t.k].label + ' AI accuracy %'; })),
+      rows.map(function (r) { return [r.name, r.sub, r.id, r.v, r.q, r.m, r4(r.a), r4(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)].concat(r.tr.map(function (t) { return r4(t.a); })); }));
+  };
+  $('csvR').onclick = function () {
+    var rows = renderReasons.rows || [], p = data.periods[st.period];
+    csv('ai-accuracy-reasons-' + p.key + '.csv', ['Reason', 'Fixed by', 'Images', "% of images QC'd", 'Change pp'],
+      rows.map(function (r) { return [r.reason, r.act, r.n, r4(r.s), r.d == null ? '' : (r.d * 100).toFixed(2)]; }));
+  };
+
+  /* ---------- events ---------- */
+  function setFilter(k, id, name) { if (id) { st.f[k] = id; st.fname[k] = name; } else { delete st.f[k]; delete st.fname[k]; } load(); }
+  $('grain').onclick = function (e) { var g = e.target.dataset.g; if (!g || g === st.grain) return; st.grain = g; st.period = 1; load(); };
+  $('period').onchange = function () { st.period = +this.value; render(); };
+  $('cat').onchange = function () { setFilter('cat', this.value, this.value); };
+  $('vt').onchange = function () { setFilter('vt', this.value, this.value); };
+  $('hero').onchange = function () { setFilter('hero', this.value, ''); };
+  $('entIn').onchange = function () {
+    var v = this.value.trim();
+    if (!v) return setFilter('ent', '', '');
+    var o = (data && data.options.ent || []).filter(function (e) { return e.name === v || e.id === v; })[0];
+    if (o) setFilter('ent', o.id, o.name);
+  };
+  $('tabs').onclick = function (e) { var d = e.target.dataset.d; if (!d) return; st.tab = d; renderTable(); writeHash(); };
+  $('q').oninput = function () { renderTable(); };
+  $('minN').onchange = function () { renderTable(); };
+  var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (data) renderTrend(); }, 150); });
+
+  readHash();
+  load();
+})();
+</script>
+</body>
+</html>
