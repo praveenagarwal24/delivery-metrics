@@ -352,9 +352,24 @@ Spyne Delivery Metrics dashboard.
 - Closing a team roster writes a row for every person and day of its range at once (`materialize`; no numbers until
   read, `synced_at` NULL). Rows not approved follow later roster / TL roster changes; empty untouched rows of people
   taken off are removed.
-- TL roster (`throughput.tl_rosters`, managers/admin only, live when saved): usual hours per TL + per-day changes
-  (`days[date][tl]` = 'off' or [start, end]). A row's Shift TL = the TL on duty when the person's shift ends
-  (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- TL roster (`throughput.tl_rosters`, live when saved) is a weekly pattern like the TLs' sheet: `slots` (a column per
+  shift time), `week` {'1'..'7' Mon..Sun: [TL per slot, '' = no one]}, `overrides` {date: {slots, tls}} for single days.
+  Managers/admin edit it; a TL may only Copy to next period (a new roster from today on). Rosters saved in the first
+  shape (`base`/`days`) are converted at start (`weeklyFromOld`). A row's Shift TL = the TL on duty when the person's
+  shift ends (start < end-time <= duty end; latest start wins); none on duty → the TL set in the team roster (`tl_source`).
+- Roster / TL roster changes apply from today on by default ("Apply from"); only managers/admin may pick a past date,
+  close a roster that starts before today, or change a past single day.
+- Team roster: drag a person's chip onto another shift time / team to move them (same apply-from rule).
+- Keka check: /api/rows adds `keka_code` per row from `public.keka_daily_status` (read with the shared read-only PG_*
+  login, like keka_report.js). The page groups codes as the Keka report does (Present / Week-off / Holiday / Leave /
+  Absent / Other) and flashes a status cell whose group differs (Full/Half Day = Present). Old sheet days are not
+  checked; TLs get an "Approve anyway" prompt for mismatched days. Only people the Keka sync loads are checked.
+- Reporting manager: `people.manager_email`, seeded once from tools/throughput_managers_seed.json (ClickHouse
+  eventila.user_hierarchy_details l1_manager_id, corrected with the Keka org chart: Mukesh Koli -> Kishor, Ankul ->
+  Nitin; the rest from the org chart; ajay.dev@spyne.co.in = ajay.dev@spyne.ai). Managers change it in the Roster person dialog
+  (PUT /api/people/:emp). A TL sees and may fix (before approval) their reportees' rows; approving stays with the Shift
+  TL. The bell's Keka section (/api/pending `keka`, last 14 days) goes to the reporting manager, or to the Shift TL when
+  no manager is set; managers/admin see all.
 - Managers/admin edit everything: any row incl. old sheet rows (`sheet_edited`: keeps the sheet's status / OT, then the
   page's rules; Re-import skips them), work counts (`count_override`, Metabase's stay in the columns), Shift TL, closed
   rosters, the TL roster and Settings. A change to a closed roster / a TL's usual hours asks "apply from": the roster
