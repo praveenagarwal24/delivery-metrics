@@ -916,8 +916,8 @@ function mount(app, config, deps) {
 
   function rosterOut(r, ctx) {
     const x = rosterRow(r);
-    const ppl = (x.people || []).filter(function (p) { return isMgr(ctx.role) || String(p.tl_email).toLowerCase() === ctx.email; });
-    return { id: String(x.id), from: x.from_date, to: x.to_date, status: x.status, shifts: x.shifts || {}, team_ranges: x.team_ranges, people: ppl,
+    // Everyone with access sees the whole roster: the Shift TL of a day comes from the TL roster, not from this list.
+    return { id: String(x.id), from: x.from_date, to: x.to_date, status: x.status, shifts: x.shifts || {}, team_ranges: x.team_ranges, people: x.people || [],
       closed_by: x.closed_by, closed_at: x.closed_at, updated_by: x.updated_by, updated_at: x.updated_at };
   }
 
@@ -977,13 +977,6 @@ function mount(app, config, deps) {
         old = (await client.query('SELECT * FROM throughput.rosters WHERE id = $1 FOR UPDATE', [Number(b.id)])).rows[0];
         if (!old) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Roster not found.' }); }
         if (old.status !== 'draft' && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'This roster is closed. Only a manager can change it now.' }); }
-        if (!isMgr(ctx.role)) {
-          // TL: everyone else's people stay as they are
-          if (sent.some(function (p) { return p.tl_email !== ctx.email; })) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'A TL can put people only under their own name.' }); }
-          people = (old.people || []).filter(function (p) { return String(p.tl_email).toLowerCase() !== ctx.email; }).concat(sent);
-          const dup = people.find(function (p, i) { return people.findIndex(function (q) { return q.emp_id === p.emp_id; }) !== i; });
-          if (dup) { await client.query('ROLLBACK'); return res.status(400).json({ error: dup.emp_id + ' is already in this roster under another TL.' }); }
-        }
         const oldFrom = old.from_date.toISOString().slice(0, 10), oldTo = old.to_date.toISOString().slice(0, 10);
         const from = String(b.apply_from || '');
         if (DATE_RE.test(from) && from < todayIst() && !isMgr(ctx.role)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Only a manager or admin can change past days.' }); }
