@@ -194,7 +194,7 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .att-tbl th{position:sticky;top:0;background:var(--card2);color:var(--mut);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;z-index:1}
 .att-tbl tbody tr{cursor:pointer}.att-tbl tbody tr:hover{background:rgba(255,255,255,.03)}
 .att-tbl .g{color:var(--good)}.att-tbl .b{color:var(--bad)}.att-tbl .w{color:var(--warn)}
-.cal-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.cal-wrap{overflow:auto;max-height:calc(100vh - 180px);-webkit-overflow-scrolling:touch;padding-bottom:4px}
 .cal-tbl{border-collapse:separate;border-spacing:0;font-size:12px;min-width:max-content}
 .cal-tbl th,.cal-tbl td{padding:3px 1px;text-align:center;vertical-align:middle}
 .cal-name{position:sticky;left:0;background:var(--card);z-index:2;text-align:left!important;padding:5px 14px 5px 6px!important;white-space:nowrap;min-width:155px;border-right:1px solid var(--line)}
@@ -204,14 +204,17 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .cal-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:11px;color:var(--mut);align-items:center}
 .cal-legend span{display:inline-flex;align-items:center;gap:5px}
 .cal-tip{position:fixed;z-index:999;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:11.5px;color:var(--txt);pointer-events:none;white-space:nowrap;display:none;box-shadow:0 4px 12px rgba(0,0,0,.4)}
-.cal-sum{background:var(--card);text-align:center!important;min-width:48px;padding:3px 4px!important;font-size:10px;white-space:nowrap}
-.cal-tbl .cal-hlr>td{background:rgba(1,198,220,.06)}
-.cal-tbl td.cal-hlc,.cal-tbl th.cal-hlc{background:rgba(1,198,220,.06)!important}
-.cal-tbl .cal-hlr>.cal-hlc{background:rgba(1,198,220,.14)!important}
+.cal-sum{background:var(--card);text-align:center!important;min-width:48px;padding:3px 4px!important;font-size:12px;white-space:nowrap}
+.cal-tbl .cal-hlr>td{background:rgba(1,198,220,.15)}
+.cal-tbl td.cal-hlc,.cal-tbl th.cal-hlc{background:rgba(1,198,220,.15)!important}
+.cal-tbl .cal-hlr>.cal-hlc{background:rgba(1,198,220,.30)!important}
 .cal-tbl .cal-hlr>.cal-name{background:var(--card)!important;box-shadow:inset 3px 0 0 var(--acc)}
 .cal-tbl tfoot tr:first-child td{border-top:2px solid var(--line)}
 .cal-tbl tfoot td{font-size:10px;padding:2px 1px!important}
 .cal-tbl tfoot .cal-name{font-weight:600;color:var(--mut);font-size:10px}
+.cal-tbl thead{position:sticky;top:0;z-index:3}
+.cal-tbl thead th,.cal-tbl thead td{background:var(--card)}
+.cal-tbl thead .cal-name{z-index:4}
 </style></head><body><div class="stg"><b>STAGING</b> — Keka attendance (RDS <code>keka_daily_status</code>) added to the <b>Performance</b> tab: a <b>Keka · last wk</b> column in the table, and in each person's popup a row of attendance cards (Present / Leave / Absent / Holiday / Week-off / Other, WFH days, avg in &amp; out time, top premise, punch coverage) plus a day-by-day strip. Matched by email; only people in the Keka report show data. The live page is <a href="/qc_team_performance" style="color:#f1c40f">/qc_team_performance</a>.</div>
 <div class="apphdr">
   <div class="brand"><img class="brandlogo" src="https://d20uiuzezo3er4.cloudfront.net/AI-tools/ai-tool-home/HeaderNew/Spyne+Logo+white.png" alt="Spyne" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'brandword',textContent:'spyne'}))"><span class="branddiv"></span>
@@ -1301,7 +1304,7 @@ function rAttMulti(el,picked,w){
 // ---------- Team Calendar tab ----------
 function escAttr(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
 var CAL_CLR={
- 'WFH':'#9575cd',
+ 'WFH':'#9575cd','WOH':'#a5d6a7',
  'PL':'#42a5f5','CL':'#42a5f5','FL':'#42a5f5','SPL':'#42a5f5','CO':'#42a5f5','PTO':'#42a5f5',
  'L':'#42a5f5','ML':'#42a5f5','PT':'#42a5f5','BL':'#42a5f5','SL':'#42a5f5','UL':'#42a5f5','CL:WFH':'#42a5f5',
  'A':'#ef5350','WFH:A':'#ef5350',
@@ -1314,8 +1317,8 @@ var CAL_NAME={'P':'Present','P(MS)':'Present (Missing Swipe)','P(NS)':'Present (
  'L':'Leave','ML':'Maternity Leave','PT':'Paternity Leave','BL':'Bereavement Leave','SL':'Sick Leave','UL':'Unpaid Leave',
  'A':'Absent','WFH:A':'Half WFH + Half Absent','CL:WFH':'Half CL + Half WFH',
  'WO':'Weekly Off','WOW':'Weekly Off','H':'Holiday','H(R)':'Holiday (Regularized)','NA':'Not Available'};
-var CAL_LEG=[['WFH','Work from home'],['PL','Leave'],['A','Absent'],['WO','Weekly off'],['H','Holiday']];
-function calGrp(st){if(st==='WFH')return 'wfh';return KGROUP[st]||'other';}
+var CAL_LEG=[['WFH','Work from home'],['PL','Leave'],['A','Absent'],['WO','Weekly off'],['H','Holiday'],['WOH','Worked on Holiday']];
+function calGrp(st){if(st==='WFH')return 'wfh';if(st==='WOH')return 'woh';return KGROUP[st]||'other';}
 function rCal(){
   var el=document.getElementById('calBody');if(!el)return;
   if(!KEKA){el.innerHTML='<div class="knote" style="margin-top:4px">'+(KEKA_ERR?'Keka unavailable ('+escHtml(KEKA_ERR)+').':'Loading Keka attendance…')+'</div>';return;}
@@ -1329,9 +1332,9 @@ function rCal(){
   var umap={};
   all.forEach(function(u){var rows=kRows(u);if(!rows)return;var m={};rows.forEach(function(r){m[r.d]=r;});umap[u.uid]=m;});
   var DOW=['Su','Mo','Tu','We','Th','Fr','Sa'];
-  var SK=['present','leave','wfh','weekoff','holiday'];
-  var SH=['Pres','Leave','WFH','W.Off','Hol'];
-  var SF=['Present','Leave','WFH','Week Off','Holiday'];
+  var SK=['present','leave','wfh','weekoff','holiday','woh'];
+  var SH=['Pres','Leave','WFH','W.Off','Hol','WOH'];
+  var SF=['Present','Leave','WFH','Week Off','Holiday','WOH'];
   var hDow='<tr><th class="cal-name"></th>';
   dates.forEach(function(dt){
     var dd=new Date(dt+'T00:00:00Z'),dow=dd.getUTCDay(),we=dow===0||dow===6;
@@ -1352,11 +1355,12 @@ function rCal(){
   });
   SH.forEach(function(_,i){hDots+='<td class="cal-sum" style="'+(i===0?'border-left:2px solid var(--line)':'')+'"></td>';});
   hDots+='</tr>';
-  var dtT={};dates.forEach(function(dt){dtT[dt]={present:0,leave:0,wfh:0,weekoff:0,holiday:0};});
+  var dtT={},dtN={};
+  dates.forEach(function(dt){dtT[dt]={present:0,leave:0,wfh:0,weekoff:0,holiday:0,woh:0};dtN[dt]={present:[],leave:[],wfh:[],weekoff:[],holiday:[],woh:[]};});
   var body='';
   all.forEach(function(u){
     var m=umap[u.uid]||{};
-    var uT={present:0,leave:0,wfh:0,weekoff:0,holiday:0};
+    var uT={present:0,leave:0,wfh:0,weekoff:0,holiday:0,woh:0};
     body+='<tr><td class="cal-name">'+nameCell(u.name,u.img)+'</td>';
     dates.forEach(function(dt){
       var r=m[dt],dn=new Date(dt+'T00:00:00Z').getUTCDate();
@@ -1364,18 +1368,23 @@ function rCal(){
       var g=calGrp(r.status),c=CAL_CLR[r.status],nm=CAL_NAME[r.status]||r.status;
       var tip=nm+(r.tin?' · In: '+kFmt12(r.tin):'')+(r.tout?' · Out: '+kFmt12(r.tout):'');
       if(g==='present'){body+='<td><span class="cal-cell" data-tip="'+escAttr(tip)+'">'+dn+'</span></td>';}
-      else{body+='<td><span class="cal-cell" style="background:'+(c||'#78909c')+';color:#fff" data-tip="'+escAttr(tip)+'">'+dn+'</span></td>';}
-      if(uT[g]!==undefined)uT[g]++;
-      if(dtT[dt]&&dtT[dt][g]!==undefined)dtT[dt][g]++;
+      else{body+='<td><span class="cal-cell" style="background:'+(c||'#78909c')+';color:'+(g==='woh'?'#1a1a2e':'#fff')+'" data-tip="'+escAttr(tip)+'">'+dn+'</span></td>';}
+      if(g==='woh'){uT.woh++;uT.holiday++;if(dtT[dt]){dtT[dt].woh++;dtT[dt].holiday++;}if(dtN[dt]){dtN[dt].woh.push(u.name);dtN[dt].holiday.push(u.name);}}
+      else{if(uT[g]!==undefined)uT[g]++;if(dtT[dt]&&dtT[dt][g]!==undefined)dtT[dt][g]++;if(dtN[dt]&&dtN[dt][g])dtN[dt][g].push(u.name);}
     });
-    SH.forEach(function(_,i){var k=SK[i];body+='<td class="cal-sum" style="'+(i===0?'border-left:2px solid var(--line);':'')+(uT[k]>0?'font-weight:600':'color:var(--mut)')+'">'+uT[k]+'</td>';});
+    SH.forEach(function(_,i){var k=SK[i];body+='<td class="cal-sum" style="'+(i===0?'border-left:2px solid var(--line);':'')+(uT[k]>0?'font-weight:700':'color:var(--mut)')+'">'+uT[k]+'</td>';});
     body+='</tr>';
   });
   var foot='';
   SK.forEach(function(k,ki){
     foot+='<tr class="cal-foot"><td class="cal-name">'+SF[ki]+'</td>';
     var grand=0;
-    dates.forEach(function(dt){var v=dtT[dt][k];grand+=v;foot+='<td style="'+(v>0?'color:var(--txt);font-weight:600':'color:var(--mut)')+'">'+v+'</td>';});
+    dates.forEach(function(dt){
+      var v=dtT[dt][k];grand+=v;
+      var names=dtN[dt]&&dtN[dt][k]?dtN[dt][k]:[];
+      var ntip=names.length?names.join(', '):'';
+      foot+='<td style="'+(v>0?'color:var(--txt);font-weight:600':'color:var(--mut)')+'"'+(ntip?' data-tip="'+escAttr(ntip)+'"':'')+'>'+v+'</td>';
+    });
     SH.forEach(function(_,si){foot+='<td class="cal-sum" style="'+(si===0?'border-left:2px solid var(--line);':'')+(si===ki?'font-weight:700;color:var(--txt)':'color:var(--mut)')+'">'+
       (si===ki?grand:'')+'</td>';});
     foot+='</tr>';
