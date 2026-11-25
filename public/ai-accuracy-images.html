@@ -83,6 +83,11 @@
   .ms label:hover { background: var(--surface-3); }
   .ms label .c { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .ms input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; flex: none; }
+  .ms.wide { width: 420px; }
+  .ms .vth, .ms label.vtr { display: grid; grid-template-columns: 22px 1fr 74px 74px 78px; align-items: center; gap: 6px; }
+  .ms .vth { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 4px 8px 6px; border-bottom: 1px solid var(--pop-line); margin-bottom: 4px; position: sticky; top: 0; background: var(--pop); }
+  .ms .vth span:nth-child(n+3), .ms label.vtr .c { text-align: right; margin: 0; }
+  .ms .vtn { font-size: 11px; color: var(--muted); padding: 8px 8px 2px; line-height: 1.5; }
   .ms .foot { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--pop-line); padding-top: 9px; }
 
   .dp { width: 520px; max-width: calc(100vw - 32px); overflow: hidden; }
@@ -200,7 +205,7 @@
       <h1>AI Accuracy · Images</h1>
       <div class="sub">How often QC had to fix the AI's output, and where — by enterprise, rooftop, user, QC agent, region, segment, source, category, sub-ROI, angle, vehicle type and VIN.</div>
     </div>
-    <div class="right"><span class="pillw" id="status"><span class="dot busy"></span>Loading…</span><a class="pillw" href="/index">All dashboards</a></div>
+    <div class="right"><span class="pillw" id="status"><span class="dot busy"></span>Loading…</span></div>
   </div>
 </div>
 
@@ -274,7 +279,7 @@
       Every number is compared with the previous period of the same length.<br>
       <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = frame 1; other exterior images by AI angle in 45° slices (0° = front).
-      <b>Vehicle type</b>: looked up online from the VIN (NHTSA VIN decoder); VINs not found online use our database (make + model → vehicle type); neither = Other.
+      <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
       <span id="vtNote"></span>
     </div>
   </div>
@@ -357,6 +362,7 @@
     var my = ++reqSeq;
     return fetch(BASE + '/api/data?' + qs(), { credentials: 'same-origin' }).then(function (r) {
       if (r.status === 401) { location.reload(); return null; }
+      if (!/json/.test(r.headers.get('content-type') || '')) { var e = new Error('busy'); e.busy = true; throw e; }   // gateway page while the server restarts
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
     }).then(function (j) {
       if (!j || my !== reqSeq) return;
@@ -366,6 +372,13 @@
       if (s.refreshing || (s.loaded < s.weeks && !s.lastError)) pollT = setTimeout(load, 8000);
       else if (s.vin.queued > 0) pollT = setTimeout(load, 30000);
     }).catch(function (e) {
+      if (my !== reqSeq) return;
+      clearTimeout(pollT);
+      if (e.busy || e instanceof TypeError) {   // server restarting / network blip: keep what is shown, try again shortly
+        $('banner').innerHTML = '<div class="banner">The server is busy — retrying in a few seconds…</div>';
+        pollT = setTimeout(load, 15000);
+        return;
+      }
       $('banner').innerHTML = '<div class="banner err">Could not load the data: ' + esc(e.message) + '. <a href="#" id="retry">Try again</a></div>';
       $('retry').onclick = function (ev) { ev.preventDefault(); load(); };
     });
@@ -385,7 +398,7 @@
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
     renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
-    $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the VIN lookup, ' + pct(vs.db / tv, 0) + ' from our database' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
+    $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the Internet, ' + pct(vs.db / tv, 0) + ' from Spyne' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
     writeHash();
   }
 
@@ -423,6 +436,11 @@
       var q = $('msq').value.trim().toLowerCase();
       var list = opts.filter(function (o) { return !q || String(o.name).toLowerCase().indexOf(q) >= 0 || String(o.id).toLowerCase().indexOf(q) >= 0; });
       list.sort(function (a, b) { return (sel[b.id] ? 1 : 0) - (sel[a.id] ? 1 : 0); });
+      if (k === 'vt') {   // vehicle type: images by where the type came from (Internet first, then Spyne)
+        $('msl').innerHTML = '<div class="vth"><span></span><span>Vehicle type</span><span>Internet</span><span>Spyne</span><span>Total</span></div>'
+          + list.map(function (o) { return '<label class="vtr"><input type="checkbox" value="' + esc(o.id) + '"' + (sel[o.id] ? ' checked' : '') + '><span>' + esc(o.name) + '</span><span class="c">' + (o.id === 'Other' ? '–' : fmtN(o.web)) + '</span><span class="c">' + (o.id === 'Other' ? '–' : fmtN(o.spyne)) + '</span><span class="c"><b>' + fmtN(o.n) + '</b></span></label>'; }).join('')
+          + '<div class="vtn">Internet = VIN looked up online (used first). Spyne = our database, used when the VIN isn\'t found online. Other = found in neither.</div>';
+      } else
       $('msl').innerHTML = list.slice(0, 400).map(function (o) { return '<label><input type="checkbox" value="' + esc(o.id) + '"' + (sel[o.id] ? ' checked' : '') + '><span>' + esc(o.name) + '</span><span class="c">' + fmtN(o.n) + '</span></label>'; }).join('') || '<div class="empty" style="padding:12px">No matches</div>';
       each('input', $('msl'), function (c) { c.onchange = function () { if (c.checked) sel[c.value] = 1; else delete sel[c.value]; }; });
     };
@@ -436,6 +454,7 @@
       else { delete st.f[k]; delete st.fname[k]; }
       closePops(); reload();
     };
+    ms.classList.toggle('wide', k === 'vt');
     place(ms, anchor);
     $('msq').focus();
   }
@@ -657,7 +676,7 @@
     return (data.dims[dim] || []).map(function (r) {
       var v = r.p[0], qq = r.p[1], m = r.p[2], a = acc(v, qq, m), pa = acc(r.p[3], r.p[4], r.p[5]);
       var tr = []; for (var i = 0; i < NB; i++) tr.push({ v: r.p[6 + i * 3], a: acc(r.p[6 + i * 3], r.p[7 + i * 3], r.p[8 + i * 3]) });
-      return { id: r.id, name: r.name, sub: r.sub, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
+      return { id: r.id, name: r.name, sub: r.sub, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
     }).filter(function (r) { return r.v > 0 && r.v >= minN && (!q || (r.name + ' ' + r.sub + ' ' + r.id).toLowerCase().indexOf(q) >= 0); });
   }
   function sortRows(rows, s) {
@@ -676,13 +695,17 @@
     var arrow = function (k) { return st.sort.k === k ? (st.sort.dir < 0 ? ' ▼' : ' ▲') : ''; };
     var maxV = rows.reduce(function (a, r) { return Math.max(a, r.v); }, 1);
     var h = '<table><thead><tr><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
-      + '<th data-k="v">Images QC\'d' + arrow('v') + '</th><th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
+      + '<th data-k="v">Images QC\'d' + arrow('v') + '</th>'
+      + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
+      + '<th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
       + '<th data-k="b">After QC tool' + arrow('b') + '</th><th data-k="qp">Fixed in QC tool' + arrow('qp') + '</th><th data-k="mp">Manual re-edit' + arrow('mp') + '</th>';
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
       h += '<tr class="click" data-i="' + idx + '"><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
-        + '<td>' + fmtN(r.v) + '<span class="vbar" style="width:' + Math.max(2, Math.round(r.v / maxV * 50)) + 'px"></span></td><td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td>'
+        + '<td>' + fmtN(r.v) + '<span class="vbar" style="width:' + Math.max(2, Math.round(r.v / maxV * 50)) + 'px"></span></td>'
+        + (dim === 'vt' ? (r.id === 'Other' ? '<td class="muted">not found</td><td class="muted">not found</td>' : '<td>' + fmtN(r.web) + ' <span class="muted">' + pct(r.v ? r.web / r.v : null, 0) + '</span></td><td>' + fmtN(r.spy) + ' <span class="muted">' + pct(r.v ? r.spy / r.v : null, 0) + '</span></td>') : '')
+        + '<td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td>'
         + '<td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.a, r.a - r.d, true)) + '</td>'
         + '<td>' + pct(r.b) + '</td><td>' + pct(r.qp) + '</td><td>' + pct(r.mp, 2) + '</td>'
         + r.tr.map(function (t) { return '<td class="heat" style="' + heat(t.a) + '" title="' + fmtN(t.v || 0) + ' images">' + (t.a == null ? '<span class="muted">–</span>' : pct(t.a, 0)) + '</td>'; }).join('') + '</tr>';
@@ -719,11 +742,11 @@
     var s = st.vsort || { k: 'fx', dir: -1 };
     sortRows(rows, s);
     var arrow = function (k) { return s.k === k ? (s.dir < 0 ? ' ▼' : ' ▲') : ''; };
-    var cols = [['vin', 'VIN', 'l'], ['entName', 'Enterprise', 'l'], ['teamName', 'Rooftop', 'l'], ['user', 'User', 'l'], ['src', 'Source', 'l'], ['region', 'Region', 'l'], ['vt', 'Vehicle type', 'l'], ['day', 'First QC day', 'l'], ['v', "Images QC'd", ''], ['q', 'Fixed in QC tool', ''], ['m', 'Manual re-edit', ''], ['a', 'AI accuracy', '']];
+    var cols = [['vin', 'VIN', 'l'], ['entName', 'Enterprise', 'l'], ['teamName', 'Rooftop', 'l'], ['user', 'User', 'l'], ['src', 'Source', 'l'], ['region', 'Region', 'l'], ['vt', 'Vehicle type', 'l'], ['vtWeb', 'Type (Internet)', 'l'], ['vtSpyne', 'Type (Spyne)', 'l'], ['day', 'First QC day', 'l'], ['v', "Images QC'd", ''], ['q', 'Fixed in QC tool', ''], ['m', 'Manual re-edit', ''], ['a', 'AI accuracy', '']];
     var h = '<table><thead><tr>' + cols.map(function (c) { return '<th class="' + c[2] + '" data-k="' + c[0] + '">' + c[1] + arrow(c[0]) + '</th>'; }).join('') + '</tr></thead><tbody>';
     rows.slice(0, 2000).forEach(function (r) {
       h += '<tr><td class="l"><b>' + esc(r.vin || r.sku) + '</b></td><td class="l">' + esc(r.entName) + '</td><td class="l">' + esc(r.teamName) + '</td><td class="l">' + esc(r.user) + '</td><td class="l">' + esc(r.src) + '</td><td class="l">' + esc(r.region) + '</td>'
-        + '<td class="l">' + esc(r.vt) + (r.vtFrom ? '<span class="tag">' + esc(r.vtFrom) + '</span>' : '') + '</td><td class="l">' + esc(r.day) + '</td><td>' + fmtN(r.v) + '</td><td>' + fmtN(r.q) + '</td><td>' + fmtN(r.m) + '</td><td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td></tr>';
+        + '<td class="l"><b>' + esc(r.vt) + '</b></td><td class="l">' + (r.vtWeb ? esc(r.vtWeb) : '<span class="muted">not found</span>') + '</td><td class="l">' + (r.vtSpyne ? esc(r.vtSpyne) : '<span class="muted">–</span>') + '</td><td class="l">' + esc(r.day) + '</td><td>' + fmtN(r.v) + '</td><td>' + fmtN(r.q) + '</td><td>' + fmtN(r.m) + '</td><td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td></tr>';
     });
     h += '</tbody></table>';
     if (!rows.length) h = '<div class="empty">No VINs for this selection.</div>';
@@ -770,9 +793,11 @@
   var r2 = function (x) { return x == null ? '' : (x * 100).toFixed(2); };
   $('csv').onclick = function () {
     var rows = renderTable.rows || [], R = data.range;
-    if (st.tab === 'vin') return csv('ai-accuracy-vins-' + R.from + '_' + R.to + '.csv', ['VIN', 'SKU id', 'Enterprise', 'Rooftop', 'User', 'Source', 'Region', 'Vehicle type', 'Vehicle type from', 'First QC day', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %'],
-      rows.map(function (r) { return [r.vin, r.sku, r.entName, r.teamName, r.user, r.src, r.region, r.vt, r.vtFrom, r.day, r.v, r.q, r.m, r2(r.a)]; }));
+    if (st.tab === 'vin') return csv('ai-accuracy-vins-' + R.from + '_' + R.to + '.csv', ['VIN', 'SKU id', 'Enterprise', 'Rooftop', 'User', 'Source', 'Region', 'Vehicle type', 'Type (Internet)', 'Type (Spyne)', 'First QC day', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %'],
+      rows.map(function (r) { return [r.vin, r.sku, r.entName, r.teamName, r.user, r.src, r.region, r.vt, r.vtWeb, r.vtSpyne, r.day, r.v, r.q, r.m, r2(r.a)]; }));
     var NB = data.trendBuckets, B = data.buckets.length, bl = []; for (var i = 0; i < NB; i++) bl.push(bLabel(data.buckets[B - NB + i]) + ' AI accuracy %');
+    if (st.tab === 'vt') return csv('ai-accuracy-vt-' + R.from + '_' + R.to + '.csv', ['Vehicle type', "Images QC'd", 'Type from Internet', 'Type from Spyne', 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'vs previous period (pp)'],
+      rows.map(function (r) { return [r.name, r.v, r.id === 'Other' ? '' : r.web, r.id === 'Other' ? '' : r.spy, r.q, r.m, r2(r.a), r2(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)]; }));
     csv('ai-accuracy-' + st.tab + '-' + R.from + '_' + R.to + '.csv', [DIM_LABEL[st.tab], 'Detail', 'Id', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'vs previous period (pp)'].concat(bl),
       rows.map(function (r) { return [r.name, r.sub, r.id, r.v, r.q, r.m, r2(r.a), r2(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)].concat(r.tr.map(function (t) { return r2(t.a); })); }));
   };

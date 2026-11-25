@@ -71,6 +71,50 @@ async function runClickHouse(config, sql) {
   return JSON.parse(text);
 }
 
+// Streams a TabSeparatedWithNames result line by line (no whole-body string, no JSON.parse of a big result), for
+// large results kept in compact typed arrays (ai_accuracy.js). onHeader(names) once, then onRow(fields) per row;
+// \N becomes '' and TSV escapes are undone.
+function tsvUnescape(v) {
+  if (v === '\\N') return '';
+  if (v.indexOf('\\') < 0) return v;
+  return v.replace(/\\(.)/g, function (m, c) { return c === 't' ? '\t' : c === 'n' ? '\n' : c === 'r' ? '\r' : c === '0' ? '\0' : c; });
+}
+async function streamClickHouse(config, sql, onHeader, onRow) {
+  const base = clickhouseBase(config);
+  const auth = Buffer.from(config.CLICKHOUSE_USER + ':' + config.CLICKHOUSE_PASSWORD).toString('base64');
+  const r = await fetch(base + '/?default_format=TabSeparatedWithNames', {
+    method: 'POST', headers: { Authorization: 'Basic ' + auth }, body: sql, signal: AbortSignal.timeout(240000)
+  }).catch(function (err) {
+    const c = err.cause || {};
+    throw new Error('cannot reach ClickHouse at ' + base.replace(/^https?:\/\//, '') + ': ' +
+      ([c.code, c.message].filter(Boolean).join(' ') || err.message));
+  });
+  if (!r.ok) throw new Error('ClickHouse ' + r.status + ': ' + (await r.text()).slice(0, 300));
+  const reader = r.body.getReader(), dec = new TextDecoder('utf-8');
+  let rest = '', header = null, rows = 0;
+  const line = function (l) {
+    if (!l) return;
+    const f = l.split('\t');
+    if (!header) { header = f; onHeader(f); return; }
+    if (f.length !== header.length) {   // ClickHouse reports an error that happens mid-stream inside the body
+      if (/DB::Exception/.test(l)) throw new Error('ClickHouse: ' + l.slice(0, 300));
+      return;
+    }
+    for (let i = 0; i < f.length; i++) f[i] = tsvUnescape(f[i]);
+    onRow(f); rows++;
+  };
+  for (;;) {
+    const x = await reader.read();
+    if (x.done) break;
+    const text = rest + dec.decode(x.value, { stream: true });
+    let start = 0, nl;
+    while ((nl = text.indexOf('\n', start)) >= 0) { line(text.slice(start, nl)); start = nl + 1; }
+    rest = text.slice(start);
+  }
+  line(rest + dec.decode());
+  return rows;
+}
+
 // sort_date goes out the way gviz sends a date cell ("Date(y,m0,d)"), so the page parses it exactly as before.
 function toCell(name, v) {
   if (v === null || v === undefined) return null;
@@ -175,4 +219,4 @@ function status() {
   return s;
 }
 
-module.exports = { TABS: TABS, STAGING_TABS: STAGING_TABS, ALL_TABS: ALL_TABS, configured: configured, start: start, table: table, status: status, runClickHouse: runClickHouse, ensureFresh: ensureFresh, refreshNow: refreshNow };
+module.exports = { TABS: TABS, STAGING_TABS: STAGING_TABS, ALL_TABS: ALL_TABS, configured: configured, start: start, table: table, status: status, runClickHouse: runClickHouse, streamClickHouse: streamClickHouse, ensureFresh: ensureFresh, refreshNow: refreshNow };

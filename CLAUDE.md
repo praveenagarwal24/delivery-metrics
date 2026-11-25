@@ -409,6 +409,13 @@ Spyne Delivery Metrics dashboard.
   online -> our database type (dealerVinMapping make+model -> vehicleTypes); neither -> Other. `sql/ai_accuracy/vin_patterns.json`
   is a seed (47k patterns, 82% found online, built 2026-11-26 by `tools/build_vin_patterns.js`), so after a deploy only
   NEW patterns go online (background, 3 x 50 per call). Re-run the tool now and then to refresh the seed.
+- **Memory (v3, 2026-11-26)**: v2 parsed each week as one ~46 MB JSON body (~300 MB of objects) and restarted the
+  container (the page then got the gateway's HTML page: "Unexpected token '<'"). Now `live.streamClickHouse` streams
+  TabSeparatedWithNames line by line into growable typed arrays, ids use per-column Uint16 dictionaries, and a week is
+  collapsed (VIN pattern -> type, identical rows merged) once its patterns are decoded: ~200 MB peak while loading,
+  ~3.5 MB per week held. The page retries quietly (15 s) when it gets a non-JSON answer.
+- Vehicle type filter / tab show where the type came from: **Internet** (online VIN lookup, always used first) vs
+  **Spyne** (our database, only when the VIN isn't found online); VIN tab has both columns.
 - **VIN tab** is not held in memory: `GET /ai-accuracy-images/api/vins` runs the same WITH chain with a per-SKU select for
   the chosen range (<= 31 days) + filters, top 20,000 by fixed images, one at a time, 10-min cache (~0.8 GB / 2.7 s for 7 days).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
