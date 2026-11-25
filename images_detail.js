@@ -41,6 +41,20 @@ function baseCTEs() {
   return BASE_CTES;
 }
 
+// CS POC from aggregated_data.aggregated_product_line_details: the Studio AI POC(s), else any product line's.
+// keyCol = enterprise_id (cards) or team_id (VIN list, per rooftop). Several distinct POCs are joined with ", ".
+function csPocSQL(keyCol, where) {
+  return `SELECT ${keyCol}, arrayStringConcat(arraySort(if(length(s) > 0, s, a)), ', ') AS cs_poc
+  FROM (
+    SELECT ${keyCol},
+           groupUniqArrayIf(assumeNotNull(cs_poc_email), ifNull(cs_poc_email, '') != '' AND product_line_name = 'studioAi') AS s,
+           groupUniqArrayIf(assumeNotNull(cs_poc_email), ifNull(cs_poc_email, '') != '') AS a
+    FROM aggregated_data.aggregated_product_line_details FINAL
+    ${where || ''}
+    GROUP BY ${keyCol}
+  )`;
+}
+
 function sqlStr(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }         // escape a string literal
 function inList(arr) { return '(' + arr.map(sqlStr).join(', ') + ')'; }
 
@@ -119,6 +133,9 @@ function buildSQL(q) {
   cte = cte.replace(SR_SRC, SR_SRC + ' s.vin AS vin_raw, s.sku_name AS sku_name,');
 
   return cte + `
+cs_team AS (
+  ` + csPocSQL('team_id', 'WHERE team_id IN (SELECT team_id FROM rooftops)') + `
+),
 team_name AS (
   SELECT team_id, any(team_name) AS rooftop
   FROM eventila.enterprise_team_details FINAL
@@ -136,6 +153,7 @@ SELECT
   b.sku_id                               AS sku_id,
   ifNull(n.enterprise, b.enterprise_id)  AS enterprise,
   ifNull(t.rooftop, '')                  AS rooftop,
+  ifNull(c.cs_poc, '')                   AS cs_poc,
   b.region                               AS region,
   b.source                               AS source,
   ifNull(b.customer_segment, 'Unknown')  AS segment,
@@ -150,6 +168,7 @@ FROM base AS b
 LEFT JOIN sku_raw AS sr ON sr.sku_id = b.sku_id
 LEFT JOIN ent_name AS n ON n.enterprise_id = b.enterprise_id
 LEFT JOIN team_name AS t ON t.team_id = sr.team_id
+LEFT JOIN cs_team AS c ON c.team_id = sr.team_id
 WHERE ` + where.join('\n  AND ') + `
 ORDER BY ` + order + `
 LIMIT ` + MAX_ROWS + `
@@ -333,6 +352,26 @@ function mount(app, config, live) {
     } catch (e) {
       console.error('[images-stages] query failed:', e.message);
       res.status(502).json({ error: 'Could not load VIN stages. Try again shortly.' });
+    }
+  });
+
+  // GET /api/images/cs-poc -> { byEnt: { enterprise_id: "a@spyne.ai, b@spyne.ai" } }. ~7k-row table, cached 1 h.
+  let csPoc = null;
+  app.get('/api/images/cs-poc', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    if (!live.configured(config)) return res.status(503).json({ error: 'ClickHouse not configured' });
+    if (csPoc && Date.now() - csPoc.at < 60 * 60 * 1000) return res.json({ byEnt: csPoc.byEnt, cached: true });
+    try {
+      const j = await live.runClickHouse(config, csPocSQL('enterprise_id') +
+        "\nSETTINGS max_memory_usage = 2000000000, max_execution_time = 60, log_comment = 'delivery:cs-poc'");
+      const byEnt = {};
+      (j.data || []).forEach(function (r) { if (r[1]) byEnt[r[0]] = r[1]; });
+      csPoc = { at: Date.now(), byEnt: byEnt };
+      res.json({ byEnt: byEnt });
+    } catch (e) {
+      console.error('[images-cs-poc] query failed:', e.message);
+      if (csPoc) return res.json({ byEnt: csPoc.byEnt, stale: true });
+      res.status(502).json({ error: 'Could not load CS POCs.' });
     }
   });
 

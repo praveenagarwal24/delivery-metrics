@@ -108,6 +108,7 @@ select.inp{background:var(--panel);border:1px solid var(--hair-strong);border-ra
 .t5 .barc{width:26%;min-width:60px}
 .t5-drill:hover td,.t5-drill.is-on td{background:var(--panel-sunk)}
 .t5-drill.is-on .nm{color:var(--teal)}
+.t5 td.cs-poc{color:var(--muted);font-size:12.5px;word-break:break-word}
 .t5-all{color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
 .t5-all:hover,.t5-all.is-on{color:var(--teal)}
 .rcard.vd{margin-top:14px;padding-bottom:12px}
@@ -1687,8 +1688,18 @@ const ENT_ISSUES = [
   { col:"iss_not_started",    label:"Not started",                          grp:"Processing" },
   { col:"iss_other",          label:"Other",                                grp:"Other" }
 ];
+/* CS POC per enterprise (aggregated_product_line_details), shown on the Config not set / VIN push off cards. Loaded once. */
+function loadCsPoc(){
+  if(state.csPoc || state.csPocLoading) return;
+  state.csPocLoading=true;
+  fetch("/api/images/cs-poc").then(r=>r.ok?r.json():null).then(j=>{
+    state.csPoc=(j&&j.byEnt)||{};
+    if(state.entRows[state.product] && typeof render==="function") render();
+  }).catch(()=>{}).finally(()=>{ state.csPocLoading=false; });
+}
 async function loadEntTop(prod){
   if(location.protocol.indexOf("http")!==0) return null;
+  loadCsPoc();
   const t=await fetchLive(prod.entTop.sheet);
   state.entUpdated[prod.id]=t.updated?new Date(t.updated):null;
   const labels=t.cols.map(c=>String(c.label||"").trim());
@@ -1793,11 +1804,12 @@ function cfgCardHTML(d, n){
   const card=function(kind, title, count, list, key, note){
     if(!count) return "";
     const rows=list.map(function(a,i){
-      return '<tr class="t5-drill" data-vindrill="'+kind+'" data-ent="'+esc(a.id)+'" data-entname="'+esc(a.ent)+'" title="'+esc(a.ent)+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'</td><td class="r">'+n(a[key])+' VIN'+(a[key]===1?'':'s')+'</td></tr>';
+      const poc=(state.csPoc&&state.csPoc[a.id])||"";
+      return '<tr class="t5-drill" data-vindrill="'+kind+'" data-ent="'+esc(a.id)+'" data-entname="'+esc(a.ent)+'" title="'+esc(a.ent)+' — click for VINs" style="cursor:pointer"><td class="rk">'+(i+1)+'</td><td class="nm">'+esc(a.ent)+'</td><td class="cs-poc">'+(poc?esc(poc):(state.csPoc?'—':'…'))+'</td><td class="r">'+n(a[key])+' VIN'+(a[key]===1?'':'s')+'</td></tr>';
     }).join("");
     return '<section class="rcard"><div class="rcard-hd t5-drill" data-vindrill="'+kind+'" data-ent="*" data-entname="'+title+' · all enterprises" title="Click for every VIN · CSV download" style="cursor:pointer"><h3>'+title+'</h3><span class="rcard-rate">'+n(count)+'</span></div>'+
       '<div class="t5-sub"><span>'+note+' · counted as delivered, not in SLA</span><span>'+allLink(kind,"Show all VINs")+'</span></div>'+
-      '<div style="overflow-x:auto;max-height:260px"><table class="t5"><tr><th class="rk">#</th><th>Enterprise</th><th class="r">VINs</th></tr><tbody>'+rows+'</tbody></table></div></section>';
+      '<div style="overflow-x:auto;max-height:260px"><table class="t5"><tr><th class="rk">#</th><th>Enterprise</th><th>CS POC</th><th class="r">VINs</th></tr><tbody>'+rows+'</tbody></table></div></section>';
   };
   const cards=card("cfg","Config not set",d.cfg,d.cfgEnts,"cfg","QC done, not pushed: the rooftop\u2019s output workflow excludes that kind of VIN (new / used / draft)")+
               card("vpo","VIN push off",d.vpo,d.vpoEnts,"vpo","QC done, not pushed: push is switched off on the VIN itself (enableOutputPush = false)");
@@ -1805,11 +1817,11 @@ function cfgCardHTML(d, n){
 }
 /* ---- Images "Who pulled down" drill-down: click a row -> per-VIN table + CSV (Part 1) ---- */
 const DRILL_COLS = {
-  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
-  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]],
-  cfg:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["cfg_reason","Why not pushed"]],
-  vpo:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["cfg_reason","Why not pushed"]],
-  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]]
+  sla:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["cs_poc","CS POC"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["delivered_at","Delivered (IST)"],["tat_hrs","TAT (h)"]],
+  ful:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["cs_poc","CS POC"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]],
+  cfg:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["cs_poc","CS POC"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["cfg_reason","Why not pushed"]],
+  vpo:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["cs_poc","CS POC"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["cfg_reason","Why not pushed"]],
+  iss:[["vin","VIN"],["sku_id","SKU ID"],["enterprise","Enterprise"],["rooftop","Rooftop"],["cs_poc","CS POC"],["region","Region"],["source","Source"],["segment","Segment"],["cycle_start","Cycle start (IST)"],["qc_done_at","QC done (IST)"],["issue","Issue"]]
 };
 function drillFilters(){
   const prod=curProduct(), ps=periodsOf();

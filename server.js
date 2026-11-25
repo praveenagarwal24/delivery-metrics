@@ -417,6 +417,11 @@ app.use(function requireAuth(req, res, next) {
   if (req.path.indexOf(guidelines.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   if (req.path.indexOf(efficiency.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
   if (req.path.indexOf(throughput.BASE + '/api/') === 0) return res.status(401).json({ error: 'login required' });
+  // A page's own data request (fetch, not a navigation) after the 24 h sign-in ran out: answer 401 JSON. A redirect
+  // to Google can't be followed by fetch and shows up as "Failed to fetch" (2026-11-25).
+  if (req.path.indexOf('/api/') === 0 && req.get('Sec-Fetch-Mode') && req.get('Sec-Fetch-Mode') !== 'navigate') {
+    return res.status(401).json({ error: 'Your sign-in has expired. Reload the page to sign in again.' });
+  }
   // Remember where they were headed so the callback can send them back.
   if (req.method === 'GET') req.session.returnTo = req.originalUrl;
   return res.redirect('/api/auth/login');
