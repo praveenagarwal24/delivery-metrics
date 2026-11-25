@@ -381,25 +381,36 @@ Spyne Delivery Metrics dashboard.
 - After approval (or at L2) only managers/admin edit (approval kept, logged); the sync leaves such rows alone. The bell
   lists days not approved, from the day after.
 
-## AI Accuracy (Images): /ai-accuracy-images (ai_accuracy.js, 2026-11-26)
+## AI Accuracy (Images): /ai-accuracy-images (ai_accuracy.js, 2026-11-26; v2 same day)
 
-- Page `public/ai-accuracy-images.html` (self-contained, inline SVG charts); same access list as the main dashboard
-  (`pageForPath` -> `main`). Linked from /index. Tracks how often QC had to fix the AI output, by enterprise, team,
-  user (uploader), QC agent, hero angle (frame 1), image category and vehicle type; Daily (28 days) / Weekly (13) /
-  Monthly (MTD + 2-3 whole months); KPI tiles vs the previous period, trend, breakdown tables (click a row to filter;
-  enterprise -> team -> user), correction reasons, CSV.
+- Page `public/ai-accuracy-images.html` (self-contained, inline SVG); same access list as the main dashboard (`pageForPath`
+  -> `main`). Linked from /index. **Date filter = the user's standard range picker** (Quick select Today / Yesterday /
+  Last 7 / Last 30 days; Months This / Last / Last 3 / Last 6 months; This year, All time, Custom range calendar with
+  Cancel / Apply) — use the same picker on every new dashboard. Every number is compared with the previous period of the
+  same length (none when the data held doesn't cover it). Trend by day / week / month (auto from the range length).
+- Levels (filters + breakdown tabs): enterprise, rooftop (team), user (uploader), QC agent, region (rooftop's studioAi
+  region from aggregated_product_line_details, else the enterprise's), customer segment (enterprise_details), source
+  (ai_sku.source, labelled like the Images tab), image category, sub-ROI (ai_image.ai_tag), angle (Hero = exterior
+  frame 1; other exterior images by ai_angle in 45-degree slices; else 'none'), vehicle type, VIN. Angle wheel, biggest
+  movers, correction reasons, CSV for every table.
 - Definition = Metabase dashboard 1711 card 11925: QC'd = qc_inprogress -> qc_done images (first QC done, IST day);
   AI accuracy = 1 - (QC-tool fixed + manual re-edit) / QC'd; After QC tool = 1 - manual / QC'd. Checked 2026-11-26:
   weekly 86-88.6% / 99.0-99.3%, same as the card (the card buckets by image created week, Sunday weeks).
-- Data: `sql/ai_accuracy/images.sql`, run ONE IST WEEK AT A TIME (13 chunks) only when someone opens the page: this
-  week (and last week until Tuesday) at most hourly, older weeks at most daily, one query at a time, a failed week not
-  retried for 10 min. ~1.5 GB / ~5.7 GB read / ~2.4 s per week; Query Doctor pass as spyne_delivery_prod_account.
-  `image_reedit` (sorted by id, no prunable time column) is bounded by an id found by binary search on id
-  (`reeditIdAt`, one granule per probe, cached); `dealerVinMapping` to 90 days. Runs with `final = 0` (the login's
-  default is final = 1; the SQL de-duplicates with argMax). Rows are kept dictionary-encoded in typed arrays (~170 MB
-  RSS for 13 weeks) and aggregated per request in JS (~0.2 s). `/ai-accuracy-images/api/data?grain=&ent=&team=&usr=&qcu=&cat=&hero=&vt=`,
-  `/ai-accuracy-images/api/status`. After a deploy the first view starts the load (~2-3 min for all 13 weeks; the page
-  shows progress and polls).
+- Data: `sql/ai_accuracy/images.sql`, ONE IST WEEK AT A TIME, 27 weeks (this + 26 complete; "This year" / "All time"
+  start at the first day held), only when someone opens the page: this week (and last week until Tuesday) at most
+  hourly, the 2 weeks before at most daily, older weeks at most weekly; one query at a time; a failed week not retried
+  for 10 min; no timer. ~1.7 GB memory / ~6-7 GB read / ~3 s per week; Query Doctor pass as spyne_delivery_prod_account.
+  `image_reedit` (sorted by id, no prunable time column) is bounded by an id from a day -> min(id) map (one binary search
+  on id + one id-bounded query, daily); `dealerVinMapping` to 90 days. `final = 0` (the login's default is final = 1;
+  the SQL de-duplicates with argMax). Rows are dictionary-encoded in typed arrays (~10 MB per week) and aggregated per
+  request in JS (< 1 s). Region / segment / names come from small lookups (refreshed with the weeks).
+- **Vehicle type**: VIN pattern (sku_name's first 8 chars + model-year char 10, valid 17-char VINs) -> NHTSA vPIC
+  (DecodeVINValuesBatch, partial VIN `XXXXXXXX*Y`, same body class as the full VIN) -> mapped type (`mapBody`); not found
+  online -> our database type (dealerVinMapping make+model -> vehicleTypes); neither -> Other. `sql/ai_accuracy/vin_patterns.json`
+  is a seed (47k patterns, 82% found online, built 2026-11-26 by `tools/build_vin_patterns.js`), so after a deploy only
+  NEW patterns go online (background, 3 x 50 per call). Re-run the tool now and then to refresh the seed.
+- **VIN tab** is not held in memory: `GET /ai-accuracy-images/api/vins` runs the same WITH chain with a per-SKU select for
+  the chosen range (<= 31 days) + filters, top 20,000 by fixed images, one at a time, 10-min cache (~0.8 GB / 2.7 s for 7 days).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
