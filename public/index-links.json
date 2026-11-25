@@ -24,6 +24,12 @@
           "desc": "Hourly QC volume vs planned capacity, heads per shift, queue-wait percentiles and SLA%."
         },
         {
+          "title": "AI Accuracy — Images",
+          "href": "/ai-accuracy-images",
+          "page": "main",
+          "desc": "How often QC had to fix the AI output: accuracy by enterprise, team, user, QC agent, hero angle, image category and vehicle type, daily/weekly/monthly, with correction reasons."
+        },
+        {
           "title": "Catalog Dashboard",
           "href": "/catalog-dashboard",
           "page": "catalog",

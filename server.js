@@ -35,6 +35,7 @@ const efficiency = require('./efficiency');
 const vinassignTokens = require('./vinassign_tokens');
 const production = require('./production');
 const throughput = require('./throughput');
+const aiAccuracy = require('./ai_accuracy');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -797,6 +798,10 @@ throughput.mount(app, config, { live: live });
 /* ----- 360 tab data, read from the 360 dashboard for this app's own users (dm360.js) ----- */
 
 dm360.mount(app, config);
+
+/* ----- AI Accuracy (Images) page: /ai-accuracy-images (ai_accuracy.js; main access list) ----- */
+
+aiAccuracy.mount(app, config, { live: live });
 // Ensure the vin-assign tables exist + load the approved-emails cache (best-effort).
 vinassignTokens.ensureTable(config).then(function () {
   console.log('[vinassign-tokens] tables ready');

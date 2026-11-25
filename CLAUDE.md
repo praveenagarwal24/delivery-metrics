@@ -380,6 +380,27 @@ Spyne Delivery Metrics dashboard.
 - After approval (or at L2) only managers/admin edit (approval kept, logged); the sync leaves such rows alone. The bell
   lists days not approved, from the day after.
 
+## AI Accuracy (Images): /ai-accuracy-images (ai_accuracy.js, 2026-11-26)
+
+- Page `public/ai-accuracy-images.html` (self-contained, inline SVG charts); same access list as the main dashboard
+  (`pageForPath` -> `main`). Linked from /index. Tracks how often QC had to fix the AI output, by enterprise, team,
+  user (uploader), QC agent, hero angle (frame 1), image category and vehicle type; Daily (28 days) / Weekly (13) /
+  Monthly (MTD + 2-3 whole months); KPI tiles vs the previous period, trend, breakdown tables (click a row to filter;
+  enterprise -> team -> user), correction reasons, CSV.
+- Definition = Metabase dashboard 1711 card 11925: QC'd = qc_inprogress -> qc_done images (first QC done, IST day);
+  AI accuracy = 1 - (QC-tool fixed + manual re-edit) / QC'd; After QC tool = 1 - manual / QC'd. Checked 2026-11-26:
+  weekly 86-88.6% / 99.0-99.3%, same as the card (the card buckets by image created week, Sunday weeks).
+- Data: `sql/ai_accuracy/images.sql`, run ONE IST WEEK AT A TIME (13 chunks) only when someone opens the page: this
+  week (and last week until Tuesday) at most hourly, older weeks at most daily, one query at a time, a failed week not
+  retried for 10 min. ~1.5 GB / ~5.7 GB read / ~2.4 s per week; Query Doctor pass as spyne_delivery_prod_account.
+  `image_reedit` (sorted by id, no prunable time column) is bounded by an id found by binary search on id
+  (`reeditIdAt`, one granule per probe, cached); `dealerVinMapping` to 90 days. Runs with `final = 0` (the login's
+  default is final = 1; the SQL de-duplicates with argMax). Rows are kept dictionary-encoded in typed arrays (~170 MB
+  RSS for 13 weeks) and aggregated per request in JS (~0.2 s). `/ai-accuracy-images/api/data?grain=&ent=&team=&usr=&qcu=&cat=&hero=&vt=`,
+  `/ai-accuracy-images/api/status`. After a deploy the first view starts the load (~2-3 min for all 13 weeks; the page
+  shows progress and polls).
+- If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
+
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
 
 - **Report:** `keka_report.js`, page `tools/keka_report.html` at `/qc_team_performance/keka-report` (read-only, QC list).
