@@ -218,6 +218,8 @@
   .ht .hr .g { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); min-width: 64px; text-align: right; }
   .ht .more { padding: 6px 12px; font-size: 11.5px; color: var(--muted); }
   .pagetabs button { padding: 7px 14px; font-size: 13px; font-weight: 600; }
+  .multi { display: none; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+  .multi input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
   .cohorts { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 14px 16px 16px; }
   .coh { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
   .coh.good { border-left: 4px solid #1f9d55; } .coh.bad { border-left: 4px solid #d93a33; }
@@ -250,6 +252,7 @@
     <div class="bar">
       <div class="seg pagetabs" id="pageTabs"><button data-p="overview" class="on">Overview</button><button data-p="analytics">Analytics</button></div>
       <div class="seg pagetabs" id="levelSw" title="Image = every image counts; VIN = a VIN counts as accurate only when none of its images needed a fix"><button data-l="image" class="on">Image</button><button data-l="vin">VIN</button></div>
+      <label class="multi" id="multiWrap" title="Accounts that send one image per VIN pass or fail on that one image and lift the VIN pass rate"><input type="checkbox" id="multiChk" checked> Hide single-image VINs</label>
       <span class="vsep"></span>
       <button class="dbtn" id="dateBtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span id="dateLbl">Last 30 days</span><span class="car">▾</span></button>
       <span class="cmp" id="cmpLbl"></span>
@@ -299,7 +302,7 @@
     <div class="tabs" id="tabs">
       <button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button>
       <button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="cat">Image category</button>
-      <button data-d="tag">Sub-ROI</button><button data-d="ab">Angle</button><button data-d="vt">Vehicle type</button><button data-d="vin">VIN</button>
+      <button data-d="tag">Sub-ROI</button><button data-d="ab">Angle</button><button data-d="vt">Vehicle type</button><button data-d="nb">Images per VIN</button><button data-d="vin">VIN</button>
     </div>
     <div class="tbl" id="tbl"></div>
   </div>
@@ -357,7 +360,7 @@
       <b>User</b> = the account that uploaded the images; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
-      <b>VIN view</b> (switch at the top): a VIN <b>passes</b> only when every one of its images went through QC with no QC-tool fix and no manual re-edit; if a single image was touched, the whole VIN fails. <b>VIN pass rate</b> = passed VINs ÷ VINs QC'd. Failed VINs are split into <b>QC tool only</b> (some image fixed in the QC tool, none re-edited) and <b>manual re-edit</b> (any image re-edited). Category, sub-ROI and angle don't apply to whole VINs.
+      <b>VIN view</b> (switch at the top): a VIN <b>passes</b> only when every one of its images went through QC with no QC-tool fix and no manual re-edit, and (sequencing on) no image was reordered by QC; if a single image was touched or reordered, the whole VIN fails. <b>VIN pass rate</b> = passed VINs ÷ VINs QC'd. Failed VINs are split into <b>QC tool or sequencing</b> (some image fixed in the QC tool, or only a sequencing error; none re-edited) and <b>manual re-edit</b> (any image re-edited). Category, sub-ROI and angle don't apply to whole VINs. <b>Hide single-image VINs</b> (on by default) leaves out VINs with only one image QC'd — accounts that send one image per VIN would otherwise lift the pass rate; <b>Images per VIN</b> shows the pass rate by 1 / 2–5 / 6–20 / 21+ images.
       <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
       <span id="vtNote"></span>
     </div>
@@ -368,13 +371,13 @@
 (function () {
   'use strict';
   var BASE = '/ai-accuracy-images';
-  var DIM_LABEL = { ent: 'Enterprise', team: 'Rooftop', usr: 'User', qcu: 'QC agent', region: 'Region', seg: 'Segment', arr: 'ARR band', src: 'Source', cat: 'Image category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type', vin: 'VIN' };
+  var DIM_LABEL = { ent: 'Enterprise', team: 'Rooftop', usr: 'User', qcu: 'QC agent', region: 'Region', seg: 'Segment', arr: 'ARR band', src: 'Source', cat: 'Image category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type', nb: 'Images per VIN', vin: 'VIN' };
   var CHIPS = [['ent', 'Enterprise'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type']];
   var DRILL = ['team', 'usr'];   // QC agents are not shown on this page (user, 2026-11-26)
   var NEXT_TAB = { ent: 'team', team: 'usr' };
   var DAYMS = 86400000;
   var st = { preset: 'last30', from: null, to: null, grain: '', tab: 'ent', f: {}, fname: {}, sort: { k: 'v', dir: -1 }, rsort: { k: 'n', dir: -1 }, movDim: 'ent', vsort: null };
-  st.level = 'image';
+  st.level = 'image'; st.multi = true;   // VIN view hides single-image VINs by default
   function UN() { return st.level === 'vin' ? 'VINs' : 'images'; }
   function UNC() { return st.level === 'vin' ? 'VINs' : 'Images'; }
   var data = null, pollT = null, reqSeq = 0, vinData = null, vinKey = '', vinErr = '', vinLoading = false;
@@ -424,6 +427,7 @@
     if (h.get('t')) st.tab = h.get('t');
     if (h.get('pg')) st.page = h.get('pg');
     if (h.get('lv') === 'vin') st.level = 'vin';
+    if (h.get('m1') === '0') st.multi = false;
     CHIPS.map(function (c) { return c[0]; }).concat(DRILL).forEach(function (k) { if (h.get(k)) st.f[k] = h.get(k).split('|'); if (h.get(k + 'N')) st.fname[k] = h.get(k + 'N'); });
   }
   function writeHash() {
@@ -433,12 +437,13 @@
     h.set('t', st.tab);
     if (st.page === 'analytics') h.set('pg', 'analytics');
     if (st.level === 'vin') h.set('lv', 'vin');
+    if (st.level === 'vin' && !st.multi) h.set('m1', '0');
     Object.keys(st.f).forEach(function (k) { if (st.f[k] && st.f[k].length) { h.set(k, st.f[k].join('|')); if (st.fname[k]) h.set(k + 'N', st.fname[k]); } });
     history.replaceState(null, '', '#' + h.toString());
   }
   function qs() {
     var r = curRange(), p = new URLSearchParams({ from: r[0], to: r[1] });
-    if (st.level === 'vin') p.set('level', 'vin');
+    if (st.level === 'vin') { p.set('level', 'vin'); if (st.multi) p.set('multi', '1'); }
     if (st.grain) p.set('grain', st.grain);
     Object.keys(st.f).forEach(function (k) { if (st.f[k] && st.f[k].length) p.set(k, st.f[k].join(',')); });
     return p.toString();
@@ -634,7 +639,7 @@
       { l: st.level === 'vin' ? 'VIN pass rate · all images untouched' : 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
       st.level === 'vin' ? null : { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
       { l: UNC() + " QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
-      { l: st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      { l: st.level === 'vin' ? 'Failed – QC tool or sequencing' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + (st.level === 'vin' && data.seqOnly && data.seqOnly[0] ? ' · ' + fmtN(data.seqOnly[0]) + ' sequencing only' : '') + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
       { l: st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' ' + UN() + '</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
       ,
       (function () { var S = data.seq || { tot: [0, 0, 0, 0, 0, 0], trend: [] }, sn = S.tot[0], sf = S.tot[1], pn = S.tot[3], pf = S.tot[4];
@@ -647,6 +652,7 @@
       var fl = c.v ? (c.q + c.m) / c.v : null, pfl = hasP ? (p.q + p.m) / p.v : null;
       k.splice(2, 0, { l: 'Failed VINs · any image fixed', v: fl == null ? '–' : pct(fl), d: deltaHtml(fl, pfl, false) + '<span class="muted">' + fmtN(c.q + c.m) + ' VINs</span>', s: spark(tr(function (v, q, m) { return v ? (q + m) / v : null; }), 'var(--bad)') });
     }
+    if (st.level === 'vin') k[0].l = 'VIN pass rate · all images untouched' + (st.multi ? ' · 2+ images' : '');
     $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi' + (x.hero ? ' hero' : '') + '"><div class="l">' + x.l + '</div><div class="v">' + x.v + '</div><div class="d">' + x.d + '</div>' + x.s + '</div>'; }).join('');
   }
 
@@ -659,7 +665,7 @@
     each('button', $('grain'), function (b) { b.classList.toggle('on', b.dataset.g === data.grain); });
     var B = data.buckets.length, svg = $('trend'), W = svg.clientWidth || 900, H = 250, padL = 44, padR = 124, padT = 14, padB = 26;
     var pts = data.buckets.map(function (b, i) { var v = data.trend[i * 3], q = data.trend[i * 3 + 1], m = data.trend[i * 3 + 2]; return { b: b, a: acc(v, q, m), p: post(v, m), v: v, q: q, m: m }; });
-    var vals = []; pts.forEach(function (x) { if (x.a != null) vals.push(x.a, x.p); });
+    var vals = []; pts.forEach(function (x) { if (x.a != null) { vals.push(x.a); if (st.level !== 'vin') vals.push(x.p); } });   // VIN view: only the pass-rate line
     $('trendHint').textContent = 'by ' + data.grain;
     if (!vals.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">No images QC\'d in this selection</text>'; $('vol').innerHTML = ''; return; }
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
@@ -812,7 +818,7 @@
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
       + '<th data-k="a">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
       + (st.level === 'vin' ? '' : '<th data-k="b">After QC tool' + arrow('b') + '</th>')
-      + '<th data-k="qp">' + (st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool') + arrow('qp') + '</th><th data-k="mp">' + (st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit') + arrow('mp') + '</th>';
+      + '<th data-k="qp">' + (st.level === 'vin' ? 'Failed – QC tool or sequencing' : 'Fixed in QC tool') + arrow('qp') + '</th><th data-k="mp">' + (st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit') + arrow('mp') + '</th>';
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
@@ -954,6 +960,10 @@
   function applyLevelUi() {
     var vin = st.level === 'vin';
     $('minLbl').textContent = vin ? 'Min VINs' : 'Min images';
+    $('multiWrap').style.display = vin ? 'inline-flex' : 'none';
+    $('multiChk').checked = st.multi;
+    each('#tabs button', document, function (b) { if (b.dataset.d === 'nb') b.style.display = vin ? '' : 'none'; });
+    if (!vin && st.tab === 'nb') st.tab = 'ent';
     each('button', $('levelSw'), function (b) { b.classList.toggle('on', b.dataset.l === st.level); });
     var wheelCard = $('wheel').closest('.card'); if (wheelCard) wheelCard.style.display = vin ? 'none' : '';
     var row = $('wheel').closest('.row'); if (row) row.classList.toggle('r21', !vin);
@@ -961,6 +971,7 @@
     if (vin && IMG_ONLY_CHIPS[st.tab]) st.tab = 'ent';
     var k0 = $('kpis'); if (k0) k0.dataset.level = st.level;
   }
+  $('multiChk').onchange = function () { st.multi = this.checked; cohData = null; reload(); };
   $('levelSw').onclick = function (e) {
     var l = e.target.dataset.l; if (!l || l === st.level) return;
     st.level = l;

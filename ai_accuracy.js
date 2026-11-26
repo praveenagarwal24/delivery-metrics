@@ -42,7 +42,7 @@ function makeDict(max) { return { map: new Map([['', 0]]), list: [''], max: max 
 // ids -> Uint16 codes (0 = '' / overflow); VIN patterns -> Int32 (can exceed 65k); labels -> Uint8
 const D = {
   ent: makeDict(65535), team: makeDict(65535), user: makeDict(65535), reason: makeDict(65535), pat: makeDict(2e9),
-  cat: makeDict(255), tag: makeDict(255), ab: makeDict(255), src: makeDict(255), vt: makeDict(255)
+  cat: makeDict(255), tag: makeDict(255), ab: makeDict(255), src: makeDict(255), vt: makeDict(255), nb: makeDict(255)
 };
 function code(d, s) {
   s = s == null ? '' : String(s);
@@ -183,7 +183,7 @@ const F_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint1
 const S_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
   n: Uint16Array, fail: Uint16Array };
 const V_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
-  v: Uint16Array, q: Uint16Array, m: Uint16Array };
+  v: Uint16Array, q: Uint16Array, m: Uint16Array, sf: Uint16Array, nb: Uint8Array };   // nb = images-per-VIN band   // sf = VINs failed only on sequencing (no image fix)
 const R_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, cat: Uint8Array, tag: Uint8Array, ab: Uint8Array, src: Uint8Array,
   pat: Int32Array, dbvt: Uint8Array, act: Uint8Array, reason: Uint16Array, c: Uint16Array };
 function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
@@ -200,7 +200,7 @@ async function loadChunk(config, live, sql) {
   let I = null;
   await live.streamClickHouse(config, sql, function (names) {
     I = {}; names.forEach(function (n, i) { I[n] = i; });
-    ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual']
+    ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual', 'seqf']
       .forEach(function (n) { if (I[n] === undefined) throw new Error('chunk SQL lost column ' + n); });
   }, function (f) {
     if (f[I.kind] === 'v') {   // VIN level: VINs / VINs QC-tool fixed / VINs with manual re-edit
@@ -208,7 +208,7 @@ async function loadChunk(config, live, sql) {
       vc.usr.push(code(D.user, f[I.usr])); vc.qcu.push(code(D.user, f[I.qcu])); vc.src.push(code(D.src, f[I.src]));
       const vp = f[I.pat]; vc.pat.push(vp ? code(D.pat, vp) : 0); if (vp) pats.add(vp);
       const vdb = normVt(f[I.dbvt]); vc.dbvt.push(vdb ? code(D.vt, vdb) : 0);
-      vc.v.push(u16(f[I.verified])); vc.q.push(u16(f[I.qc_corr])); vc.m.push(u16(f[I.manual]));
+      vc.v.push(u16(f[I.verified])); vc.q.push(u16(f[I.qc_corr])); vc.m.push(u16(f[I.manual])); vc.sf.push(u16(f[I.seqf])); vc.nb.push(code(D.nb, f[I.ab]));
       return;
     }
     if (f[I.kind] === 's') {   // sequencing: VINs (sequencing on) and VINs reordered by QC, per day x ent x team x user x QC agent x source x vehicle
@@ -243,8 +243,8 @@ async function loadChunk(config, live, sql) {
 // merges rows that became identical.
 const U16_KEYS = { d: 1, ent: 1, team: 1, usr: 1, qcu: 1, reason: 1 };
 function collapseOne(o, kind) {
-  const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : (kind === 's' || kind === 'v') ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
-  const sums = (kind === 'f' || kind === 'v') ? ['v', 'q', 'm'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
+  const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : kind === 'v' ? ['d', 'ent', 'team', 'usr', 'qcu', 'src', 'nb'] : kind === 's' ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
+  const sums = kind === 'f' ? ['v', 'q', 'm'] : kind === 'v' ? ['v', 'q', 'm', 'sf'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
   const idx = new Map(), out = {};
   keys.concat(['vt', 'vs']).forEach(function (k) { out[k] = new Col(U16_KEYS[k] ? Uint16Array : Uint8Array); });
   sums.forEach(function (k) { out[k] = new Col(Uint16Array); });
@@ -583,7 +583,7 @@ function ctCode(cat, tag) { const k = cat * 256 + tag; let c = ctIdx[k]; if (c <
 NOCT = ctCode(0, 0);
 
 /* ---------- aggregation ---------- */
-const DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'arr', 'src', 'cat', 'tag', 'ab', 'vt'];
+const DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'arr', 'src', 'cat', 'tag', 'ab', 'vt', 'nb'];
 let dataVer = 0, lookVer = 0;
 
 function parseList(v) { return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
@@ -591,7 +591,7 @@ function parseFilter(q) {
   const set = function (d, v) { const a = parseList(v); if (!a.length) return null; const s = new Set(); a.forEach(function (x) { const c = d.map.get(x); s.add(c === undefined ? -1 : c); }); return s; };
   const arr = parseList(q.arr);
   return { ent: set(D.ent, q.ent), team: set(D.team, q.team), usr: set(D.user, q.usr), qcu: set(D.user, q.qcu), cat: set(D.cat, q.cat), tag: set(D.tag, q.tag),
-    ab: set(D.ab, q.ab), src: set(D.src, q.src), vt: set(D.vt, q.vt), region: set(SMALL.region, q.region), seg: set(SMALL.seg, q.seg),
+    ab: set(D.ab, q.ab), src: set(D.src, q.src), vt: set(D.vt, q.vt), nb: set(D.nb, q.nb), region: set(SMALL.region, q.region), seg: set(SMALL.seg, q.seg),
     arr: arr.length ? new Set(arr.map(function (x) { return ARR_BANDS.indexOf(x); })) : null };
 }
 
@@ -626,8 +626,8 @@ const aggCache = new Map();
 // Builds the page's numbers for a range + filters. Async: yields to the event loop after every week, so /health and
 // other requests are served while a big range is added up (a blocked loop got the task restarted, 2026-11-26).
 async function aggregate(q) {
-  const vinLevel = q.level === 'vin';
-  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const vinLevel = q.level === 'vin', multiOnly = vinLevel && q.multi === '1', single = D.nb.map.get('1');
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.multi, q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
   const hit = aggCache.get(ckey);
   if (hit) return hit;
   const today = istDayNum(Date.now()), held = firstDay();
@@ -651,11 +651,11 @@ async function aggregate(q) {
   const flt = parseFilter(q);
   const cc = codeCaches();
   const W = 6 + NB * 3;                          // per row: cur v,q,m, prev v,q,m, last NB buckets v,q,m
-  const trend = new Float64Array(B * 3), tot = new Float64Array(6), vsrc = new Float64Array(4);
+  const trend = new Float64Array(B * 3), tot = new Float64Array(6), vsrc = new Float64Array(4), seqOnly = [0, 0];
   const acc = {
     ent: new Acc(D.ent.list.length, W), team: new Acc(D.team.list.length, W), usr: new Acc(D.user.list.length, W), qcu: new Acc(D.user.list.length, W),
     region: new Acc(256, W), seg: new Acc(256, W), arr: new Acc(ARR_BANDS.length, W), src: new Acc(256, W), cat: new Acc(256, W),
-    tag: new Acc(65536, W), ab: new Acc(256, W), vt: new Acc(256, W)
+    tag: new Acc(65536, W), ab: new Acc(256, W), vt: new Acc(256, W), nb: new Acc(256, W)
   };
   const vtSrc = new Float64Array(256 * 4);       // vt -> images by type source [Internet, Spyne, not found, pending]
   const teamEnt = new Int32Array(D.team.list.length + 1).fill(-1), usrMeta = new Int32Array((D.user.list.length + 1) * 2).fill(-1);
@@ -675,6 +675,8 @@ async function aggregate(q) {
         const s = slot[dd]; if (s < 0) continue;
         const ent = o.ent[i], team = o.team[i];
         if (!isLive(cc, team, ent)) continue;   // Live / Onboarding accounts only
+        if (o.nb && multiOnly && o.nb[i] === single) continue;   // VIN view: hide single-image VINs
+        if (o.nb && flt.nb && !flt.nb.has(o.nb[i])) continue;
         if (flt.ent && !flt.ent.has(ent)) continue;
         if (flt.team && !flt.team.has(team)) continue;
         if (isF && flt.usr && !flt.usr.has(o.usr[i])) continue;
@@ -700,13 +702,16 @@ async function aggregate(q) {
           a[s] += o.c[i]; if (bi >= 0) a[2 + bi] += o.c[i];
           continue;
         }
-        const v = o.v[i], qq = o.q[i], m = o.m[i], w = s * 3;
+        const sfv = o.sf ? o.sf[i] : 0;   // VIN level: failed only on sequencing -> counted with the QC-tool failures
+        const v = o.v[i], qq = o.q[i] + sfv, m = o.m[i], w = s * 3;
+        if (sfv) seqOnly[s] += sfv;
         tot[w] += v; tot[w + 1] += qq; tot[w + 2] += m;
         if (bi0 >= 0) { trend[bi0 * 3] += v; trend[bi0 * 3 + 1] += qq; trend[bi0 * 3 + 2] += m; }
         if (s === 0) { const vs = o.vs ? o.vs[i] : vsOf(o.pat[i], o.dbvt[i]); vsrc[vs] += v; vtSrc[vt * 4 + vs] += v; }
         acc.ent.add(ent, w, v, qq, m, bi); acc.team.add(team, w, v, qq, m, bi); acc.usr.add(o.usr[i], w, v, qq, m, bi); acc.qcu.add(o.qcu[i], w, v, qq, m, bi);
         acc.region.add(reg, w, v, qq, m, bi); acc.seg.add(seg, w, v, qq, m, bi); acc.arr.add(ab, w, v, qq, m, bi);
         acc.src.add(o.src[i], w, v, qq, m, bi); acc.vt.add(vt, w, v, qq, m, bi);
+        if (o.nb) acc.nb.add(o.nb[i], w, v, qq, m, bi);
         if (hasImg) { acc.cat.add(o.cat[i], w, v, qq, m, bi); acc.tag.add(ctCode(o.cat[i], o.tag[i]), w, v, qq, m, bi); acc.ab.add(o.ab[i], w, v, qq, m, bi); }
         if (teamEnt[team] < 0) teamEnt[team] = ent;
         if (usrMeta[o.usr[i] * 2] < 0) { usrMeta[o.usr[i] * 2] = ent; usrMeta[o.usr[i] * 2 + 1] = team; }
@@ -762,6 +767,7 @@ async function aggregate(q) {
       else if (k === 'arr') { id = ARR_BANDS[key]; name = id; }
       else if (k === 'tag') { const ck = ctList[key], ct = D.cat.list[Math.floor(ck / 256)], tg = D.tag.list[ck % 256]; id = tg; name = tg; sub = ct; }
       else if (k === 'ab') { id = D.ab.list[key]; name = abLabel(id); }
+      else if (k === 'nb') { id = D.nb.list[key]; name = id === '1' ? '1 image' : id + ' images'; }
       else { id = D[k].list[key]; name = id || '(none)'; }
       const row = { id: id, name: name, sub: sub, p: A.row(key) };
       if (arr !== undefined) row.arr = arr;
@@ -770,6 +776,7 @@ async function aggregate(q) {
     });
     if (k === 'ab') out.sort(function (x, y) { return AB_ORDER.indexOf(x.id) - AB_ORDER.indexOf(y.id); });
     if (k === 'arr') out.sort(function (x, y) { return ARR_BANDS.indexOf(x.id) - ARR_BANDS.indexOf(y.id); });
+    if (k === 'nb') out.sort(function (x, y) { return ['1', '2-5', '6-20', '21+'].indexOf(x.id) - ['1', '2-5', '6-20', '21+'].indexOf(y.id); });
     return out;
   };
   const dimsOut = {}; DIMS.forEach(function (k) { dimsOut[k] = rowsOf(k); });
@@ -781,7 +788,7 @@ async function aggregate(q) {
     grain: grain,
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
-    level: vinLevel ? 'vin' : 'image',
+    level: vinLevel ? 'vin' : 'image', seqOnly: seqOnly,
     tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
     vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
     // sequencing: tot = [VINs, reordered, -, prev VINs, prev reordered, -]; trend per bucket [VINs, reordered, -]
@@ -801,8 +808,8 @@ const COH_DIMS = ['src', 'region', 'seg', 'arr', 'cat', 'tag', 'ab', 'vt'];
 const COH_LABEL = { src: 'Source', region: 'Region', seg: 'Segment', arr: 'ARR', cat: 'Category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type' };
 const cohCache = new Map();
 async function cohorts(q) {
-  const vinLevel = q.level === 'vin';
-  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.from, q.to, q.ent, q.team, q.usr, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const vinLevel = q.level === 'vin', multiOnly = vinLevel && q.multi === '1', single = D.nb.map.get('1');
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.multi, q.from, q.to, q.ent, q.team, q.usr, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
   if (cohCache.has(ckey)) return cohCache.get(ckey);
   const today = istDayNum(Date.now()), held = firstDay();
   let from = q.from ? dayNumOf(q.from) : today - 29, to = q.to ? dayNumOf(q.to) : today;
@@ -832,6 +839,7 @@ async function cohorts(q) {
         const s = slot[dd]; if (s < 0) continue;
         const ent = o.ent[i], team = o.team[i];
         if (!isLive(cc, team, ent)) continue;   // Live / Onboarding accounts only
+        if (o.nb && multiOnly && o.nb[i] === single) continue;
         if (flt.ent && !flt.ent.has(ent)) continue;
         if (flt.team && !flt.team.has(team)) continue;
         if (isF && flt.usr && !flt.usr.has(o.usr[i])) continue;
@@ -847,8 +855,9 @@ async function cohorts(q) {
         const k = keyOf(o, i, vt, reg, seg, ab);
         if (isF) {
           let a = cube.get(k); if (!a) { a = new Float64Array(6); cube.set(k, a); }
-          const w = s * 3; a[w] += o.v[i]; a[w + 1] += o.q[i]; a[w + 2] += o.m[i];
-          if (s === 0) { tv += o.v[i]; tq += o.q[i]; tm += o.m[i]; }
+          const qx = o.q[i] + (o.sf ? o.sf[i] : 0);
+          const w = s * 3; a[w] += o.v[i]; a[w + 1] += qx; a[w + 2] += o.m[i];
+          if (s === 0) { tv += o.v[i]; tq += qx; tm += o.m[i]; }
         } else if (s === 0) {
           let r = rcube.get(k); if (!r) { r = new Map(); rcube.set(k, r); }
           const rk = o.act[i] * 1e6 + o.reason[i]; r.set(rk, (r.get(rk) || 0) + o.c[i]);
