@@ -106,12 +106,14 @@ select.cell-sel{font-weight:600;border-radius:999px;padding:2px 8px;border:1px s
 select.s-full{background:var(--gbg);color:var(--g)}select.s-half{background:var(--abg);color:var(--a)}select.s-leave{background:var(--bbg);color:var(--b)}
 select.s-absent{background:var(--rbg);color:var(--r)}select.s-holiday{background:var(--pbg);color:var(--p)}select.s-weekoff{background:var(--nbg);color:var(--n)}
 select.cell-sel option{background:var(--card);color:var(--ink)}
-.bellw{position:relative}
+.bellw{position:relative;z-index:45}
 .bell{position:relative;background:transparent;border:1px solid var(--line);color:var(--ink);min-height:34px;padding:4px 10px;font-weight:500}
 .bell svg{width:17px;height:17px;vertical-align:-3px}
 .bell .bd{position:absolute;top:-7px;right:-7px;background:var(--r);color:#fff;border-radius:999px;font-size:11px;font-weight:700;min-width:19px;height:19px;line-height:19px;padding:0 5px;text-align:center}
-.npanel{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);z-index:30;padding:10px;display:flex;flex-direction:column;gap:6px}
-.npanel h4{margin:2px 4px 4px;font-size:13px}
+.npanel{position:absolute;right:0;top:calc(100% + 8px);width:min(380px,calc(100vw - 32px));max-height:min(560px,70vh);overflow:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px color-mix(in srgb,#000 22%,transparent);padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
+.npanel h4{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 -10px;padding:10px 14px 8px;background:var(--card);border-bottom:1px solid var(--line);font-size:13px}
+.npanel h4+*{margin-top:4px}
+.npanel h4 .hc{color:var(--mut);font-weight:600;font-size:12px;white-space:nowrap}
 .nitem{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;background:var(--rbg);color:var(--r);border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:auto;width:100%}
 .nitem b{color:var(--ink)}.nitem .nc{font-weight:700;white-space:nowrap}
 .nitem .nt{grid-column:1 / -1;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -670,15 +672,15 @@ function csv() {
 function loadPending() {
   api('/api/pending').then(function (j) {
     S.pend = j.days || []; S.kpend = j.keka || [];
-    var tot = S.pend.reduce(function (s, d) { return s + d.count; }, 0) + S.kpend.reduce(function (s, d) { return s + d.count; }, 0);
+    var pTot = S.pend.reduce(function (s, d) { return s + d.count; }, 0), kTot = S.kpend.reduce(function (s, d) { return s + d.count; }, 0), tot = pTot + kTot;
     $('bellw').hidden = false; $('npanel').hidden = true;
     $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
-    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '</h4>'
+    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '<span class="hc">' + pTot + ' rows</span></h4>'
       + (S.pend.length ? S.pend.map(function (d) {
         return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</span>'
           + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
       }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>')
-      + '<h4 style="margin-top:8px">' + (isMgr() ? 'Status does not match Keka (all)' : 'Your people: status does not match Keka') + '</h4>'
+      + '<h4>' + (isMgr() ? 'Status does not match Keka (all)' : 'Your people: status does not match Keka') + '<span class="hc">' + kTot + ' rows</span></h4>'
       + (S.kpend.length ? S.kpend.map(function (d) {
         return '<button type="button" class="nitem nk" data-kd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">⚠ ' + d.count + ' not matching</span>'
           + '<span class="nt" title="' + esc(d.names.join(', ')) + '">' + esc(d.names.join(', ')) + (d.count > d.names.length ? ' …' : '') + '</span></button>';
