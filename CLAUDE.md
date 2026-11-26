@@ -438,6 +438,21 @@ Spyne Delivery Metrics dashboard.
   sequence_object.is_active (live Mongo mirror). Week of 16 Nov: 84,124 VINs, 46 reordered by QC = 99.95%. Adds ~0.6 GB to
   the week query (~2.3 GB). KPI card + "Sequencing accuracy" section + Area health tile; category / sub-ROI / angle filters
   don't apply to it.
+- **No QC agent level on the page** (user, 2026-11-26): no QC-agent tab, filter, mover or health tile. The server still
+  carries `qcu` (unused by the page).
+- **2026-11-26 (later)**: Area health removed (user); Sequencing accuracy moved below Breakdown. Page tabs **Overview** /
+  **Analytics** (`#pg=analytics`). Analytics = `GET /api/cohorts` (`cohorts()`): rolls the range + filters into a cube over
+  8 criteria (source, region, segment, ARR band, category, sub-ROI, angle, vehicle type), scores every 2- and 3-criteria
+  combination (min 1,000 images or 0.5%), returns up to 10 cohorts at >= 95% AI accuracy (score = images x lift, triples
+  x1.15) and 8 at >= 3 pp below average (score = pp of overall accuracy they cost); no parent/child of a pick, a value (a
+  sub-ROI counts as its category) in at most 2 picks, the same criteria types at most twice; top 2 correction reasons each.
+  ~0.4 s for 30 days, cached.
+- **Live / Onboarding only** (user, 2026-11-26): every number (overview, sequencing, cohorts, VIN list) counts only rooftops
+  whose Studio AI product-line stage (aggregated_product_line_details) is Live or Onboarding; no Studio AI row -> the rooftop's
+  own stage (enterprise_team_details), else the enterprise's (enterprise_details). Stages / ARR / names re-read daily.
+- **Warm-up**: the server loads the data once ~30 s after it starts (every deploy restarts it and empties memory — e.g.
+  another PR's deploy), so the first visitor doesn't wait. One load per start, not a timer. Filters never re-read
+  ClickHouse: answers are computed in memory (and cached in the browser per filter set).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
