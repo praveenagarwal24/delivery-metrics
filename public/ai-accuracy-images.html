@@ -232,6 +232,8 @@
   .bblegend { display: flex; flex-wrap: wrap; gap: 14px; padding: 6px 16px 2px; font-size: 12px; color: var(--ink-2); }
   .bblegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   #bbTip { min-width: 220px; }
+  .bbsep { width: 1px; align-self: stretch; background: var(--line); margin: 3px 4px; }
+  .seg button:disabled { opacity: .35; cursor: default; }
   .cohorts { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 14px 16px 16px; }
   .coh { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
   .coh.good { border-left: 4px solid #1f9d55; } .coh.bad { border-left: 4px solid #d93a33; }
@@ -356,7 +358,7 @@
       </div>
       <div class="bbwrap"><svg id="bubble" height="520"></svg><div class="tip" id="bbTip"></div></div>
       <div class="bblegend" id="bbLegend"></div>
-      <div class="foot">X axis is always AI accuracy (no fix needed) — VIN pass rate in the VIN view. Dashed lines: the average of this view and the 95% target.
+      <div class="foot">X axis is always AI accuracy (no fix needed) — VIN pass rate in the VIN view. Y axis: pick a dimension (one row per value, each bubble = the bubble type inside that row, black tick = the row's average) or a measure. Dashed lines: the average of this view and the 95% target.
         Colour = change against the previous period. Follows the date range and every filter above. Click a bubble to filter the Overview to it.</div>
     </div>
   </div>
@@ -1002,12 +1004,17 @@
   }
   $('pageTabs').onclick = function (e) { var p = e.target.dataset.p; if (p) showPage(p); };
   /* ---------- Analytics: bubble chart (X = AI accuracy; Y, size and bubble type chosen on the page) ---------- */
-  var BB = { dim: 'ent', y: 'vol', s: 'vol', min: 100 };
+  // Y can be a dimension (same list as "Each bubble": one row per Y value, bubbles = bubble value x Y value, from
+  // /api/data?pa=&pb=) or a measure (one bubble per value, from the page's own data).
+  var BB = { dim: 'ent', y: 'src', s: 'vol', min: 100 };
   var BB_DIMS = [['ent', 'Enterprise'], ['team', 'Rooftop'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band']];
-  function bbHasArr() { return BB.dim === 'ent' || BB.dim === 'team'; }
-  function bbY() {
+  var IMG_ONLY = { cat: 1, tag: 1, ab: 1 };   // no category / sub-ROI / angle in the VIN view
+  function bbIsDim(k) { return BB_DIMS.some(function (d) { return d[0] === k; }); }
+  function bbHasArr() { return !bbIsDim(BB.y) && (BB.dim === 'ent' || BB.dim === 'team'); }
+  function bbDims() { return BB_DIMS.filter(function (d) { return st.level !== 'vin' || !IMG_ONLY[d[0]]; }); }
+  function bbMeasures() {
     return [['vol', UNC() + " QC'd", 'log'], ['qc', st.level === 'vin' ? 'Failed – QC tool %' : 'Fixed in QC tool %', 'pct'], ['man', st.level === 'vin' ? 'Failed – manual %' : 'Manual re-edit %', 'pct'],
-      ['chg', 'Change vs previous (pp)', 'pp'], ['arr', 'ARR ($)', 'log']].filter(function (o) { return o[0] !== 'arr' || bbHasArr(); });
+      ['chg', 'Change vs previous (pp)', 'pp'], ['arr', 'ARR ($)', 'log']].filter(function (o) { return o[0] !== 'arr' || (BB.dim === 'ent' || BB.dim === 'team'); });
   }
   function bbS() {
     return [['vol', UNC() + " QC'd"], ['man', 'Manual re-edits'], ['qc', 'QC tool fixes'], ['arr', 'ARR']].filter(function (o) { return o[0] !== 'arr' || bbHasArr(); });
@@ -1029,111 +1036,209 @@
     if (c <= -1) return ['var(--bad)', 'down 1 pp or more'];
     return ['var(--s1)', 'within ±1 pp'];
   }
-  function segBtns(id, list, cur, on) {
-    $(id).innerHTML = list.map(function (o) { return '<button data-k="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' class="on"' : '') + '>' + esc(o[1]) + '</button>'; }).join('');
-    $(id).onclick = function (e) { var b = e.target.closest('button'); if (b) on(b.dataset.k); };
+  function segBtns(id, list, cur, on, disabled) {
+    $(id).innerHTML = list.map(function (o) {
+      if (o === '|') return '<span class="bbsep"></span>';
+      var off = disabled && disabled(o[0]);
+      return '<button data-k="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' class="on"' : '') + (off ? ' disabled title="Same as Each bubble"' : '') + '>' + esc(o[1]) + '</button>';
+    }).join('');
+    $(id).onclick = function (e) { var b = e.target.closest('button'); if (b && !b.disabled) on(b.dataset.k); };
   }
   function niceStep(span, n) { var raw = span / (n || 6), mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag; }
   function shortN(n) { return n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n)); }
-  var bbRows = [];
+  function dimLabel(k) { var d = BB_DIMS.filter(function (x) { return x[0] === k; })[0]; return d ? d[1] : k; }
+
+  var pairCache = {}, pairWant = '', bbRows = [];
+  function pairKey() { return qs() + '&pa=' + BB.dim + '&pb=' + BB.y; }
+  function loadPair() {
+    var key = pairKey();
+    if (pairCache[key] || pairWant === key) return;
+    pairWant = key;
+    fetch(BASE + '/api/data?' + key, { credentials: 'same-origin' }).then(function (r) {
+      if (r.status === 401) { location.reload(); return null; }
+      if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('The server is busy — try again in a few seconds.');
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; });
+    }).then(function (j) {
+      if (!j) return;
+      pairCache[key] = j.pair || { rows: [] };
+      if (pairWant === key) pairWant = '';
+      if (st.page === 'analytics' && pairKey() === key) renderBubble();
+    }).catch(function (e) {
+      if (pairWant === key) pairWant = '';
+      if (st.page === 'analytics' && pairKey() === key) $('bubble').innerHTML = '<text x="20" y="40">' + esc(e.message) + '</text>';
+    });
+  }
+
   function renderBubble() {
     if (!data) return;
-    if (!bbY().some(function (o) { return o[0] === BB.y; })) BB.y = 'vol';
+    var dims = bbDims();
+    if (!dims.some(function (d) { return d[0] === BB.dim; })) BB.dim = 'ent';
+    if (bbIsDim(BB.y) && (BB.y === BB.dim || !dims.some(function (d) { return d[0] === BB.y; }))) BB.y = BB.dim === 'src' ? 'seg' : 'src';
+    if (!bbIsDim(BB.y) && !bbMeasures().some(function (o) { return o[0] === BB.y; })) BB.y = 'vol';
     if (!bbS().some(function (o) { return o[0] === BB.s; })) BB.s = 'vol';
-    segBtns('bbDim', BB_DIMS, BB.dim, function (k) { BB.dim = k; renderBubble(); });
-    segBtns('bbY', bbY(), BB.y, function (k) { BB.y = k; renderBubble(); });
+    segBtns('bbDim', dims, BB.dim, function (k) { BB.dim = k; renderBubble(); });
+    segBtns('bbY', dims.concat(['|'], bbMeasures()), BB.y, function (k) { BB.y = k; renderBubble(); }, function (k) { return k === BB.dim; });
     segBtns('bbS', bbS(), BB.s, function (k) { BB.s = k; renderBubble(); });
     segBtns('bbMin', BB_MIN.map(function (n) { return [n, n ? fmtN(n) + '+' : 'Any']; }), BB.min, function (k) { BB.min = +k; renderBubble(); });
     $('bbMinU').textContent = UN();
-    var yDef = bbY().filter(function (o) { return o[0] === BB.y; })[0], ylog = yDef[2] === 'log';
+    if (bbIsDim(BB.y)) return renderBands();
+    renderMeasure();
+  }
+
+  /* shared drawing helpers */
+  function sizeOf(r) { return BB.s === 'arr' ? (r.arr || 0) : BB.s === 'man' ? r.p[2] : BB.s === 'qc' ? r.p[1] : r.p[0]; }
+  function xScale(xs, avg, padL, W, padR) {
+    // the lowest 3% (tiny outliers far left) are pinned to the left edge so the main spread gets the width
+    var sorted = xs.slice().sort(function (a, b) { return a - b; }), cut = sorted.length >= 30 ? sorted[Math.floor(sorted.length * 0.03)] : sorted[0];
+    var xlo = Math.min(cut, avg), xhi = Math.max.apply(null, xs.concat([avg]));
+    var xstep = niceStep(Math.max(0.02, xhi - xlo), 8);
+    xlo = Math.max(0, Math.floor(xlo / xstep) * xstep); xhi = Math.min(1, Math.ceil(xhi / xstep) * xstep); if (xhi <= xlo) xhi = Math.min(1, xlo + xstep);
+    var pinned = xs.filter(function (v) { return v < xlo; }).length;
+    return { lo: xlo, hi: xhi, step: xstep, pinned: pinned, X: function (v) { return padL + (Math.max(v, xlo) - xlo) / (xhi - xlo) * (W - padL - padR); } };
+  }
+  function xAxis(sx, padT, H, padB, padL, W, padR, avg) {
+    var g = '';
+    for (var xv = sx.lo; xv <= sx.hi + 1e-9; xv += sx.step) g += '<line x1="' + sx.X(xv) + '" x2="' + sx.X(xv) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--line-2)"/><text x="' + sx.X(xv) + '" y="' + (H - padB + 16) + '" text-anchor="middle">' + (xv * 100).toFixed(sx.step < 0.01 ? 1 : 0) + '%</text>';
+    g += '<text x="' + ((padL + W - padR) / 2) + '" y="' + (H - 6) + '" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' →</text>';
+    var ref = function (v, lbl) { if (v < sx.lo || v > sx.hi) return ''; return '<line x1="' + sx.X(v) + '" x2="' + sx.X(v) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--ink-2)" stroke-dasharray="4 4" opacity=".55"/><text x="' + (sx.X(v) + 5) + '" y="' + (padT - 4) + '" style="fill:var(--ink-2)">' + lbl + '</text>'; };
+    if (sx.pinned) g += '<text x="' + (padL + 4) + '" y="' + (H - padB - 6) + '" style="fill:var(--muted)">◀ ' + sx.pinned + ' below ' + Math.round(sx.lo * 100) + '% pinned here</text>';
+    return g + ref(avg, 'avg ' + pct(avg)) + (Math.abs(avg - 0.95) > 0.004 ? ref(0.95, '95% target') : '');
+  }
+  function legend(seen) {
+    var LEG = ['up 1 pp or more', 'within ±1 pp', 'down 1 pp or more', 'new / no previous'];
+    $('bbLegend').innerHTML = LEG.filter(function (k) { return seen[k]; }).map(function (k) { return '<span><i style="background:' + seen[k] + '"></i>' + k + '</span>'; }).join('') +
+      '<span class="muted">colour = AI accuracy change vs previous period · size = ' + esc(bbS().filter(function (o) { return o[0] === BB.s; })[0][1]) + '</span>';
+  }
+  function wireBubbles(svg, W, rows, tipHtml, onPick) {
+    var tip = $('bbTip');
+    each('circle.b', svg, function (el) {
+      var r = rows[+el.dataset.i];
+      el.onmousemove = function (ev) {
+        var box = svg.getBoundingClientRect();
+        tip.style.display = 'block'; tip.innerHTML = tipHtml(r) + '<br><span class="muted">Click to filter the Overview</span>';
+        var lx = ev.clientX - box.left + 16, ly = ev.clientY - box.top + 10;
+        if (lx + 270 > W) lx = ev.clientX - box.left - 280;
+        tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+      };
+      el.onmouseleave = function () { tip.style.display = 'none'; };
+      el.onclick = function () { tip.style.display = 'none'; onPick(r); showPage('overview'); reload(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    });
+  }
+  function pickDim(k, lab) {
+    if (k === 'tag' && lab.sub) { st.f.cat = [lab.sub]; st.fname.cat = lab.sub; }
+    st.f[k] = [lab.id]; st.fname[k] = lab.name;
+  }
+  function accTxt(r) {
+    var ch = bbVal('chg', r), p = r.p;
+    return (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' <b>' + pct(acc(p[0], p[1], p[2])) + '</b>' + (ch == null ? '' : ' <span class="muted">(' + (ch >= 0 ? '+' : '') + ch.toFixed(1) + ' pp)</span>') +
+      '<br><span class="muted">' + fmtN(p[0]) + ' ' + UN() + ' · ' + fmtN(p[1]) + ' QC tool · ' + fmtN(p[2]) + ' manual' + (r.arr ? ' · ARR $' + fmtN(r.arr) : '') + '</span>';
+  }
+
+  /* Y = a dimension: one row per Y value (biggest 30), bubbles = bubble value inside that row */
+  function renderBands() {
+    var P = pairCache[pairKey()], svg = $('bubble');
+    if (!P) { loadPair(); svg.setAttribute('height', 200); svg.innerHTML = '<text x="20" y="40">Adding up ' + esc(dimLabel(BB.dim).toLowerCase()) + ' × ' + esc(dimLabel(BB.y).toLowerCase()) + '…</text>'; $('bbLegend').innerHTML = ''; bbRows = []; return; }
+    var all = P.rows.filter(function (r) { return r.p[0] > 0; });
+    var byY = {}; all.forEach(function (r) { var k = r.b.id + '\u0001' + r.b.name; (byY[k] = byY[k] || { lab: r.b, v: 0, q: 0, m: 0 }); byY[k].v += r.p[0]; byY[k].q += r.p[1]; byY[k].m += r.p[2]; });
+    var bands = Object.keys(byY).map(function (k) { return byY[k]; }).sort(function (a, b) { return b.v - a.v; });
+    var cutBands = bands.length > 30; bands = bands.slice(0, 30);
+    var bi = {}; bands.forEach(function (b, i) { bi[b.lab.id + '\u0001' + b.lab.name] = i; });
+    var rows = all.filter(function (r) { return r.p[0] >= BB.min && bi[r.b.id + '\u0001' + r.b.name] !== undefined; })
+      .map(function (r) { return { a: r.a, b: r.b, p: r.p, arr: r.a.arr, band: bi[r.b.id + '\u0001' + r.b.name] }; })
+      .sort(function (x, y) { return y.p[0] - x.p[0]; });
+    var capped = rows.length > 800; if (capped) rows = rows.slice(0, 800);
+    bbRows = rows;
+    var T = data.tot, avg = acc(T[0], T[1], T[2]);
+    $('bbHint').textContent = fmtN(rows.length) + ' bubbles' + (capped ? ' (biggest 800)' : '') + ' · each bubble = ' + dimLabel(BB.dim).toLowerCase() + ' within a ' + dimLabel(BB.y).toLowerCase() + (cutBands ? ' · top 30 ' + dimLabel(BB.y).toLowerCase() + ' rows' : '') + ' · average ' + pct(avg);
+    var W = svg.clientWidth || 1000, bandH = Math.max(34, Math.min(70, 560 / Math.max(1, bands.length))), padL = 190, padR = 24, padT = 22, padB = 44;
+    var H = padT + padB + bands.length * bandH; svg.setAttribute('height', H);
+    if (!rows.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">Nothing to plot — lower the minimum or widen the filters</text>'; $('bbLegend').innerHTML = ''; return; }
+    var xs = rows.map(function (r) { return acc(r.p[0], r.p[1], r.p[2]); });
+    var bandAcc = bands.map(function (b) { return acc(b.v, b.q, b.m); });
+    var sx = xScale(xs.concat(bandAcc.filter(function (v) { return v != null; })), avg, padL, W, padR);
+    var g = '';
+    bands.forEach(function (b, i) {
+      var y0 = padT + i * bandH, nm = b.lab.name || '(none)'; if (nm.length > 26) nm = nm.slice(0, 25) + '…';
+      if (i % 2 === 0) g += '<rect x="' + padL + '" y="' + y0 + '" width="' + (W - padL - padR) + '" height="' + bandH + '" fill="var(--surface-2)"/>';
+      g += '<text x="' + (padL - 10) + '" y="' + (y0 + bandH / 2 - 1) + '" text-anchor="end" style="fill:var(--ink-2);font-weight:600">' + esc(nm) + '</text>' +
+        '<text x="' + (padL - 10) + '" y="' + (y0 + bandH / 2 + 12) + '" text-anchor="end">' + pct(bandAcc[i]) + ' · ' + shortN(b.v) + '</text>';
+      if (bandAcc[i] != null) g += '<line x1="' + sx.X(bandAcc[i]) + '" x2="' + sx.X(bandAcc[i]) + '" y1="' + (y0 + 4) + '" y2="' + (y0 + bandH - 4) + '" stroke="var(--ink)" stroke-width="2" opacity=".7"/>';
+    });
+    g += xAxis(sx, padT, H, padB, padL, W, padR, avg);
+    var sv = rows.map(sizeOf), smax = Math.max.apply(null, sv) || 1, rMax = Math.max(6, Math.min(bandH / 2 - 2, 22));
+    var R = function (v) { return Math.max(2.5, Math.sqrt(v / smax) * rMax); };
+    var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; }), seen = {};
+    order.forEach(function (i) {
+      var r = rows[i], c = bbColor(r); seen[c[1]] = c[0];
+      var h = 0, s = String(r.a.id); for (var k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) >>> 0;   // steady vertical jitter
+      var cy = padT + r.band * bandH + bandH / 2 + ((h % 1000) / 1000 - 0.5) * (bandH - 2 * R(sv[i]) - 4) * 0.8;
+      g += '<circle class="b" data-i="' + i + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
+    });
+    svg.innerHTML = g;
+    legend(seen);
+    $('bbLegend').innerHTML += '<span class="muted">black tick = the row\'s own average</span>';
+    wireBubbles(svg, W, rows, function (r) { return '<b>' + esc(r.a.name) + '</b>' + (r.a.sub ? ' <span class="muted">· ' + esc(r.a.sub) + '</span>' : '') + '<br><span class="muted">' + esc(dimLabel(BB.y)) + ':</span> ' + esc(r.b.name) + '<br>' + accTxt(r); },
+      function (r) { pickDim(BB.dim, r.a); pickDim(BB.y, r.b); });
+  }
+
+  /* Y = a measure: one bubble per value */
+  function renderMeasure() {
+    var yDef = bbMeasures().filter(function (o) { return o[0] === BB.y; })[0], ylog = yDef[2] === 'log', svg = $('bubble');
     var all = (data.dims[BB.dim] || []).filter(function (r) { return r.p[0] > 0; });
-    var rows = all.filter(function (r) { return r.p[0] >= BB.min && bbVal(BB.y, r) != null && (BB.s !== 'arr' || r.arr > 0); })
-      .sort(function (a, b) { return b.p[0] - a.p[0]; });
+    var rows = all.filter(function (r) { return r.p[0] >= BB.min && bbVal(BB.y, r) != null && (BB.s !== 'arr' || r.arr > 0); }).sort(function (a, b) { return b.p[0] - a.p[0]; });
     var capped = rows.length > 400; if (capped) rows = rows.slice(0, 400);
     bbRows = rows;
     var T = data.tot, avg = acc(T[0], T[1], T[2]);
-    var dimName = BB_DIMS.filter(function (d) { return d[0] === BB.dim; })[0][1];
-    $('bbHint').textContent = fmtN(rows.length) + ' of ' + fmtN(all.length) + ' shown' + (capped ? ' (biggest 400)' : '') + ' · each bubble = ' + dimName.toLowerCase() + ' · average ' + pct(avg);
-    var svg = $('bubble'), W = svg.clientWidth || 1000, H = 520, padL = 64, padR = 24, padT = 16, padB = 44;
+    $('bbHint').textContent = fmtN(rows.length) + ' of ' + fmtN(all.length) + ' shown' + (capped ? ' (biggest 400)' : '') + ' · each bubble = ' + dimLabel(BB.dim).toLowerCase() + ' · average ' + pct(avg);
+    var W = svg.clientWidth || 1000, H = 520, padL = 64, padR = 24, padT = 22, padB = 44; svg.setAttribute('height', H);
     if (!rows.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">Nothing to plot — lower the minimum or widen the filters</text>'; $('bbLegend').innerHTML = ''; return; }
     var xs = rows.map(function (r) { return acc(r.p[0], r.p[1], r.p[2]); }), ys = rows.map(function (r) { return bbVal(BB.y, r); });
-    var xlo = Math.min.apply(null, xs.concat([avg])), xhi = Math.max.apply(null, xs.concat([avg]));
-    var xstep = niceStep(Math.max(0.02, xhi - xlo), 8);
-    xlo = Math.max(0, Math.floor(xlo / xstep) * xstep); xhi = Math.min(1, Math.ceil(xhi / xstep) * xstep); if (xhi <= xlo) xhi = Math.min(1, xlo + xstep);
+    var sx = xScale(xs, avg, padL, W, padR);
     var ylo, yhi, ystep = 1, yf;
-    if (ylog) {
-      ylo = Math.floor(Math.log10(Math.min.apply(null, ys))); yhi = Math.ceil(Math.log10(Math.max.apply(null, ys)) + 1e-9); if (yhi === ylo) yhi++;
-      yf = function (v) { return Math.log10(v); };
-    } else {
+    if (ylog) { ylo = Math.floor(Math.log10(Math.min.apply(null, ys))); yhi = Math.ceil(Math.log10(Math.max.apply(null, ys)) + 1e-9); if (yhi === ylo) yhi++; yf = function (v) { return Math.log10(v); }; }
+    else {
       ylo = Math.min.apply(null, ys); yhi = Math.max.apply(null, ys);
       if (BB.y === 'chg') { ylo = Math.min(ylo, 0); yhi = Math.max(yhi, 0); } else ylo = Math.min(ylo, 0);
       ystep = niceStep(Math.max(yhi - ylo, BB.y === 'chg' ? 1 : 0.01), 6); ylo = Math.floor(ylo / ystep) * ystep; yhi = Math.ceil(yhi / ystep) * ystep; if (yhi === ylo) yhi = ylo + ystep;
       yf = function (v) { return v; };
     }
-    var X = function (v) { return padL + (v - xlo) / (xhi - xlo) * (W - padL - padR); };
     var Y = function (v) { return padT + (1 - (yf(v) - ylo) / (yhi - ylo)) * (H - padT - padB); };
     var yFmt = function (v) { return yDef[2] === 'pct' ? (v * 100).toFixed(ystep < 0.01 ? 1 : 0) + '%' : yDef[2] === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(ystep < 1 ? 1 : 0) : (BB.y === 'arr' ? '$' : '') + shortN(v); };
     var g = '';
-    for (var xv = xlo; xv <= xhi + 1e-9; xv += xstep) g += '<line x1="' + X(xv) + '" x2="' + X(xv) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--line-2)"/><text x="' + X(xv) + '" y="' + (H - padB + 16) + '" text-anchor="middle">' + (xv * 100).toFixed(xstep < 0.01 ? 1 : 0) + '%</text>';
     if (ylog) { for (var e = ylo; e <= yhi; e++) { var yv = Math.pow(10, e); g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + Y(yv) + '" y2="' + Y(yv) + '" stroke="var(--line-2)"/><text x="' + (padL - 8) + '" y="' + (Y(yv) + 4) + '" text-anchor="end">' + yFmt(yv) + '</text>'; } }
     else for (var yv2 = ylo; yv2 <= yhi + 1e-9; yv2 += ystep) g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + Y(yv2) + '" y2="' + Y(yv2) + '" stroke="' + (BB.y === 'chg' && Math.abs(yv2) < 1e-9 ? 'var(--muted)' : 'var(--line-2)') + '"/><text x="' + (padL - 8) + '" y="' + (Y(yv2) + 4) + '" text-anchor="end">' + yFmt(yv2) + '</text>';
-    g += '<text x="' + ((padL + W - padR) / 2) + '" y="' + (H - 6) + '" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' →</text>';
     g += '<text transform="translate(14,' + ((padT + H - padB) / 2) + ') rotate(-90)" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">' + esc(yDef[1]) + (ylog ? ' (log)' : '') + '</text>';
-    var ref = function (v, lbl) { if (v < xlo || v > xhi) return ''; return '<line x1="' + X(v) + '" x2="' + X(v) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--ink-2)" stroke-dasharray="4 4" opacity=".55"/><text x="' + (X(v) + 5) + '" y="' + (padT + 11) + '" style="fill:var(--ink-2)">' + lbl + '</text>'; };
-    g += ref(avg, 'avg ' + pct(avg)) + (Math.abs(avg - 0.95) > 0.004 ? ref(0.95, '95% target') : '');
-    var sv = rows.map(function (r) { return BB.s === 'arr' ? r.arr : BB.s === 'man' ? r.p[2] : BB.s === 'qc' ? r.p[1] : r.p[0]; });
-    var smax = Math.max.apply(null, sv) || 1, rMax = Math.max(14, Math.min(34, W / 32));
+    g += xAxis(sx, padT, H, padB, padL, W, padR, avg);
+    var sv = rows.map(sizeOf), smax = Math.max.apply(null, sv) || 1, rMax = Math.max(14, Math.min(34, W / 32));
     var R = function (v) { return Math.max(3, Math.sqrt(v / smax) * rMax); };
-    var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; });   // big ones underneath
-    var seen = {};
+    var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; }), seen = {};
     order.forEach(function (i) {
       var c = bbColor(rows[i]); seen[c[1]] = c[0];
-      g += '<circle class="b" data-i="' + i + '" cx="' + X(xs[i]).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
+      g += '<circle class="b" data-i="' + i + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
     });
     var boxes = [], named = 0;   // name the biggest bubbles; skip a name that would overlap another, flip it left near the right edge
     order.forEach(function (i) {
       if (named >= 8) return;
       var nm = rows[i].name; if (nm.length > 22) nm = nm.slice(0, 21) + '…';
-      var w = nm.length * 6.2, h = 13, cx = X(xs[i]), cy = Y(ys[i]), rr = R(sv[i]);
+      var w = nm.length * 6.2, h = 13, cx = sx.X(xs[i]), cy = Y(ys[i]), rr = R(sv[i]);
       var left = cx + rr + 3 + w > W - padR, bx = left ? cx - rr - 3 - w : cx + rr + 3, by = cy - 9;
       if (bx < padL || boxes.some(function (b) { return bx < b[0] + b[2] && bx + w > b[0] && by < b[1] + b[3] && by + h > b[1]; })) return;
       boxes.push([bx, by, w, h]); named++;
       g += '<text class="bl" x="' + bx.toFixed(1) + '" y="' + (cy + 4).toFixed(1) + '">' + esc(nm) + '</text>';
     });
     svg.innerHTML = g;
-    var LEG = ['up 1 pp or more', 'within ±1 pp', 'down 1 pp or more', 'new / no previous'];
-    $('bbLegend').innerHTML = LEG.filter(function (k) { return seen[k]; }).map(function (k) { return '<span><i style="background:' + seen[k] + '"></i>' + k + '</span>'; }).join('') +
-      '<span class="muted">colour = AI accuracy change vs previous period · size = ' + esc(bbS().filter(function (o) { return o[0] === BB.s; })[0][1]) + '</span>';
-    var tip = $('bbTip');
-    each('circle.b', svg, function (el) {
-      var i = +el.dataset.i, r = rows[i], p = r.p, ch = bbVal('chg', r);
-      el.onmousemove = function (ev) {
-        var box = svg.getBoundingClientRect();
-        tip.style.display = 'block';
-        tip.innerHTML = '<b>' + esc(r.name) + '</b>' + (r.sub ? '<br><span class="muted">' + esc(r.sub) + '</span>' : '') +
-          '<br>' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' <b>' + pct(xs[i]) + '</b>' + (ch == null ? '' : ' <span class="muted">(' + (ch >= 0 ? '+' : '') + ch.toFixed(1) + ' pp)</span>') +
-          '<br><span class="muted">' + fmtN(p[0]) + ' ' + UN() + ' · ' + fmtN(p[1]) + ' QC tool · ' + fmtN(p[2]) + ' manual' + (r.arr ? ' · ARR $' + fmtN(r.arr) : '') + '</span>' +
-          '<br><span class="muted">Click to filter the Overview</span>';
-        var lx = ev.clientX - box.left + 16, ly = ev.clientY - box.top + 10;
-        if (lx + 260 > W) lx = ev.clientX - box.left - 270;
-        tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
-      };
-      el.onmouseleave = function () { tip.style.display = 'none'; };
-      el.onclick = function () {
-        tip.style.display = 'none';
-        if (BB.dim === 'tag' && r.sub) { st.f.cat = [r.sub]; st.fname.cat = r.sub; }
-        st.f[BB.dim] = [r.id]; st.fname[BB.dim] = r.name;
-        showPage('overview'); reload();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
-    });
+    legend(seen);
+    wireBubbles(svg, W, rows, function (r) { return '<b>' + esc(r.name) + '</b>' + (r.sub ? '<br><span class="muted">' + esc(r.sub) + '</span>' : '') + '<br>' + accTxt(r); },
+      function (r) { pickDim(BB.dim, r); });
   }
   window.addEventListener('resize', function () { if (st.page === 'analytics') renderBubble(); });
   $('csvB').onclick = function () {
     if (!data || !bbRows.length) return;
-    var R = data.range, dn = BB_DIMS.filter(function (d) { return d[0] === BB.dim; })[0][1];
-    csv('ai-accuracy-map-' + BB.dim + '-' + R.from + '_' + R.to + '.csv', [dn, 'Detail', UNC() + " QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'Previous period %', 'ARR'],
-      bbRows.map(function (r) { var p = r.p, b = acc(p[3], p[4], p[5]); return [r.name, r.sub || '', p[0], p[1], p[2], (acc(p[0], p[1], p[2]) * 100).toFixed(2), b == null ? '' : (b * 100).toFixed(2), r.arr || '']; }));
+    var R = data.range, pair = bbIsDim(BB.y), dn = dimLabel(BB.dim);
+    var head = pair ? [dn, 'Detail', dimLabel(BB.y)] : [dn, 'Detail'];
+    csv('ai-accuracy-map-' + BB.dim + (pair ? '-by-' + BB.y : '') + '-' + R.from + '_' + R.to + '.csv', head.concat([UNC() + " QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'Previous period %', 'ARR']),
+      bbRows.map(function (r) { var p = r.p, b = acc(p[3], p[4], p[5]), a = pair ? r.a : r;
+        return (pair ? [a.name, a.sub || '', r.b.name] : [a.name, a.sub || '']).concat([p[0], p[1], p[2], (acc(p[0], p[1], p[2]) * 100).toFixed(2), b == null ? '' : (b * 100).toFixed(2), a.arr || '']); }));
   };
 
   /* ---------- What to fix next (decision helper) ---------- */

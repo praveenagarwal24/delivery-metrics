@@ -627,7 +627,7 @@ const aggCache = new Map();
 // other requests are served while a big range is added up (a blocked loop got the task restarted, 2026-11-26).
 async function aggregate(q) {
   const vinLevel = q.level === 'vin', multiOnly = vinLevel && q.multi === '1', single = D.nb.map.get('1');
-  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.multi, q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.multi, q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr, q.pa, q.pb]);
   const hit = aggCache.get(ckey);
   if (hit) return hit;
   const today = istDayNum(Date.now()), held = firstDay();
@@ -660,6 +660,11 @@ async function aggregate(q) {
   const vtSrc = new Float64Array(256 * 4);       // vt -> images by type source [Internet, Spyne, not found, pending]
   const teamEnt = new Int32Array(D.team.list.length + 1).fill(-1), usrMeta = new Int32Array((D.user.list.length + 1) * 2).fill(-1);
   const reasons = new Map();
+  // Analytics bubble chart with a dimension on the Y axis: totals per (bubble value, Y value) pair, current + previous period
+  const PAIR_OK = ['ent', 'team', 'src', 'cat', 'tag', 'ab', 'vt', 'region', 'seg', 'arr'];
+  const pa = PAIR_OK.indexOf(q.pa) >= 0 ? q.pa : null, pb = PAIR_OK.indexOf(q.pb) >= 0 && q.pb !== q.pa ? q.pb : null;
+  const pairOn = !!(pa && pb) && !(vinLevel && ['cat', 'tag', 'ab'].some(function (k) { return k === pa || k === pb; }));
+  const pairs = new Map();
 
   for (const c of chunks.values()) {
     if (!c.f) continue;
@@ -713,6 +718,13 @@ async function aggregate(q) {
         acc.src.add(o.src[i], w, v, qq, m, bi); acc.vt.add(vt, w, v, qq, m, bi);
         if (o.nb) acc.nb.add(o.nb[i], w, v, qq, m, bi);
         if (hasImg) { acc.cat.add(o.cat[i], w, v, qq, m, bi); acc.tag.add(ctCode(o.cat[i], o.tag[i]), w, v, qq, m, bi); acc.ab.add(o.ab[i], w, v, qq, m, bi); }
+        if (pairOn) {
+          const pv = function (k) { return k === 'ent' ? ent : k === 'team' ? team : k === 'src' ? o.src[i] : k === 'vt' ? vt : k === 'region' ? reg : k === 'seg' ? seg : k === 'arr' ? ab
+            : k === 'cat' ? o.cat[i] : k === 'tag' ? ctCode(o.cat[i], o.tag[i]) : o.ab[i]; };
+          const pk = pv(pa) * 1048576 + pv(pb);
+          let a = pairs.get(pk); if (!a) { a = new Float64Array(6); pairs.set(pk, a); }
+          a[w] += v; a[w + 1] += qq; a[w + 2] += m;
+        }
         if (teamEnt[team] < 0) teamEnt[team] = ent;
         if (usrMeta[o.usr[i] * 2] < 0) { usrMeta[o.usr[i] * 2] = ent; usrMeta[o.usr[i] * 2 + 1] = team; }
       }
@@ -755,9 +767,7 @@ async function aggregate(q) {
   }
 
   const entName = function (c) { const id = D.ent.list[c]; return look.entName.get(id) || id || '(none)'; };
-  const rowsOf = function (k, A) {
-    A = A || acc[k]; const out = [];
-    A.seen.forEach(function (key) {
+  const labelOf = function (k, key) {
       let id, name, sub = '', arr;
       if (k === 'ent') { id = D.ent.list[key]; name = entName(key); sub = SMALL.seg.list[cc.entSeg[key]] || ''; arr = look.entArr.get(id) || 0; }
       else if (k === 'team') { id = D.team.list[key]; name = look.teamName.get(id) || id || '(no team)'; sub = teamEnt[key] >= 0 ? entName(teamEnt[key]) : ''; arr = look.teamArr.get(id) || 0; }
@@ -769,8 +779,14 @@ async function aggregate(q) {
       else if (k === 'ab') { id = D.ab.list[key]; name = abLabel(id); }
       else if (k === 'nb') { id = D.nb.list[key]; name = id === '1' ? '1 image' : id + ' images'; }
       else { id = D[k].list[key]; name = id || '(none)'; }
-      const row = { id: id, name: name, sub: sub, p: A.row(key) };
+      const row = { id: id, name: name, sub: sub };
       if (arr !== undefined) row.arr = arr;
+      return row;
+  };
+  const rowsOf = function (k, A) {
+    A = A || acc[k]; const out = [];
+    A.seen.forEach(function (key) {
+      const row = labelOf(k, key); row.p = A.row(key);
       if (k === 'vt' && A === acc.vt) row.vsrc = Array.from(vtSrc.subarray(key * 4, key * 4 + 4));
       out.push(row);
     });
@@ -780,6 +796,11 @@ async function aggregate(q) {
     return out;
   };
   const dimsOut = {}; DIMS.forEach(function (k) { dimsOut[k] = rowsOf(k); });
+  let pairOut = null;
+  if (pairOn) {
+    pairOut = { a: pa, b: pb, rows: [] };
+    pairs.forEach(function (arr6, pk) { pairOut.rows.push({ a: labelOf(pa, Math.floor(pk / 1048576)), b: labelOf(pb, pk % 1048576), p: Array.from(arr6) }); });
+  }
   const sqDims = {}; SQ_DIMS.forEach(function (k) { sqDims[k] = rowsOf(k, sqAcc[k]).map(function (r) { delete r.vsrc; return r; }); });
   const rs = [];
   reasons.forEach(function (a, key) { rs.push({ act: key >= 1e6 ? 'manual' : 'qc', reason: D.reason.list[key % 1e6], p: Array.from(a) }); });
@@ -789,7 +810,7 @@ async function aggregate(q) {
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
     level: vinLevel ? 'vin' : 'image', seqOnly: seqOnly,
-    tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
+    tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, pair: pairOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
     vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
     // sequencing: tot = [VINs, reordered, -, prev VINs, prev reordered, -]; trend per bucket [VINs, reordered, -]
     seq: { tot: Array.from(sqTot), trend: Array.from(sqTrend), dims: sqDims, ignoresFilters: !!(flt.cat || flt.tag || flt.ab) }

@@ -85,24 +85,26 @@ re AS MATERIALIZED (
     AND image_id IN (SELECT image_id FROM img)
   GROUP BY image_id, act, reason
 ),
--- Sequencing (2026-11-26, user's rule): a VIN (SKU) QC'd in the chunk fails if a QC user (a Spyne-internal account,
--- @spyne.ai / @spyne.co.in; image_activity_log.user_id is the one who reordered) changed the position of ANY of its
--- images (image_extra_data initialSequenceNo != updatedSequenceNo), from 3 days before to 3 days after the chunk.
+-- Sequencing (user's rule, corrected 2026-11-27): a VIN (SKU) QC'd in the chunk fails if any of its images was moved
+-- to another position DURING QC: image_activity_log rows with image_extra_data {"frame_seq_no":N,"initial_frame_seq_no":M},
+-- N != M, logged qc_inprogress -> qc_inprogress with a Spyne QC user (qc_user_id; user_id on these rows is the VIN's
+-- owner account, not who moved it). Window: 3 days before to 3 days after the chunk. The older
+-- {"initialSequenceNo","updatedSequenceNo"} rows carry no QC user (reorders outside QC) and are not counted.
 -- Only VINs with sequencing enabled count: rooftop teamConfig.sequence_object.auto_sequencing ON = on, OFF = off,
 -- else (ENTERPRISE_DEFAULT / none) the enterprise's enterpriseDataNew.sequence_object.is_active.
 seqev AS MATERIALIZED (
-  SELECT sku_id, user_id
+  SELECT sku_id, ifNull(qc_user_id, '') AS qu
   FROM eventila.image_activity_log
   WHERE created_on >= w_start - INTERVAL 3 DAY AND created_on < w_end + INTERVAL 3 DAY AND _peerdb_is_deleted = 0
     AND sku_id IN (SELECT sku FROM img)
-    AND position(ifNull(image_extra_data, ''), 'SequenceNo') > 0
-    AND JSONExtractString(ifNull(image_extra_data, ''), 'initialSequenceNo') != JSONExtractString(ifNull(image_extra_data, ''), 'updatedSequenceNo')
-  GROUP BY sku_id, user_id
+    AND position(ifNull(image_extra_data, ''), 'frame_seq_no') > 0
+    AND JSONExtractRaw(ifNull(image_extra_data, ''), 'frame_seq_no') != JSONExtractRaw(ifNull(image_extra_data, ''), 'initial_frame_seq_no')
+  GROUP BY sku_id, qu
 ),
 seqfail AS MATERIALIZED (
   SELECT DISTINCT sku_id FROM seqev
-  WHERE user_id IN (SELECT user_id FROM eventila.user_details WHERE user_id IN (SELECT user_id FROM seqev) AND _peerdb_is_deleted = 0
-                      AND match(lower(ifNull(email_id, '')), '@spyne\\.(ai|co\\.in)$'))
+  WHERE qu IN (SELECT user_id FROM eventila.user_details WHERE user_id IN (SELECT qu FROM seqev) AND _peerdb_is_deleted = 0
+                 AND match(lower(ifNull(email_id, '')), '@spyne\\.(ai|co\\.in)$'))
 ),
 seqteam AS MATERIALIZED (
   SELECT team_id, argMax(JSONExtractString(ifNull(sequence_object, '{}'), 'auto_sequencing'), _version) AS mode, argMax(__deleted, _version) AS del
