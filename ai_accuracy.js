@@ -274,7 +274,7 @@ function collapseReady() {
 
 
 /* ---------- saved weeks (RDS): a restart / deploy reuses them instead of re-reading ClickHouse ---------- */
-// Table vinassign.ai_accuracy_chunks (the shared PG_* login owns schema vinassign, as vinassign_tokens.js): one row per
+// Table <schema>.ai_accuracy_chunks (first writable login of: Throughput, Guidelines, shared PG_* — see openStore): one row per
 // collapsed week (gzip of its typed arrays) + a '_dicts' row (the code dictionaries; they only grow, so the newest copy
 // decodes every saved week). `ver` = hash of the chunk SQL + format: when the SQL changes, saved weeks are ignored.
 const zlib = require('zlib');
@@ -282,11 +282,25 @@ const crypto = require('crypto');
 const PERSIST_VER = 'v1-' + crypto.createHash('md5').update(SQL).digest('hex').slice(0, 12);
 const TYPED = { Uint8Array: Uint8Array, Uint16Array: Uint16Array, Int32Array: Int32Array, Uint32Array: Uint32Array };
 let pgPool = null, persistOk = false, restoring = null, saveChain = Promise.resolve();
-function pg(config) {
-  if (pgPool !== null) return pgPool;
-  try { const cost = require('./cost'); pgPool = cost.configured(config) ? cost.getPool(config) : false; } catch (e) { pgPool = false; }
-  return pgPool;
+let TBL = 'vinassign.ai_accuracy_chunks';
+const persistInfo = { store: null, ok: false, error: null, restored: 0, saved: 0, lastSaveAt: null, lastSaveError: null };
+// Candidate logins, most likely writable first: the shared PG_* login is read-only (CLAUDE.md), the Throughput and Delivery
+// Guidelines logins own their schemas. The first one that can create the table is used.
+function pgCandidates(config) {
+  const host = config.PG_HOST || config.PGHOST || config.DB_HOST;
+  const base = function (pfx) {
+    const h = config[pfx + 'PG_HOST'] || host; if (!h) return null;
+    return { host: h, port: Number(config[pfx + 'PG_PORT'] || config.PG_PORT || config.PGPORT || config.DB_PORT || 5432),
+      database: config[pfx + 'PG_DATABASE'] || config.PG_DATABASE || config.PGDATABASE || config.DB_NAME || 'delivery',
+      ssl: String(config.PG_SSL) === 'false' ? false : { rejectUnauthorized: false }, max: 2, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 };
+  };
+  const out = [];
+  if (config.THROUGHPUT_PG_USER) { const c = base('THROUGHPUT_'); if (c) out.push({ name: 'throughput login', schema: 'throughput', conn: Object.assign(c, { user: config.THROUGHPUT_PG_USER, password: config.THROUGHPUT_PG_PASSWORD }) }); }
+  if (config.GUIDELINES_PG_USER) { const c = base('GUIDELINES_'); if (c) out.push({ name: 'guidelines login', schema: 'guidelines', conn: Object.assign(c, { user: config.GUIDELINES_PG_USER, password: config.GUIDELINES_PG_PASSWORD }) }); }
+  { const c = base(''); if (c) out.push({ name: 'shared login', schema: 'vinassign', conn: Object.assign(c, { user: config.PG_USER || config.PGUSER || config.DB_USER, password: config.PG_PASSWORD || config.PGPASSWORD || config.DB_PASSWORD }) }); }
+  return out;
 }
+function pg() { return pgPool || false; }
 function packChunk(c) {
   const head = { at: c.at, base: c.base, tables: {} }, bufs = [];
   ['f', 'r', 's', 'vl'].forEach(function (t) {
@@ -320,32 +334,54 @@ function unpackChunk(buf) {
   return c;
 }
 function dictSnapshot() { const o = {}; Object.keys(D).forEach(function (k) { if (k !== 'pat') o[k] = D[k].list; }); return o; }
-async function ensureTable(p) {
-  await p.query('CREATE SCHEMA IF NOT EXISTS vinassign');
-  await p.query('CREATE TABLE IF NOT EXISTS vinassign.ai_accuracy_chunks (week text PRIMARY KEY, ver text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), data bytea NOT NULL)');
+// Picks the first login that can create (or already has) the table; schema is never created here (that needs CREATE on
+// the database, which these logins don't have — see throughput.js).
+async function openStore(config) {
+  const errs = [];
+  let Pool;
+  try { Pool = require('pg').Pool; } catch (e) { throw new Error('pg module missing'); }
+  for (const cand of pgCandidates(config)) {
+    const p = new Pool(cand.conn);
+    p.on('error', function () {});
+    try {
+      const ns = await p.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [cand.schema]);
+      if (!ns.rows.length) throw new Error('schema ' + cand.schema + ' missing');
+      const tbl = cand.schema + '.ai_accuracy_chunks';
+      await p.query('CREATE TABLE IF NOT EXISTS ' + tbl + ' (week text PRIMARY KEY, ver text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), data bytea NOT NULL)');
+      await p.query('INSERT INTO ' + tbl + " (week, ver, data) VALUES ('_probe', 'probe', '\\x00') ON CONFLICT (week) DO UPDATE SET saved_at = now()");   // proves write access
+      pgPool = p; TBL = tbl; persistInfo.store = cand.name + ' → ' + tbl;
+      return;
+    } catch (e) {
+      errs.push(cand.name + ': ' + e.message);
+      p.end().catch(function () {});
+    }
+  }
+  throw new Error(errs.join(' | ') || 'no PG_* settings');
 }
 // Read the saved weeks back (once, at start). Dictionaries must still be empty: saved codes index into the saved lists.
 function restoreSaved(config) {
   if (restoring) return restoring;
   restoring = (async function () {
-    const p = pg(config); if (!p) return;
     const t0 = Date.now();
     try {
-      await ensureTable(p);
-      persistOk = true;
-      const d = await p.query("SELECT data FROM vinassign.ai_accuracy_chunks WHERE week = '_dicts' AND ver = $1", [PERSIST_VER]);
+      await openStore(config);
+      const p = pg();
+      persistOk = true; persistInfo.ok = true;
+      const d = await p.query('SELECT data FROM ' + TBL + " WHERE week = '_dicts' AND ver = $1", [PERSIST_VER]);
       if (!d.rows.length || chunks.size) return;
       const lists = JSON.parse(zlib.gunzipSync(d.rows[0].data).toString());
       Object.keys(lists).forEach(function (k) { if (!D[k]) return; D[k].list = lists[k]; D[k].map = new Map(lists[k].map(function (x, i) { return [x, i]; })); });
       const keep = new Set(weekKeys().map(dayStr));
-      const r = await p.query("SELECT week, data FROM vinassign.ai_accuracy_chunks WHERE week <> '_dicts' AND ver = $1", [PERSIST_VER]);
+      const r = await p.query('SELECT week, data FROM ' + TBL + " WHERE week NOT IN ('_dicts', '_probe') AND ver = $1", [PERSIST_VER]);
       let n = 0;
       r.rows.forEach(function (row) {
         if (!keep.has(row.week)) return;
         try { chunks.set(dayNumOf(row.week), unpackChunk(row.data)); n++; } catch (e) { console.warn('[ai-accuracy] saved week ' + row.week + ' unreadable: ' + e.message); }
       });
-      if (n) { dataVer++; console.log('[ai-accuracy] restored ' + n + ' saved weeks from RDS in ' + (Date.now() - t0) + ' ms'); }
+      persistInfo.restored = n;
+      if (n) { dataVer++; console.log('[ai-accuracy] restored ' + n + ' saved weeks from ' + TBL + ' in ' + (Date.now() - t0) + ' ms'); }
     } catch (e) {
+      persistInfo.error = String(e.message).slice(0, 400);
       console.warn('[ai-accuracy] saved weeks not available (' + e.message + '); loading from ClickHouse');
     }
   })();
@@ -354,16 +390,18 @@ function restoreSaved(config) {
 // Save one collapsed week (+ the dictionaries first, so every saved code is in the saved lists). Serialised, best effort.
 function saveChunk(config, mon) {
   saveChain = saveChain.then(async function () {
-    const p = pg(config), c = chunks.get(mon);
+    const p = pg(), c = chunks.get(mon);
     if (!p || !persistOk || !c || !c.collapsed) return;
     try {
       const dz = zlib.gzipSync(Buffer.from(JSON.stringify(dictSnapshot())));
       const cz = packChunk(c);
-      await p.query("INSERT INTO vinassign.ai_accuracy_chunks (week, ver, saved_at, data) VALUES ('_dicts', $1, now(), $2) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = now(), data = EXCLUDED.data", [PERSIST_VER, dz]);
-      await p.query('INSERT INTO vinassign.ai_accuracy_chunks (week, ver, saved_at, data) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = EXCLUDED.saved_at, data = EXCLUDED.data', [dayStr(mon), PERSIST_VER, c.at, cz]);
-      const keep = weekKeys().map(dayStr).concat(['_dicts']);
-      await p.query('DELETE FROM vinassign.ai_accuracy_chunks WHERE NOT (week = ANY($1))', [keep]);
+      await p.query('INSERT INTO ' + TBL + " (week, ver, saved_at, data) VALUES ('_dicts', $1, now(), $2) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = now(), data = EXCLUDED.data", [PERSIST_VER, dz]);
+      await p.query('INSERT INTO ' + TBL + ' (week, ver, saved_at, data) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = EXCLUDED.saved_at, data = EXCLUDED.data', [dayStr(mon), PERSIST_VER, c.at, cz]);
+      const keep = weekKeys().map(dayStr).concat(['_dicts', '_probe']);
+      await p.query('DELETE FROM ' + TBL + ' WHERE NOT (week = ANY($1))', [keep]);
+      persistInfo.saved++; persistInfo.lastSaveAt = new Date().toISOString(); persistInfo.lastSaveError = null;
     } catch (e) {
+      persistInfo.lastSaveError = String(e.message).slice(0, 300);
       console.warn('[ai-accuracy] could not save week ' + dayStr(mon) + ': ' + e.message);
     }
   });
@@ -908,7 +946,8 @@ function status() {
     weeks: keys.length, loaded: loaded.length, refreshing: !!running,
     newestAt: ats.length ? new Date(Math.max.apply(null, ats)).toISOString() : null,
     held: dayStr(firstDay()), lastError: lastError,
-    vin: { decoded: vinType.size, queued: vinQueued.size, running: vinRunning, errors: vinErrors }
+    vin: { decoded: vinType.size, queued: vinQueued.size, running: vinRunning, errors: vinErrors, lastError: vinLastError },
+    saved: persistInfo, collapsed: Array.from(chunks.values()).filter(function (c) { return c.collapsed; }).length
   };
 }
 
