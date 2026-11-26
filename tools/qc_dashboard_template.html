@@ -209,8 +209,8 @@ select{background:var(--card2);color:var(--txt);border:1px solid var(--line);bor
 .cal-tbl .cal-hlr>.cal-hlc{background:rgba(1,198,220,.30)!important}
 .cal-tbl .cal-hlr>.cal-name{background:var(--card)!important;box-shadow:inset 3px 0 0 var(--acc)}
 .cal-tbl tfoot tr:first-child td{border-top:2px solid var(--line)}
-.cal-tbl tfoot td{font-size:10px;padding:2px 1px!important}
-.cal-tbl tfoot .cal-name{font-weight:600;color:var(--mut);font-size:10px}
+.cal-tbl tfoot td{font-size:12px;padding:3px 1px!important}
+.cal-tbl tfoot .cal-name{font-weight:600;color:var(--mut);font-size:11px}
 .cal-tbl thead{position:sticky;top:0;z-index:3}
 .cal-tbl thead th,.cal-tbl thead td{background:var(--card)}
 .cal-tbl thead .cal-name{z-index:4}
@@ -1341,19 +1341,6 @@ function rCal(){
   });
   SH.forEach(function(l,i){hDow+='<th class="cal-sum" style="font-weight:700;'+(i===0?'border-left:2px solid var(--line)':'')+'">'+l+'</th>';});
   hDow+='</tr>';
-  var hDots='<tr><th class="cal-name"></th>';
-  dates.forEach(function(dt){
-    var lc=0,wf=false;
-    all.forEach(function(u){var m=umap[u.uid];if(!m)return;var r=m[dt];if(!r)return;
-      var g=calGrp(r.status);if(g==='leave'||g==='absent')lc++;if(g==='wfh')wf=true;});
-    var dots='';
-    if(lc>1)dots+='<span class="cal-dot" style="background:#ef5350"></span>';
-    else if(lc===1)dots+='<span class="cal-dot" style="background:#42a5f5"></span>';
-    if(wf)dots+='<span class="cal-dot" style="background:#9575cd"></span>';
-    hDots+='<td style="line-height:1;padding:1px 0">'+dots+'</td>';
-  });
-  SH.forEach(function(_,i){hDots+='<td class="cal-sum" style="'+(i===0?'border-left:2px solid var(--line)':'')+'"></td>';});
-  hDots+='</tr>';
   var dtT={},dtN={};
   dates.forEach(function(dt){dtT[dt]={present:0,leave:0,wfh:0,weekoff:0,holiday:0,woh:0};dtN[dt]={present:[],leave:[],wfh:[],weekoff:[],holiday:[],woh:[]};});
   var body='';
@@ -1391,7 +1378,7 @@ function rCal(){
   var leg=CAL_LEG.map(function(l){return '<span><span class="cal-dot" style="background:'+CAL_CLR[l[0]]+';width:10px;height:10px"></span> '+escHtml(l[1])+'</span>';}).join('');
   el.innerHTML='<div class="cal-legend" style="padding:0 6px;margin-bottom:10px">'+leg+'<span style="margin-left:12px;opacity:.5">Uncolored = Present</span></div>'+
     '<div id="calTip" class="cal-tip"></div>'+
-    '<div class="cal-wrap"><table class="cal-tbl" id="calTbl"><thead>'+hDow+hDots+'</thead><tbody>'+body+'</tbody><tfoot>'+foot+'</tfoot></table></div>'+
+    '<div class="cal-wrap"><table class="cal-tbl" id="calTbl"><thead>'+hDow+'</thead><tbody>'+body+'</tbody><tfoot>'+foot+'</tfoot></table></div>'+
     '<div class="knote" style="margin-top:8px">Data through '+escHtml(KMAX)+'. Dates without data shown dimmed.</div>';
   var tipEl=document.getElementById('calTip'),tbl=document.getElementById('calTbl');
   tbl.addEventListener('mouseover',function(e){var sp=e.target.closest('[data-tip]');if(sp){tipEl.textContent=sp.dataset.tip;tipEl.style.display='block';}});
