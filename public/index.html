@@ -375,6 +375,10 @@ body:not(.sb-open) .mast,body:not(.sb-open) .wrap{transition:margin-left .22s ea
 .sb-ext{font-size:11px;margin-left:auto;opacity:.45;flex:0 0 auto}
 .sb-item:hover{background:#12302D;color:#F0F7F6}
 .sb-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.sb-search{padding:12px 20px 8px;display:flex;align-items:center;gap:8px;
+  background:#0D2B28;border-bottom:1px solid #1D4A47}
+.sb-search input{flex:1;background:none;border:0;color:#fff;font-size:13px;outline:none}
+.sb-search input::placeholder{color:#6A9995}
 .sb-toolbar{padding:6px 20px;border-bottom:1px solid #1D4A47;display:flex;justify-content:flex-end}
 .sb-toggle-all{background:none;border:0;color:#fff;font-size:11px;cursor:pointer;padding:3px 8px;border-radius:4px}
 .sb-toggle-all:hover{color:#fff;background:#12302D}
@@ -436,6 +440,10 @@ body:not(.sb-open) .mast,body:not(.sb-open) .wrap{transition:margin-left .22s ea
     <button class="sb-close" id="sbClose" aria-label="Close">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="5" y1="5" x2="13" y2="13"/><line x1="13" y1="5" x2="5" y2="13"/></svg>
     </button>
+  </div>
+  <div class="sb-search" id="sbSearch" hidden>
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8FA9A6" stroke-width="1.5"><circle cx="6" cy="6" r="4.5"/><line x1="9.5" y1="9.5" x2="12.5" y2="12.5"/></svg>
+    <input id="sbSearchInput" type="text" placeholder="Search dashboards..." autocomplete="off">
   </div>
   <div class="sb-toolbar" id="sbToolbar" hidden>
     <button class="sb-toggle-all" id="sbToggleAll">Collapse all</button>
@@ -3670,6 +3678,7 @@ function renderSidebar(){
     html+='</div></div>';
   });
   nav.innerHTML=html;
+  document.getElementById("sbSearch").hidden=false;
   document.getElementById("sbToolbar").hidden=false;
   document.getElementById("sbAddWrap").hidden=false;
   nav.querySelectorAll("[data-grp-toggle]").forEach(function(hd){
@@ -3722,6 +3731,22 @@ function sbDeleteLink(id){
     .then(function(r){return r.json();}).then(function(){
       SIDEBAR_CUSTOM=null; renderSidebar();
     }).catch(function(e){alert("Failed: "+e.message);});
+}
+function sbFilterSearch(){
+  var q=(document.getElementById("sbSearchInput").value||"").trim().toLowerCase();
+  var groups=document.querySelectorAll(".sb-group");
+  groups.forEach(function(grp){
+    var items=grp.querySelectorAll(".sb-item");
+    var anyVisible=false;
+    items.forEach(function(it){
+      var title=it.textContent.toLowerCase();
+      var show=!q||title.indexOf(q)>=0;
+      it.style.display=show?"":"none";
+      if(show) anyVisible=true;
+    });
+    grp.style.display=anyVisible?"":"none";
+    if(q) grp.classList.remove("collapsed");
+  });
 }
 
 function render(){
@@ -4601,6 +4626,7 @@ document.getElementById("refreshBtn").onclick=refreshClicked;
 document.getElementById("sbToggle").onclick=function(){ toggleSidebar(); };
 document.getElementById("sbClose").onclick=function(){ toggleSidebar(false); };
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ toggleSidebar(false); sbHideAddForm(); }});
+document.getElementById("sbSearchInput").oninput=sbFilterSearch;
 document.getElementById("sbAddCancel").onclick=sbHideAddForm;
 document.getElementById("sbAddSave").onclick=sbSaveLink;
 document.getElementById("sbToggleAll").onclick=function(){
