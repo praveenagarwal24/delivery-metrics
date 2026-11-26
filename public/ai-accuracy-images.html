@@ -271,7 +271,7 @@
     <div class="card">
       <div class="ch"><h2>Accuracy trend</h2><span class="hint" id="trendHint"></span>
         <div class="sp"><div class="seg" id="grain"><button data-g="day">Day</button><button data-g="week">Week</button><button data-g="month">Month</button></div></div></div>
-      <div class="legend"><span><i style="background:var(--s1)"></i>AI accuracy (no fix needed)</span><span><i style="background:var(--s2)"></i>After QC tool (no manual re-edit)</span></div>
+      <div class="legend" id="trendLegend"><span><i style="background:var(--s1)"></i>AI accuracy (no fix needed)</span><span><i style="background:var(--s2)"></i>After QC tool (no manual re-edit)</span></div>
       <div class="chartbox"><svg id="trend" width="100%" height="250"></svg><div class="tip" id="tip"></div></div>
       <div class="chartbox" style="padding-top:0"><svg id="vol" width="100%" height="64"></svg><div class="tip" id="tip2"></div></div>
     </div>
@@ -357,7 +357,7 @@
       <b>User</b> = the account that uploaded the images; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
-      <b>VIN level</b> (switch at the top): a VIN counts as accurate only when none of its images needed a fix; "fixed in QC tool" = some image had a QC-tool fix and none a manual re-edit; "manual re-edit" = any image went to manual re-edit. Category, sub-ROI and angle don't apply to whole VINs.
+      <b>VIN view</b> (switch at the top): a VIN <b>passes</b> only when every one of its images went through QC with no QC-tool fix and no manual re-edit; if a single image was touched, the whole VIN fails. <b>VIN pass rate</b> = passed VINs ÷ VINs QC'd. Failed VINs are split into <b>QC tool only</b> (some image fixed in the QC tool, none re-edited) and <b>manual re-edit</b> (any image re-edited). Category, sub-ROI and angle don't apply to whole VINs.
       <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
       <span id="vtNote"></span>
     </div>
@@ -631,16 +631,22 @@
     var t = data.tot, c = { v: t[0], q: t[1], m: t[2] }, p = { v: t[3], q: t[4], m: t[5] }, hasP = p.v > 0;
     var B = data.buckets.length, tr = function (fn) { var a = []; for (var i = 0; i < B; i++) a.push(fn(data.trend[i * 3], data.trend[i * 3 + 1], data.trend[i * 3 + 2])); return a; };
     var k = [
-      { l: st.level === 'vin' ? 'AI accuracy · VINs with no fix' : 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
-      { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
+      { l: st.level === 'vin' ? 'VIN pass rate · all images untouched' : 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
+      st.level === 'vin' ? null : { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
       { l: UNC() + " QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
-      { l: st.level === 'vin' ? 'VINs fixed in QC tool' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      { l: st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      { l: st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' ' + UN() + '</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
+      ,
       (function () { var S = data.seq || { tot: [0, 0, 0, 0, 0, 0], trend: [] }, sn = S.tot[0], sf = S.tot[1], pn = S.tot[3], pf = S.tot[4];
         var sa = sn ? (sn - sf) / sn : null, spa = pn ? (pn - pf) / pn : null, B2 = data.buckets.length, st2 = [];
         for (var i = 0; i < B2; i++) st2.push(S.trend[i * 3] ? (S.trend[i * 3] - S.trend[i * 3 + 1]) / S.trend[i * 3] : null);
-        return { l: 'Sequencing accuracy', v: sa == null ? '–' : pct(sa, 2), d: deltaHtml(sa, spa, true) + '<span class="muted">' + fmtN(sf) + ' of ' + fmtN(sn) + ' VINs reordered by QC</span>', s: spark(st2, 'var(--accent-2)') }; })(),
-      { l: st.level === 'vin' ? 'VINs with manual re-edit' : 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' ' + UN() + '</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
+        return { l: 'Sequencing accuracy', v: sa == null ? '–' : pct(sa, 2), d: deltaHtml(sa, spa, true) + '<span class="muted">' + fmtN(sf) + ' of ' + fmtN(sn) + ' VINs reordered by QC</span>', s: spark(st2, 'var(--accent-2)') }; })()
     ];
+    k = k.filter(Boolean);
+    if (st.level === 'vin') {   // failed VINs in total, between the pass rate and the split
+      var fl = c.v ? (c.q + c.m) / c.v : null, pfl = hasP ? (p.q + p.m) / p.v : null;
+      k.splice(2, 0, { l: 'Failed VINs · any image fixed', v: fl == null ? '–' : pct(fl), d: deltaHtml(fl, pfl, false) + '<span class="muted">' + fmtN(c.q + c.m) + ' VINs</span>', s: spark(tr(function (v, q, m) { return v ? (q + m) / v : null; }), 'var(--bad)') });
+    }
     $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi' + (x.hero ? ' hero' : '') + '"><div class="l">' + x.l + '</div><div class="v">' + x.v + '</div><div class="d">' + x.d + '</div>' + x.s + '</div>'; }).join('');
   }
 
@@ -673,12 +679,13 @@
       if (n <= 40) pts.forEach(function (pt, k) { if (pt[key] != null) s += '<circle cx="' + x(k) + '" cy="' + y(pt[key]) + '" r="3" fill="' + col + '" stroke="var(--surface)" stroke-width="2"/>'; });
       return s;
     };
-    g += line('p', 'var(--s2)') + line('a', 'var(--s1)');
+    $('trendLegend').innerHTML = st.level === 'vin' ? '<span><i style="background:var(--s1)"></i>VIN pass rate (all images untouched)</span>' : '<span><i style="background:var(--s1)"></i>AI accuracy (no fix needed)</span><span><i style="background:var(--s2)"></i>After QC tool (no manual re-edit)</span>';
+    g += (st.level === 'vin' ? '' : line('p', 'var(--s2)')) + line('a', 'var(--s1)');
     var last = pts[n - 1];
     if (last.a != null) {
       var ya = y(last.a), yb = y(last.p); if (Math.abs(ya - yb) < 14) { if (ya > yb) ya = yb + 14; else yb = ya + 14; }
-      g += '<text x="' + (x(n - 1) + 10) + '" y="' + (yb + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.p) + ' after QC tool</text>';
-      g += '<text x="' + (x(n - 1) + 10) + '" y="' + (ya + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.a) + ' AI</text>';
+      if (st.level !== 'vin') g += '<text x="' + (x(n - 1) + 10) + '" y="' + (yb + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.p) + ' after QC tool</text>';
+      g += '<text x="' + (x(n - 1) + 10) + '" y="' + (ya + 4) + '" style="fill:var(--ink-2);font-weight:600">' + pct(last.a) + (st.level === 'vin' ? ' VIN pass' : ' AI') + '</text>';
     }
     g += '<rect id="hit" x="' + (padL - 10) + '" y="0" width="' + (W - padL - padR + 20) + '" height="' + H + '" fill="transparent"/><line id="xh" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>';
     svg.innerHTML = g;
@@ -803,8 +810,9 @@
       + (hasArr ? '<th data-k="arr" title="Contracted Studio AI ARR (USD)">ARR' + arrow('arr') + '</th>' : '')
       + '<th data-k="v">' + UNC() + ' QC\'d' + arrow('v') + '</th>'
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
-      + '<th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
-      + '<th data-k="b">After QC tool' + arrow('b') + '</th><th data-k="qp">Fixed in QC tool' + arrow('qp') + '</th><th data-k="mp">Manual re-edit' + arrow('mp') + '</th>';
+      + '<th data-k="a">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
+      + (st.level === 'vin' ? '' : '<th data-k="b">After QC tool' + arrow('b') + '</th>')
+      + '<th data-k="qp">' + (st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool') + arrow('qp') + '</th><th data-k="mp">' + (st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit') + arrow('mp') + '</th>';
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
@@ -814,7 +822,7 @@
         + (dim === 'vt' ? (r.id === 'Other' ? '<td class="muted">not found</td><td class="muted">not found</td>' : '<td>' + fmtN(r.web) + ' <span class="muted">' + pct(r.v ? r.web / r.v : null, 0) + '</span></td><td>' + fmtN(r.spy) + ' <span class="muted">' + pct(r.v ? r.spy / r.v : null, 0) + '</span></td>') : '')
         + '<td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td>'
         + '<td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.a, r.a - r.d, true)) + '</td>'
-        + '<td>' + pct(r.b) + '</td><td>' + pct(r.qp) + '</td><td>' + pct(r.mp, 2) + '</td>'
+        + (st.level === 'vin' ? '' : '<td>' + pct(r.b) + '</td>') + '<td>' + pct(r.qp) + '</td><td>' + pct(r.mp, 2) + '</td>'
         + r.tr.map(function (t) { return '<td class="heat" style="' + heat(t.a) + '" title="' + fmtN(t.v || 0) + ' images">' + (t.a == null ? '<span class="muted">–</span>' : pct(t.a, 0)) + '</td>'; }).join('') + '</tr>';
     });
     h += '</tbody></table>';
@@ -991,11 +999,11 @@
     var gap = (c.acc - A) * 100;
     var top = c.top.length ? 'Top fixes: ' + c.top.map(function (t) { return esc(t.reason) + ' (' + fmtN(t.n) + ')'; }).join(', ') : 'No fixes needed';
     var why = kind === 'good'
-      ? (gap >= 0 ? '+' : '') + gap.toFixed(1) + ' pp above the average · ' + pct(c.share, 1) + ' of all images'
+      ? (gap >= 0 ? '+' : '') + gap.toFixed(1) + ' pp above the average · ' + pct(c.share, 1) + ' of all ' + UN()
       : (gap).toFixed(1) + ' pp below the average · fixing it to average adds <b>+' + (c.gain * 100).toFixed(2) + ' pp</b> overall';
     return '<div class="coh ' + kind + '"><div class="crit">' + crit + '</div>'
-      + '<div class="big"><b>' + pct(c.acc, 1) + '</b><span class="muted">AI accuracy</span> ' + d + '</div>'
-      + '<div class="meta">' + fmtN(c.v) + ' images · ' + fmtN(c.q) + ' fixed in QC tool · ' + fmtN(c.m) + ' manual re-edit<br>' + why + '</div>'
+      + '<div class="big"><b>' + pct(c.acc, 1) + '</b><span class="muted">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + '</span> ' + d + '</div>'
+      + '<div class="meta">' + (st.level === 'vin' ? fmtN(c.v) + ' VINs · ' + fmtN(c.q) + ' failed (QC tool only) · ' + fmtN(c.m) + ' failed (manual re-edit)<br>' : fmtN(c.v) + ' images · ' + fmtN(c.q) + ' fixed in QC tool · ' + fmtN(c.m) + ' manual re-edit<br>') + why + '</div>'
       + '<div class="why">' + top + '</div>'
       + '<button class="btn sm go" data-c="' + esc(JSON.stringify(c.crit.map(function (x) { return [x.dim, x.id, x.value]; }))) + '">Show in overview →</button></div>';
   }
@@ -1003,7 +1011,7 @@
     var c = cohData;
     if (!c || !c.total[0]) { $('cohGood').innerHTML = '<div class="empty">No images QC\'d in this selection.</div>'; $('cohBad').innerHTML = ''; return; }
     var A = c.avg;
-    $('cgHint').textContent = c.goodThreshold ? c.good.length + ' cohorts at 95%+ · average of this view ' + pct(A) + ' · ' + fmtN(c.candidates) + ' combinations scored'
+    $('cgHint').textContent = c.goodThreshold ? c.good.length + ' cohorts at 95%+' + (st.level === 'vin' ? ' VIN pass rate' : '') + ' · average of this view ' + pct(A) + ' · ' + fmtN(c.candidates) + ' combinations scored'
       : 'Nothing reaches 95% in this view — the best cohorts instead · average ' + pct(A);
     $('cbHint').textContent = c.bad.length + ' cohorts at least 3 pp below the average, biggest cost first';
     $('cohGood').innerHTML = c.good.length ? c.good.map(function (x) { return cohCard(x, 'good', A); }).join('') : '<div class="empty">No cohort with enough images above the average.</div>';
