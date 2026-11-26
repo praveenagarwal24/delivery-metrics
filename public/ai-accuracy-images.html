@@ -249,6 +249,7 @@
   <div class="wrap">
     <div class="bar">
       <div class="seg pagetabs" id="pageTabs"><button data-p="overview" class="on">Overview</button><button data-p="analytics">Analytics</button></div>
+      <div class="seg pagetabs" id="levelSw" title="Image = every image counts; VIN = a VIN counts as accurate only when none of its images needed a fix"><button data-l="image" class="on">Image</button><button data-l="vin">VIN</button></div>
       <span class="vsep"></span>
       <button class="dbtn" id="dateBtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span id="dateLbl">Last 30 days</span><span class="car">▾</span></button>
       <span class="cmp" id="cmpLbl"></span>
@@ -291,7 +292,7 @@
       <h2>Breakdown</h2><span class="hint" id="bdHint"></span>
       <div class="sp tools">
         <input type="search" id="q" placeholder="Search…" size="18">
-        <label class="muted" style="font-size:12px">Min images <select id="minN"><option>0</option><option>10</option><option selected>50</option><option>100</option><option>500</option><option>1000</option></select></label>
+        <label class="muted" style="font-size:12px"><span id="minLbl">Min images</span> <select id="minN"><option>0</option><option>10</option><option selected>50</option><option>100</option><option>500</option><option>1000</option></select></label>
         <button class="btn sm" id="csv">Download CSV</button>
       </div>
     </div>
@@ -356,6 +357,7 @@
       <b>User</b> = the account that uploaded the images; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
+      <b>VIN level</b> (switch at the top): a VIN counts as accurate only when none of its images needed a fix; "fixed in QC tool" = some image had a QC-tool fix and none a manual re-edit; "manual re-edit" = any image went to manual re-edit. Category, sub-ROI and angle don't apply to whole VINs.
       <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
       <span id="vtNote"></span>
     </div>
@@ -372,6 +374,9 @@
   var NEXT_TAB = { ent: 'team', team: 'usr' };
   var DAYMS = 86400000;
   var st = { preset: 'last30', from: null, to: null, grain: '', tab: 'ent', f: {}, fname: {}, sort: { k: 'v', dir: -1 }, rsort: { k: 'n', dir: -1 }, movDim: 'ent', vsort: null };
+  st.level = 'image';
+  function UN() { return st.level === 'vin' ? 'VINs' : 'images'; }
+  function UNC() { return st.level === 'vin' ? 'VINs' : 'Images'; }
   var data = null, pollT = null, reqSeq = 0, vinData = null, vinKey = '', vinErr = '', vinLoading = false;
 
   function $(id) { return document.getElementById(id); }
@@ -418,6 +423,7 @@
     if (h.get('g')) st.grain = h.get('g');
     if (h.get('t')) st.tab = h.get('t');
     if (h.get('pg')) st.page = h.get('pg');
+    if (h.get('lv') === 'vin') st.level = 'vin';
     CHIPS.map(function (c) { return c[0]; }).concat(DRILL).forEach(function (k) { if (h.get(k)) st.f[k] = h.get(k).split('|'); if (h.get(k + 'N')) st.fname[k] = h.get(k + 'N'); });
   }
   function writeHash() {
@@ -426,11 +432,13 @@
     if (st.grain) h.set('g', st.grain);
     h.set('t', st.tab);
     if (st.page === 'analytics') h.set('pg', 'analytics');
+    if (st.level === 'vin') h.set('lv', 'vin');
     Object.keys(st.f).forEach(function (k) { if (st.f[k] && st.f[k].length) { h.set(k, st.f[k].join('|')); if (st.fname[k]) h.set(k + 'N', st.fname[k]); } });
     history.replaceState(null, '', '#' + h.toString());
   }
   function qs() {
     var r = curRange(), p = new URLSearchParams({ from: r[0], to: r[1] });
+    if (st.level === 'vin') p.set('level', 'vin');
     if (st.grain) p.set('grain', st.grain);
     Object.keys(st.f).forEach(function (k) { if (st.f[k] && st.f[k].length) p.set(k, st.f[k].join(',')); });
     return p.toString();
@@ -482,6 +490,7 @@
     $('dateLbl').textContent = rangeLabel();
     var R = data.range;
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
+    applyLevelUi();
     renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions(); renderSeq();
     if (st.page === 'analytics') loadCohorts();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
@@ -491,7 +500,7 @@
 
   /* ---------- filter chips ---------- */
   function renderChips() {
-    $('chips').innerHTML = CHIPS.map(function (c) {
+    $('chips').innerHTML = CHIPS.filter(function (c) { return !(st.level === 'vin' && IMG_ONLY_CHIPS[c[0]]); }).map(function (c) {
       var k = c[0], sel = st.f[k] || [];
       return '<button class="chip' + (sel.length ? ' on' : '') + '" data-k="' + k + '">' + c[1] + (sel.length ? ' <span class="n">' + sel.length + '</span>' : '') + ' <span class="car">▾</span></button>';
     }).join(' ');
@@ -622,15 +631,15 @@
     var t = data.tot, c = { v: t[0], q: t[1], m: t[2] }, p = { v: t[3], q: t[4], m: t[5] }, hasP = p.v > 0;
     var B = data.buckets.length, tr = function (fn) { var a = []; for (var i = 0; i < B; i++) a.push(fn(data.trend[i * 3], data.trend[i * 3 + 1], data.trend[i * 3 + 2])); return a; };
     var k = [
-      { l: 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
+      { l: st.level === 'vin' ? 'AI accuracy · VINs with no fix' : 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
       { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
-      { l: "Images QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
-      { l: 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' images</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      { l: UNC() + " QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
+      { l: st.level === 'vin' ? 'VINs fixed in QC tool' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
       (function () { var S = data.seq || { tot: [0, 0, 0, 0, 0, 0], trend: [] }, sn = S.tot[0], sf = S.tot[1], pn = S.tot[3], pf = S.tot[4];
         var sa = sn ? (sn - sf) / sn : null, spa = pn ? (pn - pf) / pn : null, B2 = data.buckets.length, st2 = [];
         for (var i = 0; i < B2; i++) st2.push(S.trend[i * 3] ? (S.trend[i * 3] - S.trend[i * 3 + 1]) / S.trend[i * 3] : null);
         return { l: 'Sequencing accuracy', v: sa == null ? '–' : pct(sa, 2), d: deltaHtml(sa, spa, true) + '<span class="muted">' + fmtN(sf) + ' of ' + fmtN(sn) + ' VINs reordered by QC</span>', s: spark(st2, 'var(--accent-2)') }; })(),
-      { l: 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' images</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
+      { l: st.level === 'vin' ? 'VINs with manual re-edit' : 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' ' + UN() + '</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
     ];
     $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi' + (x.hero ? ' hero' : '') + '"><div class="l">' + x.l + '</div><div class="v">' + x.v + '</div><div class="d">' + x.d + '</div>' + x.s + '</div>'; }).join('');
   }
@@ -687,13 +696,13 @@
   }
   function renderVol(pts, x, W) {
     var svg = $('vol'), H = 64, max = Math.max.apply(null, pts.map(function (p) { return p.v; })) || 1, n = pts.length;
-    var bw = Math.max(2, Math.min(26, (W - 150) / n * 0.6)), g = '<text x="4" y="12">Images QC\'d</text>';
+    var bw = Math.max(2, Math.min(26, (W - 150) / n * 0.6)), g = '<text x="4" y="12">' + UNC() + ' QC\'d</text>';
     pts.forEach(function (pt, k) { var h = Math.max(pt.v ? 2 : 0, pt.v / max * (H - 22)); g += '<rect data-k="' + k + '" x="' + (x(k) - bw / 2) + '" y="' + (H - 4 - h) + '" width="' + bw + '" height="' + h + '" rx="' + Math.min(3, bw / 2) + '" fill="var(--bar)"/>'; });
     svg.innerHTML = g;
     var tip = $('tip2');
     each('rect', svg, function (r) {
       var pt = pts[+r.dataset.k];
-      r.onmousemove = function () { tip.style.display = 'block'; tip.innerHTML = '<b>' + esc(fmtD(pt.b.from)) + '</b> · ' + fmtN(pt.v) + " images QC'd"; var l = x(+r.dataset.k) + 12; if (l + 200 > W) l -= 220; tip.style.left = l + 'px'; tip.style.top = '0px'; };
+      r.onmousemove = function () { tip.style.display = 'block'; tip.innerHTML = '<b>' + esc(fmtD(pt.b.from)) + '</b> · ' + fmtN(pt.v) + ' ' + UN() + " QC'd"; var l = x(+r.dataset.k) + 12; if (l + 200 > W) l -= 220; tip.style.left = l + 'px'; tip.style.top = '0px'; };
       r.onmouseleave = function () { tip.style.display = 'none'; };
     });
   }
@@ -740,7 +749,9 @@
   /* ---------- movers ---------- */
   function renderMovers() {
     each('button', $('movDim'), function (b) { b.classList.toggle('on', b.dataset.d === st.movDim); });
-    var k = st.movDim, minN = (k === 'usr' || k === 'team' || k === 'qcu') ? 200 : 500;
+    if (st.level === 'vin' && st.movDim === 'tag') st.movDim = 'ent';
+    each('button', $('movDim'), function (b) { b.style.display = st.level === 'vin' && b.dataset.d === 'tag' ? 'none' : ''; });
+    var k = st.movDim, minN = ((k === 'usr' || k === 'team' || k === 'qcu') ? 200 : 500) / (st.level === 'vin' ? 5 : 1);
     if (!data.range.prevFrom) { $('movers').innerHTML = '<div class="empty">No earlier period to compare with.</div><div></div>'; $('movHint').textContent = ''; return; }
     var rows = (data.dims[k] || []).map(function (r) {
       var a = acc(r.p[0], r.p[1], r.p[2]), b = acc(r.p[3], r.p[4], r.p[5]);
@@ -750,7 +761,7 @@
     var dn = rows.slice().sort(function (x, y) { return x.d - y.d; }).filter(function (x) { return x.d < 0; }).slice(0, 6);
     var li = function (x) { return '<div class="mv" data-id="' + esc(x.r.id) + '" data-nm="' + esc(x.r.name) + '"><span class="nm" title="' + esc(x.r.name + (x.r.sub ? ' · ' + x.r.sub : '')) + '">' + esc(x.r.name) + (x.r.sub && k !== 'ent' ? ' <span class="tag">' + esc(x.r.sub) + '</span>' : '') + '</span><span class="val">' + pct(x.b) + ' → <b style="color:var(--ink)">' + pct(x.a) + '</b></span>' + deltaHtml(x.a, x.b, true) + '</div>'; };
     $('movers').innerHTML = '<div><h4>IMPROVED MOST</h4>' + (up.map(li).join('') || '<div class="muted" style="font-size:13px">Nothing improved.</div>') + '</div><div><h4>DECLINED MOST</h4>' + (dn.map(li).join('') || '<div class="muted" style="font-size:13px">Nothing declined.</div>') + '</div>';
-    $('movHint').textContent = 'AI accuracy vs the previous period · at least ' + fmtN(minN) + ' images in both';
+    $('movHint').textContent = 'AI accuracy vs the previous period · at least ' + fmtN(minN) + ' ' + UN() + ' in both';
     each('.mv', $('movers'), function (el) { el.onclick = function () { applyDim(k, el.dataset.id, el.dataset.nm); }; });
   }
   $('movDim').onclick = function (e) { var d = e.target.dataset.d; if (!d) return; st.movDim = d; renderMovers(); };
@@ -790,7 +801,7 @@
     if (st.sort.k === 'hs') sortRows(rows, st.sort);
     var h = '<table><thead><tr><th class="l" data-k="hs" title="Status vs this view\'s average" style="width:28px">' + arrow('hs') + '</th><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
       + (hasArr ? '<th data-k="arr" title="Contracted Studio AI ARR (USD)">ARR' + arrow('arr') + '</th>' : '')
-      + '<th data-k="v">Images QC\'d' + arrow('v') + '</th>'
+      + '<th data-k="v">' + UNC() + ' QC\'d' + arrow('v') + '</th>'
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
       + '<th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
       + '<th data-k="b">After QC tool' + arrow('b') + '</th><th data-k="qp">Fixed in QC tool' + arrow('qp') + '</th><th data-k="mp">Manual re-edit' + arrow('mp') + '</th>';
@@ -855,6 +866,7 @@
 
   /* ---------- reasons ---------- */
   function renderReasons() {
+    var rh = $('rtbl').closest('.card').querySelector('.hint'); if (rh) rh.textContent = st.level === 'vin' ? 'Images per correction reason (reasons are per image, also in VIN view)' : 'Images per correction reason (an image can have several)';
     if (data.reasonsHidden) { $('rtbl').innerHTML = '<div class="empty">Reasons are not split by user — remove the User filter to see them.</div>'; renderReasons.rows = []; return; }
     var NB = data.trendBuckets, B = data.buckets.length, cur = data.tot[0], prev = data.tot[3];
     var trTot = function (i) { return data.trend[(B - NB + i) * 3]; };
@@ -927,6 +939,25 @@
     var R = data.range;
     csv('ai-accuracy-sequencing-' + st.sqDim + '-' + R.from + '_' + R.to + '.csv', [DIM_LABEL[st.sqDim], 'Detail', 'VINs (sequencing on)', 'Reordered by QC', 'Sequencing accuracy %', 'vs previous period (pp)'],
       (renderSeq.rows || []).map(function (r) { return [r.name, r.sub, r.n, r.f, r.a == null ? '' : (r.a * 100).toFixed(3), r.d == null ? '' : (r.d * 100).toFixed(2)]; }));
+  };
+
+  /* ---------- Image / VIN level ---------- */
+  var IMG_ONLY_CHIPS = { cat: 1, tag: 1, ab: 1 };
+  function applyLevelUi() {
+    var vin = st.level === 'vin';
+    $('minLbl').textContent = vin ? 'Min VINs' : 'Min images';
+    each('button', $('levelSw'), function (b) { b.classList.toggle('on', b.dataset.l === st.level); });
+    var wheelCard = $('wheel').closest('.card'); if (wheelCard) wheelCard.style.display = vin ? 'none' : '';
+    var row = $('wheel').closest('.row'); if (row) row.classList.toggle('r21', !vin);
+    each('#tabs button', document, function (b) { if (IMG_ONLY_CHIPS[b.dataset.d]) b.style.display = vin ? 'none' : ''; });
+    if (vin && IMG_ONLY_CHIPS[st.tab]) st.tab = 'ent';
+    var k0 = $('kpis'); if (k0) k0.dataset.level = st.level;
+  }
+  $('levelSw').onclick = function (e) {
+    var l = e.target.dataset.l; if (!l || l === st.level) return;
+    st.level = l;
+    if (l === 'vin') Object.keys(IMG_ONLY_CHIPS).forEach(function (k) { delete st.f[k]; delete st.fname[k]; });   // not per VIN
+    cohData = null; reload();
   };
 
   /* ---------- page tabs: Overview / Analytics ---------- */
