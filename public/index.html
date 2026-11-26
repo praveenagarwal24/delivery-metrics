@@ -385,6 +385,24 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 .sb-grp-items{overflow:hidden;max-height:2000px;transition:max-height .3s ease-out,opacity .2s ease}
 .sb-group.collapsed .sb-grp-items{max-height:0;opacity:0;transition:max-height .2s ease-in,opacity .15s ease}
 .sb-group.collapsed .sb-chevron{transform:rotate(-90deg)}
+.sb-add-btn{display:flex;align-items:center;gap:6px;width:calc(100% - 40px);margin:10px 20px;padding:8px 12px;
+  background:#12302D;border:1px dashed #2A5955;border-radius:6px;color:#8CBAB5;font-size:12px;cursor:pointer}
+.sb-add-btn:hover{background:#1A3D3A;color:#B5D5D1;border-color:#3A7A75}
+.sb-add-form{padding:12px 20px;border-top:1px solid #1D4A47;background:#0D2B28}
+.sb-add-form label{display:block;font-size:11px;color:#7AA3A0;margin-bottom:3px;margin-top:8px}
+.sb-add-form label:first-child{margin-top:0}
+.sb-add-form input,.sb-add-form select{width:100%;padding:7px 10px;background:#0A2422;border:1px solid #2A5955;
+  border-radius:5px;color:#EEF4F3;font-size:13px;outline:none;box-sizing:border-box}
+.sb-add-form input:focus,.sb-add-form select:focus{border-color:#3FBF8F}
+.sb-add-form select{appearance:auto}
+.sb-add-actions{display:flex;gap:8px;margin-top:12px}
+.sb-add-actions button{flex:1;padding:7px 0;border:0;border-radius:5px;font-size:12px;font-weight:500;cursor:pointer}
+.sb-save{background:#1E6E5E;color:#fff}.sb-save:hover{background:#258B74}
+.sb-cancel{background:#1D4A47;color:#9DB4B1}.sb-cancel:hover{background:#2A5955}
+.sb-del{background:none;border:0;color:#5A6B68;padding:2px;margin-left:auto;border-radius:3px;cursor:pointer;
+  line-height:0;opacity:0;transition:opacity .15s;flex:0 0 auto}
+.sb-item:hover .sb-del{opacity:1}
+.sb-del:hover{color:#E57373;background:#2A1515}
 @media(max-width:480px){.sidebar{width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -421,6 +439,18 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
     <button class="sb-toggle-all" id="sbToggleAll">Collapse all</button>
   </div>
   <nav class="sb-nav" id="sbNav"></nav>
+  <div id="sbAddForm" class="sb-add-form" hidden>
+    <label>Dashboard Name</label>
+    <input id="sbAddTitle" type="text" placeholder="e.g. My Dashboard" autocomplete="off">
+    <label>URL</label>
+    <input id="sbAddHref" type="url" placeholder="https://..." autocomplete="off">
+    <label>Group</label>
+    <select id="sbAddGroup"></select>
+    <div class="sb-add-actions">
+      <button class="sb-cancel" id="sbAddCancel">Cancel</button>
+      <button class="sb-save" id="sbAddSave">Add</button>
+    </div>
+  </div>
 </aside>
 
 <section class="gate" id="gate" hidden>
@@ -3583,6 +3613,11 @@ function toggleSidebar(open){
   const show=open!=null?open:!sb.classList.contains("open");
   sb.classList.toggle("open",show); bd.classList.toggle("open",show);
 }
+var SIDEBAR_CUSTOM=null;
+function loadSidebarCustom(cb){
+  fetch("/api/sidebar/links",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():[];})
+    .then(function(rows){SIDEBAR_CUSTOM=rows||[];if(cb)cb();}).catch(function(){SIDEBAR_CUSTOM=[];if(cb)cb();});
+}
 function renderSidebar(){
   var btn=document.getElementById("sbToggle"), has=hasSidebarAccess();
   btn.classList.toggle("show",has);
@@ -3597,16 +3632,18 @@ function renderSidebar(){
     }).then(function(j){ if(j){SIDEBAR_LINKS=j; renderSidebar();} }).catch(function(){});
     return;
   }
+  if(SIDEBAR_CUSTOM===null){ loadSidebarCustom(renderSidebar); return; }
   var allLinks=[];
   SIDEBAR_LINKS.tabs.forEach(function(tab){
     if(tab.links) tab.links.forEach(function(l){ if(l.group && l.href!=="/") allLinks.push(l); });
   });
+  SIDEBAR_CUSTOM.forEach(function(c){ allLinks.push({title:c.title,href:c.href,group:c.grp,desc:"Added by "+c.created_by,_id:c.id}); });
   var cs={};
   try{cs=JSON.parse(localStorage.getItem("sb_collapse")||"{}");}catch(e){}
   var nav=document.getElementById("sbNav"), html="";
   SIDEBAR_LINK_GROUPS.forEach(function(g){
     var items=allLinks.filter(function(l){return l.group===g.id;});
-    if(!items.length) return;
+    if(!items.length && !has) return;
     var col=cs[g.id]===true;
     html+='<div class="sb-group'+(col?" collapsed":"")+'" data-grp="'+g.id+'">';
     html+='<div class="sb-grp-hd" data-grp-toggle="'+g.id+'"><span class="sb-chevron">▾</span>'+esc(g.label)+
@@ -3617,11 +3654,16 @@ function renderSidebar(){
       html+='<a class="sb-item" href="'+esc(it.href)+'"'+(ext?' target="_blank" rel="noopener"':'')+
         ' title="'+esc(it.desc||"")+'">'+
         '<span class="sb-dot" style="background:'+g.color+'"></span>'+esc(it.title)+
-        (ext?'<span class="sb-ext">↗</span>':'')+
-        '</a>';
+        (ext?'<span class="sb-ext">↗</span>':'');
+      if(it._id) html+='<button class="sb-del" data-del="'+it._id+'" title="Remove" onclick="event.preventDefault();event.stopPropagation();sbDeleteLink('+it._id+')">'+
+        '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><line x1="4" y1="4" x2="10" y2="10"/><line x1="10" y1="4" x2="4" y2="10"/></svg></button>';
+      html+='</a>';
     });
     html+='</div></div>';
   });
+  html+='<button class="sb-add-btn" id="sbAddBtn" onclick="sbShowAddForm()">'+
+    '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="7" y1="3" x2="7" y2="11"/><line x1="3" y1="7" x2="11" y2="7"/></svg>'+
+    'Add Dashboard</button>';
   nav.innerHTML=html;
   document.getElementById("sbToolbar").hidden=false;
   nav.querySelectorAll("[data-grp-toggle]").forEach(function(hd){
@@ -3642,6 +3684,38 @@ function sbToggleAllLabel(){
   groups.forEach(function(g){if(g.classList.contains("collapsed")) allExp=false;});
   var b=document.getElementById("sbToggleAll");
   if(b) b.textContent=allExp?"Collapse all":"Expand all";
+}
+function sbShowAddForm(){
+  var sel=document.getElementById("sbAddGroup");
+  if(!sel.children.length) SIDEBAR_LINK_GROUPS.forEach(function(g){
+    var o=document.createElement("option"); o.value=g.id; o.textContent=g.label; sel.appendChild(o);
+  });
+  document.getElementById("sbAddTitle").value="";
+  document.getElementById("sbAddHref").value="";
+  document.getElementById("sbAddForm").hidden=false;
+}
+function sbHideAddForm(){ document.getElementById("sbAddForm").hidden=true; }
+function sbSaveLink(){
+  var t=document.getElementById("sbAddTitle").value.trim();
+  var h=document.getElementById("sbAddHref").value.trim();
+  var g=document.getElementById("sbAddGroup").value;
+  if(!t||!h){alert("Name and URL are required");return;}
+  if(!/^https?:\/\//i.test(h)&&!h.startsWith("/")) h="https://"+h;
+  var btn=document.getElementById("sbAddSave"); btn.disabled=true; btn.textContent="Saving...";
+  fetch("/api/sidebar/links",{method:"POST",credentials:"same-origin",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t,href:h,group:g})
+  }).then(function(r){return r.json();}).then(function(row){
+    if(row.error){alert(row.error);return;}
+    SIDEBAR_CUSTOM=null; sbHideAddForm(); renderSidebar();
+  }).catch(function(e){alert("Failed: "+e.message);})
+  .finally(function(){btn.disabled=false;btn.textContent="Add";});
+}
+function sbDeleteLink(id){
+  if(!confirm("Remove this custom dashboard?")) return;
+  fetch("/api/sidebar/links/"+id,{method:"DELETE",credentials:"same-origin"})
+    .then(function(r){return r.json();}).then(function(){
+      SIDEBAR_CUSTOM=null; renderSidebar();
+    }).catch(function(e){alert("Failed: "+e.message);});
 }
 
 function render(){
@@ -4521,7 +4595,9 @@ document.getElementById("refreshBtn").onclick=refreshClicked;
 document.getElementById("sbToggle").onclick=function(){ toggleSidebar(); };
 document.getElementById("sbClose").onclick=function(){ toggleSidebar(false); };
 document.getElementById("sbBackdrop").onclick=function(){ toggleSidebar(false); };
-document.addEventListener("keydown",function(e){ if(e.key==="Escape") toggleSidebar(false); });
+document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ toggleSidebar(false); sbHideAddForm(); }});
+document.getElementById("sbAddCancel").onclick=sbHideAddForm;
+document.getElementById("sbAddSave").onclick=sbSaveLink;
 document.getElementById("sbToggleAll").onclick=function(){
   var groups=document.querySelectorAll(".sb-group"), allExp=true;
   groups.forEach(function(g){if(g.classList.contains("collapsed")) allExp=false;});

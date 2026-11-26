@@ -35,6 +35,7 @@ const efficiency = require('./efficiency');
 const vinassignTokens = require('./vinassign_tokens');
 const production = require('./production');
 const throughput = require('./throughput');
+const sidebarLinks = require('./sidebar_links');
 const aiAccuracy = require('./ai_accuracy');
 const { execFile } = require('child_process');
 
@@ -814,6 +815,21 @@ vinassignTokens.ensureTable(config).then(function () {
     setInterval(refreshApprovedProduction, 60000);
   });
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
+
+// Sidebar custom links (RDS vinassign.sidebar_links). Read the access list from config.json.
+(function () {
+  let sbAccess = [];
+  try {
+    const cj = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'config.json'), 'utf8'));
+    sbAccess = (cj.sidebarAccess || []).map(function (e) { return String(e).trim().toLowerCase(); });
+  } catch (e) { /* no config.json */ }
+  if (sidebarLinks.configured(config) && sbAccess.length) {
+    sidebarLinks.ensureTable(config)
+      .then(function () { console.log('[sidebar-links] table ready'); })
+      .catch(function (e) { console.warn('[sidebar-links] ensureTable: ' + e.message); });
+    sidebarLinks.mount(app, config, sbAccess);
+  }
+})();
 
 /* ----- QC dashboard: Slack image proxy -----
  * Slack file URLs (files.slack.com) are private and need the bot token; the browser
