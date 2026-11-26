@@ -125,7 +125,7 @@
   .banner .prog { height: 4px; border-radius: 4px; background: var(--surface-3); margin-top: 8px; overflow: hidden; }
   .banner .prog i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s; }
 
-  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 10px; box-shadow: var(--shadow); position: relative; overflow: hidden; }
   .kpi.hero { background: linear-gradient(135deg, #5b4cf0 0%, #3d6fe0 100%); color: #fff; border: 0; }
   .kpi .l { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -218,7 +218,7 @@
   .ht .hr .g { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); min-width: 64px; text-align: right; }
   .ht .more { padding: 6px 12px; font-size: 11.5px; color: var(--muted); }
   .tag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); margin-left: 6px; }
-  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row.r21 { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .row.r21 { grid-template-columns: 1fr; } }
   @media (max-width: 600px) { .wrap { padding: 0 16px; } .kpis { grid-template-columns: 1fr; } .movers { grid-template-columns: 1fr; } .movers > div + div { border-left: 0; } .dp .side { width: 140px; } }
 </style>
 </head>
@@ -255,6 +255,14 @@
     <div class="ch"><h2>Area health</h2><span class="hint" id="hlHint"></span>
       <div class="sp"><span class="legend2"><span class="sd red">!</span>Needs work <span class="sd amber">•</span>Watch <span class="sd green">✓</span>Good <span class="sd grey"></span>Too few images</span></div></div>
     <div class="health" id="health"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="ch"><h2>Sequencing accuracy</h2><span class="hint" id="sqHint"></span>
+      <div class="sp"><div class="seg" id="sqDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="qcu">QC agent</button><button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="vt">Vehicle type</button></div>
+        <button class="btn sm" id="csvS">Download CSV</button></div></div>
+    <div class="tbl" id="stbl" style="max-height:420px"></div>
+    <div class="foot" style="padding-top:6px">A VIN fails sequencing when a QC user (a Spyne account) changed the position of <b>any</b> of its images. Only VINs with sequencing switched on count: rooftop setting ON, or the rooftop follows the enterprise default and the enterprise has sequencing on (rooftops set to OFF are left out). Counted on the day of the VIN's first QC done. Category / sub-ROI / angle filters don't apply here.</div>
   </div>
 
   <div class="row r21">
@@ -319,6 +327,7 @@
       <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
+      <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
       <span id="vtNote"></span>
     </div>
   </div>
@@ -435,7 +444,7 @@
     $('dateLbl').textContent = rangeLabel();
     var R = data.range;
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
-    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions(); renderHealth();
+    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions(); renderHealth(); renderSeq();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
     $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the Internet, ' + pct(vs.db / tv, 0) + ' from Spyne' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
     writeHash();
@@ -578,6 +587,10 @@
       { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
       { l: "Images QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
       { l: 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' images</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      (function () { var S = data.seq || { tot: [0, 0, 0, 0, 0, 0], trend: [] }, sn = S.tot[0], sf = S.tot[1], pn = S.tot[3], pf = S.tot[4];
+        var sa = sn ? (sn - sf) / sn : null, spa = pn ? (pn - pf) / pn : null, B2 = data.buckets.length, st2 = [];
+        for (var i = 0; i < B2; i++) st2.push(S.trend[i * 3] ? (S.trend[i * 3] - S.trend[i * 3 + 1]) / S.trend[i * 3] : null);
+        return { l: 'Sequencing accuracy', v: sa == null ? '–' : pct(sa, 2), d: deltaHtml(sa, spa, true) + '<span class="muted">' + fmtN(sf) + ' of ' + fmtN(sn) + ' VINs reordered by QC</span>', s: spark(st2, 'var(--accent-2)') }; })(),
       { l: 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' images</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
     ];
     $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi' + (x.hero ? ' hero' : '') + '"><div class="l">' + x.l + '</div><div class="v">' + x.v + '</div><div class="d">' + x.d + '</div>' + x.s + '</div>'; }).join('');
@@ -869,10 +882,55 @@
       return '<div class="ht"><div class="hh">' + t[1] + '<span class="cnt">' + (cnt.red ? '<span>' + dotHtml('red') + cnt.red + '</span>' : '') + (cnt.amber ? '<span>' + dotHtml('amber') + cnt.amber + '</span>' : '') + (cnt.green ? '<span>' + dotHtml('green') + cnt.green + '</span>' : '') + '</span></div>'
         + (body || '<div class="more">Not enough images to judge.</div>') + (hidden > 0 ? '<div class="more">+ ' + fmtN(hidden) + ' more in the Breakdown table</div>' : '') + '</div>';
     }).join('');
+    var sq = seqRows('ent').filter(function (r) { return r.h !== 'grey'; });
+    if (sq.length) {
+      var oc = { red: 0, amber: 1, green: 2 };
+      sq.sort(function (x, y) { return oc[x.h] - oc[y.h] || y.f - x.f; });
+      var sc = { red: 0, amber: 0, green: 0 }; sq.forEach(function (r) { sc[r.h]++; });
+      html += '<div class="ht"><div class="hh">Sequencing · enterprises<span class="cnt">' + (sc.red ? '<span>' + dotHtml('red') + sc.red + '</span>' : '') + (sc.amber ? '<span>' + dotHtml('amber') + sc.amber + '</span>' : '') + (sc.green ? '<span>' + dotHtml('green') + sc.green + '</span>' : '') + '</span></div>'
+        + sq.slice(0, 7).map(function (r) { return '<div class="hr" data-k="ent" data-id="' + esc(r.id) + '" data-nm="' + esc(r.name) + '" title="' + esc(DOT_TXT[r.h] + ' · ' + fmtN(r.f) + ' of ' + fmtN(r.n) + ' VINs reordered by QC') + '">' + dotHtml(r.h) + '<span class="nm">' + esc(r.name) + '</span><span class="a">' + pct(r.a, 1) + '</span><span class="g">' + fmtN(r.f) + ' VINs</span></div>'; }).join('')
+        + (sq.length > 7 ? '<div class="more">+ ' + fmtN(sq.length - 7) + ' more in Sequencing accuracy</div>' : '') + '</div>';
+    }
     $('health').innerHTML = html;
     $('hlHint').textContent = 'vs this view\'s average ' + pct(A) + ' · ' + totals.red + ' need work, ' + totals.amber + ' to watch, ' + totals.green + ' good · changes with every filter';
     each('.hr', $('health'), function (el) { el.onclick = function () { applyDim(el.dataset.k, el.dataset.id, el.dataset.nm); }; });
   }
+
+  /* ---------- Sequencing ---------- */
+  st.sqDim = 'ent'; st.sqSort = { k: 'f', dir: -1 };
+  function seqRows(k) {
+    var S = data.seq; if (!S) return [];
+    var avg = S.tot[0] ? (S.tot[0] - S.tot[1]) / S.tot[0] : null;
+    return (S.dims[k] || []).map(function (r) {
+      var n = r.p[0], f = r.p[1], a = n ? (n - f) / n : null, pa = r.p[3] >= 20 ? (r.p[3] - r.p[4]) / r.p[3] : null;
+      var h = a == null || n < 30 ? 'grey' : healthOf(n * 1e6, a, pa, avg, 1);   // volume check done here (>= 30 VINs)
+      return { id: r.id, name: r.name, sub: r.sub, n: n, f: f, a: a, d: a != null && pa != null ? a - pa : null, h: h, hs: { red: 0, amber: 1, green: 2, grey: 3 }[h] };
+    }).filter(function (r) { return r.n > 0; });
+  }
+  function renderSeq() {
+    each('button', $('sqDim'), function (b) { b.classList.toggle('on', b.dataset.d === st.sqDim); });
+    var S = data.seq;
+    if (!S || !S.tot[0]) { $('stbl').innerHTML = '<div class="empty">No VINs with sequencing switched on in this selection.</div>'; $('sqHint').textContent = ''; renderSeq.rows = []; return; }
+    var avg = (S.tot[0] - S.tot[1]) / S.tot[0];
+    $('sqHint').textContent = pct(avg, 2) + ' · ' + fmtN(S.tot[1]) + ' of ' + fmtN(S.tot[0]) + ' VINs reordered by QC' + (S.ignoresFilters ? ' · category / sub-ROI / angle filters not applied' : '');
+    var rows = sortRows(seqRows(st.sqDim), st.sqSort), k = st.sqDim;
+    var arrow = function (x) { return st.sqSort.k === x ? (st.sqSort.dir < 0 ? ' ▼' : ' ▲') : ''; };
+    var h = '<table><thead><tr><th class="l" data-k="hs" style="width:28px">' + arrow('hs') + '</th><th class="nm" data-k="name">' + DIM_LABEL[k] + arrow('name') + '</th><th data-k="n">VINs (sequencing on)' + arrow('n') + '</th><th data-k="f">Reordered by QC' + arrow('f') + '</th><th data-k="a">Sequencing accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th></tr></thead><tbody>';
+    rows.slice(0, 500).forEach(function (r, i) {
+      h += '<tr class="click" data-i="' + i + '"><td class="l">' + dotHtml(r.h) + '</td><td class="nm">' + esc(r.name) + (r.sub && (k === 'team' || k === 'ent') ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td><td>' + fmtN(r.n) + '</td><td>' + (r.f ? '<b>' + fmtN(r.f) + '</b>' : '<span class="muted">0</span>') + '</td><td><b>' + pct(r.a, 2) + '</b></td><td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.a, r.a - r.d, true)) + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    $('stbl').innerHTML = rows.length ? h : '<div class="empty">No rows.</div>';
+    each('th[data-k]', $('stbl'), function (th) { th.onclick = function () { var x = th.dataset.k; st.sqSort = { k: x, dir: st.sqSort.k === x ? -st.sqSort.dir : (x === 'name' || x === 'hs' ? 1 : -1) }; renderSeq(); }; });
+    each('tr.click', $('stbl'), function (tr) { tr.onclick = function () { var r = rows[+tr.dataset.i]; applyDim(k, r.id, r.name); }; });
+    renderSeq.rows = rows;
+  }
+  $('sqDim').onclick = function (e) { var d = e.target.dataset.d; if (!d) return; st.sqDim = d; renderSeq(); };
+  $('csvS').onclick = function () {
+    var R = data.range;
+    csv('ai-accuracy-sequencing-' + st.sqDim + '-' + R.from + '_' + R.to + '.csv', [DIM_LABEL[st.sqDim], 'Detail', 'VINs (sequencing on)', 'Reordered by QC', 'Sequencing accuracy %', 'vs previous period (pp)'],
+      (renderSeq.rows || []).map(function (r) { return [r.name, r.sub, r.n, r.f, r.a == null ? '' : (r.a * 100).toFixed(3), r.d == null ? '' : (r.d * 100).toFixed(2)]; }));
+  };
 
   /* ---------- What to fix next (decision helper) ---------- */
   // correction reason -> AI phase / owner (from the type of fix)
