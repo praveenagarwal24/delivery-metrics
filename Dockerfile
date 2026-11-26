@@ -29,6 +29,7 @@ COPY --from=builder /app/images_detail.js ./images_detail.js
 COPY --from=builder /app/production.js ./production.js
 COPY --from=builder /app/throughput.js ./throughput.js
 COPY --from=builder /app/ai_accuracy.js ./ai_accuracy.js
+COPY --from=builder /app/sidebar_links.js ./sidebar_links.js
 COPY --from=builder /app/guidelines ./guidelines
 COPY --from=builder /app/vinmig.js ./vinmig.js
 COPY --from=builder /app/vinmig ./vinmig
