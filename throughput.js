@@ -1052,6 +1052,21 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'roster reopen')(e); }
   });
 
+  // Delete: TLs and managers delete a draft; only managers/admin delete a closed one. Rows not read, edited or approved yet go with it.
+  app.delete(BASE + '/api/rosters/:id', async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (!isMgr(ctx.role) && ctx.role !== 'tl') return res.status(403).json({ error: 'Only a TL or manager can delete a roster.' });
+    try {
+      const r = (await ctx.p.query('SELECT id, status, from_date::text AS f, to_date::text AS t FROM throughput.rosters WHERE id = $1', [Number(req.params.id)])).rows[0];
+      if (!r) return res.status(404).json({ error: 'Roster not found.' });
+      if (r.status !== 'draft' && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager or admin can delete a closed roster.' });
+      await ctx.p.query('DELETE FROM throughput.rosters WHERE id = $1', [r.id]);
+      await audit(ctx.p, ctx.email, null, null, 'roster delete', { id: r.id, status: r.status, from: r.f, to: r.t });
+      const rows = r.status === 'draft' ? null : await materialize(ctx.p, dateList(r.f, r.t, 93), await getSettings(ctx.p), ctx.email);
+      res.json({ ok: true, rows: rows });
+    } catch (e) { fail(res, 'roster delete')(e); }
+  });
+
   /* ----- TL roster: usual time per TL + per-day corrections (managers); live as soon as it is saved ----- */
 
   app.get(BASE + '/api/tl-rosters', function (req, res) {

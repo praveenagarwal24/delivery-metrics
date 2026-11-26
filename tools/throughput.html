@@ -735,6 +735,7 @@ function renderRosters() {
     + (draft && (isMgr() || S.me.role === 'tl') ? '<button class="ghost" data-ract="dates" type="button">Change dates</button><button data-ract="close" type="button">Close roster</button>' : '')
     + (!draft && isMgr() ? '<button class="ghost" data-ract="reopen" type="button">Reopen</button>' : '')
     + (isMgr() || S.me.role === 'tl' ? '<button class="ghost" data-ract="copy" type="button">Copy to next period</button>' : '')
+    + (isMgr() || (draft && S.me.role === 'tl') ? '<button class="ghost" data-ract="delete" type="button" style="color:var(--r)">Delete</button>' : '')
     + '</div></div>';
   TEAM_ORDER.forEach(function (tk) {
     var ppl = r.people.filter(function (p) { return p.team === tk; });
@@ -758,6 +759,14 @@ function renderRosters() {
   });
   h += '<p class="note">Each day\u2019s Shift TL comes from the TL roster: the TL on duty when the person\u2019s shift ends. Closing a roster writes a row for every person and day in it; numbers fill in as each shift is read. People who work outside their shift time plus the buffer are not counted for that day, so keep the roster up to date when someone changes shift.</p>';
   $('rmain').innerHTML = h;
+}
+function deleteRosterDialog(r) {
+  var draft = r.status === 'draft';
+  dialog('<h3>Delete this roster?</h3><p>' + fmtDate(r.from) + ' ' + r.from.slice(0, 4) + ' – ' + fmtDate(r.to) + ' ' + r.to.slice(0, 4) + ' · ' + (draft ? 'Draft' : 'Closed') + ' · ' + r.people.length + ' people</p>'
+    + (draft ? '<p class="note">It is a draft, so no daily rows come from it yet.</p>'
+      : '<p class="note">Daily rows from this roster that are not read, edited or approved yet are removed. Rows with numbers, edits or approvals stay as they are.</p>')
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="del" type="button" style="background:var(--r);border-color:var(--r)">Delete</button></div>',
+    function (act) { if (act !== 'del') return; return api('/api/rosters/' + r.id, { method: 'DELETE' }).then(function () { toast('Roster deleted'); S.roster = null; if (!draft) loadRows(); return loadRosters(); }).catch(function (er) { toast(er.message); }); });
 }
 function curRoster() { return S.rosters.find(function (x) { return x.id === S.roster; }); }
 // drag a person onto another shift time (any team) to move them; a closed roster asks from which date
@@ -1239,6 +1248,7 @@ $('rmain').addEventListener('click', function (e) {
   if (a === 'dates') datesDialog(r, false);
   if (a === 'copy') datesDialog(r, true);
   if (a === 'close') closeDialog(r);
+  if (a === 'delete') deleteRosterDialog(r);
   if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
 });
 $('saveSet').addEventListener('click', function () {
