@@ -720,9 +720,8 @@ function mount(app, config, deps) {
   }
   const fail = function (res, tag) { return function (e) { console.error('[throughput] ' + tag + ': ' + e.message); if (!res.headersSent) res.status(500).json({ error: e.message }); }; };
   const shiftTl = function (ctx, row) { return row && String(row.tl_email || '').toLowerCase() === ctx.email; };
-  // the day's Shift TL, or the person's reporting manager
-  const ownTeam = function (ctx, row) { return row && (shiftTl(ctx, row) || MANAGERS.get(row.emp_id) === ctx.email); };
-  const mayEdit = function (ctx, row) { return isMgr(ctx.role) || (row.source !== 'sheet' && !row.approved && !row.l2 && ownTeam(ctx, row)); };
+  // Every TL sees and edits every row until it is approved (or at L2); approving stays with the row's Shift TL.
+  const mayEdit = function (ctx, row) { return isMgr(ctx.role) || (row.source !== 'sheet' && !row.approved && !row.l2); };
   const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || shiftTl(ctx, row)); };
 
   app.get([BASE, BASE + '/'], function (req, res) {
@@ -748,7 +747,6 @@ function mount(app, config, deps) {
     if (!DATE_RE.test(from) || !DATE_RE.test(to)) return res.status(400).json({ error: 'from/to must be YYYY-MM-DD.' });
     const args = [from, to];
     let where = 'work_date BETWEEN $1::date AND $2::date';
-    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND (lower(tl_email) = $3 OR emp_id IN (SELECT emp_id FROM throughput.people WHERE lower(manager_email) = $3))'; }
     try {
       const st = await getSettings(ctx.p);
       const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
@@ -780,9 +778,7 @@ function mount(app, config, deps) {
     try {
       await client.query('BEGIN');
       const cur = (await client.query('SELECT * FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [b.date, b.emp_id])).rows[0];
-      if (!cur || (!isMgr(ctx.role) && !ownTeam(ctx, cur))) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Row not found.' }); }
-      // Shift TL: managers, or the row's own Shift TL handing it to another TL
-      if ('tl_email' in sets && !isMgr(ctx.role) && !shiftTl(ctx, cur)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Only this row\'s Shift TL or a manager can change the Shift TL.' }); }
+      if (!cur) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Row not found.' }); }
       if ('tl_email' in sets) sets.tl_source = 'manual';
       if (!mayEdit(ctx, cur)) {
         await client.query('ROLLBACK');
@@ -912,7 +908,7 @@ function mount(app, config, deps) {
     const date = String(req.query.date || ''), emp = String(req.query.emp_id || '');
     if (!DATE_RE.test(date) || !emp) return res.status(400).json({ error: 'date and emp_id are required.' });
     ctx.p.query('SELECT tl_email, emp_id FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp]).then(function (r) {
-      if (!r.rows[0] || (!isMgr(ctx.role) && !ownTeam(ctx, r.rows[0]))) return res.status(404).json({ error: 'Row not found.' });
+      if (!r.rows[0]) return res.status(404).json({ error: 'Row not found.' });
       return ctx.p.query('SELECT at, by_email, action, detail FROM throughput.audit WHERE work_date = $1 AND emp_id = $2 ORDER BY at DESC LIMIT 200', [date, emp])
         .then(function (a) { res.json({ items: a.rows }); });
     }).catch(fail(res, 'history'));
