@@ -373,7 +373,8 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
   text-transform:uppercase;color:#5A8A86}
 .sb-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;
   padding:9px 20px 9px 28px;font-size:13.5px;color:#9DB4B1;text-align:left;
-  border-left:3px solid transparent;cursor:pointer}
+  text-decoration:none;border-left:3px solid transparent;cursor:pointer}
+.sb-ext{font-size:11px;margin-left:auto;opacity:.4;flex:0 0 auto}
 .sb-item:hover{background:#12302D;color:#D6E5E3}
 .sb-item[aria-current="true"]{background:#12302D;color:#fff;border-left-color:#3FBF8F;font-weight:500}
 .sb-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
@@ -465,13 +466,14 @@ const PROGRAMS_SHEET   = "programs";
 const PROGRAM_PRODUCTS = { images:["image","images"], spin:["360","360 spin","spin"], video:["video"] };
 let   ACCESS_CONTACT   = "praveen@spyne.ai";       // where access requests are sent
 let   SIDEBAR_ACCESS   = [];
-const SIDEBAR_GROUPS   = [
-  { id:"image",   label:"Image",   color:"#12706B", items:[{product:"images",label:"Delivery Metrics"}] },
-  { id:"360",     label:"360",     color:"#2C5F8A", items:[{product:"spin",  label:"Delivery Metrics"}] },
-  { id:"video",   label:"Video",   color:"#7A3E6D", items:[{product:"video", label:"Delivery Metrics"}] },
-  { id:"catalog", label:"Catalog", color:"#A5761B", items:[] },
-  { id:"core",    label:"Core",    color:"#55636B", items:[] }
+const SIDEBAR_LINK_GROUPS = [
+  { id:"image",   label:"Image",   color:"#12706B" },
+  { id:"360",     label:"360",     color:"#2C5F8A" },
+  { id:"video",   label:"Video",   color:"#7A3E6D" },
+  { id:"catalog", label:"Catalog", color:"#A5761B" },
+  { id:"core",    label:"Core",    color:"#55636B" }
 ];
+var SIDEBAR_LINKS = null;
 /* Sign-in logging. A Google Form is the write endpoint - the page posts each
    sign-in to it and the responses land in a tab of the workbook, which the
    admin panel reads back. Set this block in config.json:
@@ -3575,35 +3577,51 @@ function toggleSidebar(open){
   sb.classList.toggle("open",show); bd.classList.toggle("open",show);
 }
 function renderSidebar(){
-  const btn=document.getElementById("sbToggle"), has=hasSidebarAccess();
+  var btn=document.getElementById("sbToggle"), has=hasSidebarAccess();
   btn.classList.toggle("show",has);
   if(!has){
     document.getElementById("sidebar").classList.remove("open");
     document.getElementById("sbBackdrop").classList.remove("open");
     return;
   }
-  const nav=document.getElementById("sbNav");
-  nav.innerHTML=SIDEBAR_GROUPS.map(function(g){
-    const items=g.items.length ? g.items.map(function(it){
-      return '<button class="sb-item" data-sb="'+it.product+'" aria-current="'+(it.product===state.product)+'">'+
-        '<span class="sb-dot" style="background:'+g.color+'"></span>'+esc(it.label)+
-        '<span class="sb-status live">Live</span></button>';
-    }).join("") :
-      '<span class="sb-item" style="cursor:default"><span class="sb-dot" style="background:#3A524F"></span>Coming soon'+
-      '<span class="sb-soon">Soon</span></span>';
-    return '<div class="sb-group"><div class="sb-grp-hd">'+esc(g.label)+'</div>'+items+'</div>';
-  }).join("");
-  nav.querySelectorAll("[data-sb]").forEach(function(b){ b.onclick=function(){
-    state.product=b.dataset.sb;
-    if(state.granularity==="day" && !hasDaily()) state.granularity="week";
-    toggleSidebar(false);
-    const p=PRODUCTS.find(function(x){return x.id===state.product;});
-    const first=p&&p.lanes[0];
-    const needSheets=p&&p.status==="live"&&first&&!state.data[key(first.id)];
-    const needExtras=p&&p.status==="live"&&panelsOf(p).length&&!state.extras[p.id];
-    const needQuality=p&&p.status==="live"&&p.quality&&!state.qualities[p.id];
-    if(needSheets||needExtras||needQuality) loadAll(); else render();
-  };});
+  if(!SIDEBAR_LINKS){
+    fetch("index-links.json?_="+Date.now(),{cache:"no-store"}).then(function(r){
+      return r.ok?r.json():null;
+    }).then(function(j){ if(j){SIDEBAR_LINKS=j; renderSidebar();} }).catch(function(){});
+    return;
+  }
+  var nav=document.getElementById("sbNav"), html="";
+  var dashTab=SIDEBAR_LINKS.tabs&&SIDEBAR_LINKS.tabs.find(function(t){return t.id==="dashboards";});
+  var links=dashTab?dashTab.links:[];
+  SIDEBAR_LINK_GROUPS.forEach(function(g){
+    var items=links.filter(function(l){return l.group===g.id && l.href!=="/";});
+    if(!items.length) return;
+    html+='<div class="sb-group"><div class="sb-grp-hd">'+esc(g.label)+'</div>';
+    items.forEach(function(it){
+      var ext=it.href.indexOf("http")===0;
+      html+='<a class="sb-item" href="'+esc(it.href)+'"'+(ext?' target="_blank" rel="noopener"':'')+
+        ' title="'+esc(it.desc||"")+'">'+
+        '<span class="sb-dot" style="background:'+g.color+'"></span>'+esc(it.title)+
+        (ext?'<span class="sb-ext">↗</span>':'')+
+        '</a>';
+    });
+    html+='</div>';
+  });
+  SIDEBAR_LINKS.tabs.forEach(function(tab){
+    if(tab.id==="dashboards") return;
+    if(!tab.links||!tab.links.length) return;
+    html+='<div class="sb-group"><div class="sb-grp-hd">'+esc(tab.title)+'</div>';
+    tab.links.forEach(function(it){
+      var ext=it.href.indexOf("http")===0;
+      html+='<a class="sb-item" href="'+esc(it.href)+'"'+(ext?' target="_blank" rel="noopener"':'')+
+        ' title="'+esc(it.desc||"")+'">'+
+        '<span class="sb-dot" style="background:#55636B"></span>'+esc(it.title)+
+        (ext?'<span class="sb-ext">↗</span>':'')+
+        '</a>';
+    });
+    html+='</div>';
+  });
+  nav.innerHTML=html;
 }
 
 function render(){
@@ -3676,7 +3694,6 @@ function render(){
 function renderTabs(){
   if(!state.user || state.denied){ document.getElementById("prodTabs").innerHTML=""; renderSidebar(); return; }
   renderSidebar();
-  if(hasSidebarAccess()){ document.getElementById("prodTabs").innerHTML=""; return; }
   document.getElementById("prodTabs").innerHTML=PRODUCTS.map(p=>
     '<button class="prod" role="tab" data-prod="'+p.id+'" aria-selected="'+(p.id===state.product)+'">'+
       esc(p.label)+'<span class="tag">'+(p.status==="live"?"Live":"Soon")+'</span></button>').join("");
