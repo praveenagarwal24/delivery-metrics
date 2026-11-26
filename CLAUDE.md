@@ -438,6 +438,8 @@ Spyne Delivery Metrics dashboard.
   sequence_object.is_active (live Mongo mirror). Week of 16 Nov: 84,124 VINs, 46 reordered by QC = 99.95%. Adds ~0.6 GB to
   the week query (~2.3 GB). KPI card + "Sequencing accuracy" section + Area health tile; category / sub-ROI / angle filters
   don't apply to it.
+- **No QC agent level on the page** (user, 2026-11-26): no QC-agent tab, filter, mover or health tile. The server still
+  carries `qcu` (unused by the page).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest

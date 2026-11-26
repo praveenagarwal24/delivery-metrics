@@ -227,7 +227,7 @@
   <div class="wrap">
     <div>
       <h1>AI Accuracy · Images</h1>
-      <div class="sub">How often QC had to fix the AI's output, and where — by enterprise, rooftop, user, QC agent, region, segment, source, category, sub-ROI, angle, vehicle type and VIN.</div>
+      <div class="sub">How often QC had to fix the AI's output, and where — by enterprise, rooftop, user, region, segment, source, category, sub-ROI, angle, vehicle type and VIN.</div>
     </div>
     <div class="right"><span class="pillw" id="status"><span class="dot busy"></span>Loading…</span></div>
   </div>
@@ -259,7 +259,7 @@
 
   <div class="card" style="margin-bottom:16px">
     <div class="ch"><h2>Sequencing accuracy</h2><span class="hint" id="sqHint"></span>
-      <div class="sp"><div class="seg" id="sqDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="qcu">QC agent</button><button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="vt">Vehicle type</button></div>
+      <div class="sp"><div class="seg" id="sqDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="vt">Vehicle type</button></div>
         <button class="btn sm" id="csvS">Download CSV</button></div></div>
     <div class="tbl" id="stbl" style="max-height:420px"></div>
     <div class="foot" style="padding-top:6px">A VIN fails sequencing when a QC user (a Spyne account) changed the position of <b>any</b> of its images. Only VINs with sequencing switched on count: rooftop setting ON, or the rooftop follows the enterprise default and the enterprise has sequencing on (rooftops set to OFF are left out). Counted on the day of the VIN's first QC done. Category / sub-ROI / angle filters don't apply here.</div>
@@ -281,7 +281,7 @@
 
   <div class="card" style="margin-bottom:16px">
     <div class="ch"><h2>Biggest movers</h2><span class="hint" id="movHint"></span>
-      <div class="sp"><div class="seg" id="movDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="qcu">QC agent</button><button data-d="arr">ARR band</button><button data-d="tag">Sub-ROI</button><button data-d="vt">Vehicle type</button></div></div></div>
+      <div class="sp"><div class="seg" id="movDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="arr">ARR band</button><button data-d="tag">Sub-ROI</button><button data-d="vt">Vehicle type</button></div></div></div>
     <div class="movers" id="movers"></div>
   </div>
 
@@ -295,7 +295,7 @@
       </div>
     </div>
     <div class="tabs" id="tabs">
-      <button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="qcu">QC agent</button>
+      <button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button>
       <button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="cat">Image category</button>
       <button data-d="tag">Sub-ROI</button><button data-d="ab">Angle</button><button data-d="vt">Vehicle type</button><button data-d="vin">VIN</button>
     </div>
@@ -324,7 +324,7 @@
       <b>Manual re-edit</b>: sent for a manual re-edit (image_reedit <i>re-edit</i>).<br>
       <b>AI accuracy</b> = (QC'd − fixed in QC tool − manual re-edit) ÷ QC'd. <b>After QC tool</b> = (QC'd − manual re-edit) ÷ QC'd. Same definition as Metabase card 11925 (dashboard 1711). Internal/test enterprises excluded.
       Every number is compared with the previous period of the same length.<br>
-      <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
+      <b>User</b> = the account that uploaded the images; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
       <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
@@ -339,7 +339,7 @@
   var BASE = '/ai-accuracy-images';
   var DIM_LABEL = { ent: 'Enterprise', team: 'Rooftop', usr: 'User', qcu: 'QC agent', region: 'Region', seg: 'Segment', arr: 'ARR band', src: 'Source', cat: 'Image category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type', vin: 'VIN' };
   var CHIPS = [['ent', 'Enterprise'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type']];
-  var DRILL = ['team', 'usr', 'qcu'];
+  var DRILL = ['team', 'usr'];   // QC agents are not shown on this page (user, 2026-11-26)
   var NEXT_TAB = { ent: 'team', team: 'usr' };
   var DAYMS = 86400000;
   var st = { preset: 'last30', from: null, to: null, grain: '', tab: 'ent', f: {}, fname: {}, sort: { k: 'v', dir: -1 }, rsort: { k: 'n', dir: -1 }, movDim: 'ent', vsort: null };
@@ -816,7 +816,7 @@
 
   /* ---------- reasons ---------- */
   function renderReasons() {
-    if (data.reasonsHidden) { $('rtbl').innerHTML = '<div class="empty">Reasons are not split by user or QC agent — remove that filter to see them.</div>'; renderReasons.rows = []; return; }
+    if (data.reasonsHidden) { $('rtbl').innerHTML = '<div class="empty">Reasons are not split by user — remove the User filter to see them.</div>'; renderReasons.rows = []; return; }
     var NB = data.trendBuckets, B = data.buckets.length, cur = data.tot[0], prev = data.tot[3];
     var trTot = function (i) { return data.trend[(B - NB + i) * 3]; };
     var rows = data.reasons.map(function (r) {
@@ -854,7 +854,7 @@
   var DOT = { red: '!', amber: '•', green: '✓', grey: '' };
   var DOT_TXT = { red: 'Needs work', amber: 'Watch', green: 'Good', grey: 'Too few images' };
   function dotHtml(h, title) { return '<span class="sd ' + h + '" title="' + esc(title || DOT_TXT[h]) + '">' + DOT[h] + '</span>'; }
-  var HEALTH_TILES = [['ab', 'Angle'], ['tag', 'Sub-ROI'], ['vt', 'Vehicle type'], ['cat', 'Image category'], ['src', 'Source'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band'], ['ent', 'Enterprises'], ['team', 'Rooftops'], ['qcu', 'QC agents']];
+  var HEALTH_TILES = [['ab', 'Angle'], ['tag', 'Sub-ROI'], ['vt', 'Vehicle type'], ['cat', 'Image category'], ['src', 'Source'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band'], ['ent', 'Enterprises'], ['team', 'Rooftops']];
   function renderHealth() {
     var T = data.tot, cur = T[0], A = acc(T[0], T[1], T[2]);
     if (!cur) { $('health').innerHTML = '<div class="empty">No images QC\'d in this selection.</div>'; $('hlHint').textContent = ''; return; }
