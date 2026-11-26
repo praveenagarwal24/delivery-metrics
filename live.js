@@ -56,10 +56,17 @@ function clickhouseBase(config) {
   return u.protocol + '//' + u.host;
 }
 
+// Memory settings for every live query (Nov 2026, ClickHouse 32 GiB replicas + per-query memory cap). They change how
+// ClickHouse runs a query, never what it returns: fewer threads, smaller blocks, GROUP BY / ORDER BY spill to disk past
+// 4 GB. Measured on sql/images_vin.sql (delivery login settings, final=1): 15.1 GB / 23 s -> 10.1 GB / 93 s, same 15,203
+// rows. images_vin still needs its region/source-set step restructured to get well under 10 GB (see the PR).
+const CH_MEMORY_SETTINGS = 'max_threads=8&max_block_size=8192'
+  + '&max_bytes_before_external_group_by=4000000000&max_bytes_before_external_sort=4000000000';
+
 async function runClickHouse(config, sql) {
   const base = clickhouseBase(config);
   const auth = Buffer.from(config.CLICKHOUSE_USER + ':' + config.CLICKHOUSE_PASSWORD).toString('base64');
-  const r = await fetch(base + '/?default_format=JSONCompact&output_format_json_quote_64bit_integers=0&output_format_json_quote_decimals=0', {
+  const r = await fetch(base + '/?default_format=JSONCompact&output_format_json_quote_64bit_integers=0&output_format_json_quote_decimals=0&' + CH_MEMORY_SETTINGS, {
     method: 'POST', headers: { Authorization: 'Basic ' + auth }, body: sql, signal: AbortSignal.timeout(240000)
   }).catch(function (err) {
     const c = err.cause || {};
