@@ -201,6 +201,22 @@
   .prio { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; color: #fff; background: var(--accent); }
   .prio.p2 { background: var(--accent-2); } .prio.p3 { background: var(--muted); }
   td.wrap { white-space: normal; min-width: 220px; text-align: left; }
+  .sd { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; color: #fff; flex: none; line-height: 1; }
+  .sd.red { background: #d93a33; } .sd.amber { background: #e39a12; } .sd.green { background: #1f9d55; } .sd.grey { background: var(--line); }
+  .legend2 { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-2); }
+  .legend2 .sd { margin-left: 8px; }
+  .health { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 14px 16px 16px; }
+  .ht { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+  .ht .hh { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line-2); font-weight: 600; font-size: 13px; }
+  .ht .hh .cnt { margin-left: auto; display: inline-flex; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); align-items: center; }
+  .ht .hh .cnt span { display: inline-flex; gap: 4px; align-items: center; }
+  .ht .hr { display: flex; align-items: center; gap: 9px; padding: 6px 12px; font-size: 12.8px; cursor: pointer; border-bottom: 1px dashed var(--line-2); }
+  .ht .hr:last-child { border-bottom: 0; }
+  .ht .hr:hover { background: var(--accent-soft); }
+  .ht .hr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ht .hr .a { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ht .hr .g { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); min-width: 64px; text-align: right; }
+  .ht .more { padding: 6px 12px; font-size: 11.5px; color: var(--muted); }
   .tag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); margin-left: 6px; }
   @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row.r21 { grid-template-columns: 1fr; } }
   @media (max-width: 600px) { .wrap { padding: 0 16px; } .kpis { grid-template-columns: 1fr; } .movers { grid-template-columns: 1fr; } .movers > div + div { border-left: 0; } .dp .side { width: 140px; } }
@@ -234,6 +250,12 @@
 <main class="wrap">
   <div id="banner"></div>
   <div class="kpis" id="kpis"></div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="ch"><h2>Area health</h2><span class="hint" id="hlHint"></span>
+      <div class="sp"><span class="legend2"><span class="sd red">!</span>Needs work <span class="sd amber">•</span>Watch <span class="sd green">✓</span>Good <span class="sd grey"></span>Too few images</span></div></div>
+    <div class="health" id="health"></div>
+  </div>
 
   <div class="row r21">
     <div class="card">
@@ -413,7 +435,7 @@
     $('dateLbl').textContent = rangeLabel();
     var R = data.range;
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
-    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions();
+    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions(); renderHealth();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
     $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the Internet, ' + pct(vs.db / tv, 0) + ' from Spyne' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
     writeHash();
@@ -711,7 +733,10 @@
     var hasSub = dim === 'team' || dim === 'usr' || dim === 'ent' || dim === 'tag', hasArr = dim === 'ent' || dim === 'team';
     var arrow = function (k) { return st.sort.k === k ? (st.sort.dir < 0 ? ' ▼' : ' ▲') : ''; };
     var maxV = rows.reduce(function (a, r) { return Math.max(a, r.v); }, 1);
-    var h = '<table><thead><tr><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
+    var A0 = acc(data.tot[0], data.tot[1], data.tot[2]);
+    rows.forEach(function (r) { var pa = r.d == null ? null : r.a - r.d; r.h = healthOf(r.v, r.a, pa, A0, data.tot[0]); r.hs = { red: 0, amber: 1, green: 2, grey: 3 }[r.h]; });
+    if (st.sort.k === 'hs') sortRows(rows, st.sort);
+    var h = '<table><thead><tr><th class="l" data-k="hs" title="Status vs this view\'s average" style="width:28px">' + arrow('hs') + '</th><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
       + (hasArr ? '<th data-k="arr" title="Contracted Studio AI ARR (USD)">ARR' + arrow('arr') + '</th>' : '')
       + '<th data-k="v">Images QC\'d' + arrow('v') + '</th>'
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
@@ -720,7 +745,7 @@
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
-      h += '<tr class="click" data-i="' + idx + '"><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
+      h += '<tr class="click" data-i="' + idx + '"><td class="l">' + dotHtml(r.h) + '</td><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
         + (hasArr ? '<td>' + (r.arr ? '$' + Math.round(r.arr).toLocaleString('en-US') : '<span class="muted">–</span>') + '</td>' : '')
         + '<td>' + fmtN(r.v) + '<span class="vbar" style="width:' + Math.max(2, Math.round(r.v / maxV * 50)) + 'px"></span></td>'
         + (dim === 'vt' ? (r.id === 'Other' ? '<td class="muted">not found</td><td class="muted">not found</td>' : '<td>' + fmtN(r.web) + ' <span class="muted">' + pct(r.v ? r.web / r.v : null, 0) + '</span></td><td>' + fmtN(r.spy) + ' <span class="muted">' + pct(r.v ? r.spy / r.v : null, 0) + '</span></td>') : '')
@@ -734,7 +759,7 @@
     else if (rows.length > 1500) h += '<div class="empty">Showing 1,500 of ' + fmtN(rows.length) + ' rows — search, raise “Min images”, or download the CSV.</div>';
     $('tbl').innerHTML = h;
     $('bdHint').textContent = fmtN(rows.length) + ' ' + DIM_LABEL[dim].toLowerCase() + (rows.length === 1 ? '' : 's') + ' · click a row to filter the page';
-    each('th[data-k]', $('tbl'), function (th) { th.onclick = function () { var k = th.dataset.k; st.sort = { k: k, dir: st.sort.k === k ? -st.sort.dir : (k === 'name' ? 1 : -1) }; renderTable(); }; });
+    each('th[data-k]', $('tbl'), function (th) { th.onclick = function () { var k = th.dataset.k; st.sort = { k: k, dir: st.sort.k === k ? -st.sort.dir : (k === 'name' || k === 'hs' ? 1 : -1) }; renderTable(); }; });
     each('tr.click', $('tbl'), function (tr) { tr.onclick = function () { var r = rows[+tr.dataset.i]; applyDim(dim, r.id, r.name); }; });
     renderTable.rows = rows;
   }
@@ -801,6 +826,52 @@
     $('rtbl').innerHTML = rows.length ? h : '<div class="empty">No corrections in this selection.</div>';
     each('th[data-k]', $('rtbl'), function (th) { th.onclick = function () { var k = th.dataset.k; st.rsort = { k: k, dir: st.rsort.k === k ? -st.rsort.dir : (k === 'reason' || k === 'act' ? 1 : -1) }; renderReasons(); }; });
     renderReasons.rows = rows;
+  }
+
+  /* ---------- Area health (status dots vs the current average) ---------- */
+  // red = needs work: >= 1.5 pp below the average of the current view, or below it and down >= 1 pp vs the previous period
+  // amber = watch: 0.5-1.5 pp below, or down >= 1 pp; green = at / above the average; grey = too few images to judge
+  function healthOf(v, a, pa, A, cur) {
+    if (a == null || v < Math.max(100, cur * 0.002)) return 'grey';
+    var gap = (a - A) * 100, tr = pa == null ? 0 : (a - pa) * 100;
+    if (gap <= -1.5 || (gap < 0 && tr <= -1)) return 'red';
+    if (gap <= -0.5 || tr <= -1) return 'amber';
+    return 'green';
+  }
+  var DOT = { red: '!', amber: '•', green: '✓', grey: '' };
+  var DOT_TXT = { red: 'Needs work', amber: 'Watch', green: 'Good', grey: 'Too few images' };
+  function dotHtml(h, title) { return '<span class="sd ' + h + '" title="' + esc(title || DOT_TXT[h]) + '">' + DOT[h] + '</span>'; }
+  var HEALTH_TILES = [['ab', 'Angle'], ['tag', 'Sub-ROI'], ['vt', 'Vehicle type'], ['cat', 'Image category'], ['src', 'Source'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band'], ['ent', 'Enterprises'], ['team', 'Rooftops'], ['qcu', 'QC agents']];
+  function renderHealth() {
+    var T = data.tot, cur = T[0], A = acc(T[0], T[1], T[2]);
+    if (!cur) { $('health').innerHTML = '<div class="empty">No images QC\'d in this selection.</div>'; $('hlHint').textContent = ''; return; }
+    var totals = { red: 0, amber: 0, green: 0 };
+    var html = HEALTH_TILES.map(function (t) {
+      var k = t[0], rows = (data.dims[k] || []).filter(function (r) { return !(k === 'ab' && r.id === 'none'); }).map(function (r) {
+        var a = acc(r.p[0], r.p[1], r.p[2]), pa = r.p[3] >= 100 ? acc(r.p[3], r.p[4], r.p[5]) : null, h = healthOf(r.p[0], a, pa, A, cur);
+        return { r: r, a: a, pa: pa, h: h, gain: a == null ? 0 : (A - a) * r.p[0] / cur };
+      });
+      if (rows.length < 2 && !(k === 'ent' || k === 'team')) return '';
+      var cnt = { red: 0, amber: 0, green: 0, grey: 0 };
+      rows.forEach(function (x) { cnt[x.h]++; });
+      if (k !== 'qcu') { totals.red += cnt.red; totals.amber += cnt.amber; totals.green += cnt.green; }
+      var order = { red: 0, amber: 1, green: 2, grey: 3 };
+      rows.sort(function (x, y) { return order[x.h] - order[y.h] || (x.h === 'green' ? y.r.p[0] - x.r.p[0] : y.gain - x.gain); });
+      var big = k === 'ent' || k === 'team' || k === 'qcu' || k === 'tag';
+      var show = rows.filter(function (x) { return x.h !== 'grey'; }).slice(0, big ? 7 : 10);
+      var body = show.map(function (x) {
+        var gap = (x.a - A) * 100, tr = x.pa == null ? null : (x.a - x.pa) * 100;
+        var tip = DOT_TXT[x.h] + ' · ' + pct(x.a) + ' vs ' + pct(A) + ' average' + (tr == null ? '' : ' · ' + (tr >= 0 ? '+' : '') + tr.toFixed(1) + ' pp vs previous') + ' · ' + fmtN(x.r.p[0]) + ' images';
+        var nm = x.r.name + (k === 'tag' && x.r.sub ? ' · ' + x.r.sub : '');
+        return '<div class="hr" data-k="' + k + '" data-id="' + esc(x.r.id) + '" data-nm="' + esc(x.r.name) + '" title="' + esc(tip) + '">' + dotHtml(x.h, tip) + '<span class="nm">' + esc(nm) + '</span><span class="a">' + pct(x.a) + '</span><span class="g">' + (gap >= 0 ? '+' : '') + gap.toFixed(1) + ' pp</span></div>';
+      }).join('');
+      var hidden = rows.length - show.length;
+      return '<div class="ht"><div class="hh">' + t[1] + '<span class="cnt">' + (cnt.red ? '<span>' + dotHtml('red') + cnt.red + '</span>' : '') + (cnt.amber ? '<span>' + dotHtml('amber') + cnt.amber + '</span>' : '') + (cnt.green ? '<span>' + dotHtml('green') + cnt.green + '</span>' : '') + '</span></div>'
+        + (body || '<div class="more">Not enough images to judge.</div>') + (hidden > 0 ? '<div class="more">+ ' + fmtN(hidden) + ' more in the Breakdown table</div>' : '') + '</div>';
+    }).join('');
+    $('health').innerHTML = html;
+    $('hlHint').textContent = 'vs this view\'s average ' + pct(A) + ' · ' + totals.red + ' need work, ' + totals.amber + ' to watch, ' + totals.green + ' good · changes with every filter';
+    each('.hr', $('health'), function (el) { el.onclick = function () { applyDim(el.dataset.k, el.dataset.id, el.dataset.nm); }; });
   }
 
   /* ---------- What to fix next (decision helper) ---------- */

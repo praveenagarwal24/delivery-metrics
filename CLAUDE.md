@@ -425,6 +425,11 @@ Spyne Delivery Metrics dashboard.
   with the front (0°) at the bottom, and **What to fix next** (client-side): correction reasons grouped into AI phases
   (`PHASES` regexes) + a ranked list of reasons / below-average areas by gain = pp of overall accuracy if fixed / brought to
   the average, with trend, owner and a suggested action.
+- **Area health** (below the KPIs, user's idea 2026-11-26): one tile per level (angle, sub-ROI, vehicle type, category, source,
+  region, segment, ARR band, enterprises, rooftops, QC agents) with a status dot per item **vs the current view's average**, so
+  every filter re-scores it (`healthOf`): red "needs work" = >= 1.5 pp below, or below and down >= 1 pp vs the previous period;
+  amber "watch" = 0.5-1.5 pp below or down >= 1 pp; green = at / above; grey = < max(100, 0.2%) images. Dots carry a symbol
+  (! • ✓), not colour alone. The Breakdown table has the same dot column (sortable).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
