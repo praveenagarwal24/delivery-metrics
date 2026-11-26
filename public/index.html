@@ -349,6 +349,38 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 .foot a{color:var(--teal)}
 @media (max-width:1080px){.grid2{grid-template-columns:1fr}
   .lanes{grid-template-columns:repeat(var(--lanes,3),minmax(250px,1fr));overflow-x:auto;padding-bottom:6px}}
+/* ---------- sidebar ---------- */
+.sb-toggle{display:none;align-items:center;justify-content:center;background:none;border:1px solid #2C5A56;
+  border-radius:7px;width:34px;height:34px;color:#DCEAE8;flex:0 0 auto}
+.sb-toggle.show{display:inline-flex}
+.sb-toggle:hover{background:#1E514D}
+.mast.compact .sb-toggle{width:30px;height:30px}
+.sidebar{position:fixed;top:0;left:0;bottom:0;width:280px;background:#0A2422;color:#E7EFEE;z-index:100;
+  transform:translateX(-100%);transition:transform .22s ease;display:flex;flex-direction:column;
+  border-right:1px solid #1D4A47}
+.sidebar.open{transform:translateX(0)}
+.sb-backdrop{position:fixed;inset:0;z-index:99;background:rgba(10,36,34,.5);
+  opacity:0;transition:opacity .22s ease;pointer-events:none}
+.sb-backdrop.open{opacity:1;pointer-events:auto}
+.sb-head{padding:20px 20px 14px;display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid #1D4A47}
+.sb-head h2{margin:0;font-size:16px;font-weight:600;color:#fff}
+.sb-close{background:none;border:0;color:#8FA9A6;padding:4px;border-radius:5px;line-height:0;cursor:pointer}
+.sb-close:hover{color:#fff;background:#1E514D}
+.sb-nav{flex:1;overflow-y:auto;padding:12px 0}
+.sb-group{margin-bottom:2px}
+.sb-grp-hd{padding:10px 20px 6px;font-size:10.5px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;color:#5A8A86}
+.sb-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;
+  padding:9px 20px 9px 28px;font-size:13.5px;color:#9DB4B1;text-align:left;
+  border-left:3px solid transparent;cursor:pointer}
+.sb-item:hover{background:#12302D;color:#D6E5E3}
+.sb-item[aria-current="true"]{background:#12302D;color:#fff;border-left-color:#3FBF8F;font-weight:500}
+.sb-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.sb-soon{font-size:10px;padding:2px 7px;border-radius:var(--r-pill);background:#1D4A47;color:#5A8A86;margin-left:auto}
+.sb-status{font-size:10px;padding:2px 7px;border-radius:var(--r-pill);margin-left:auto}
+.sb-status.live{background:#1A3D3A;color:#3FBF8F}
+@media(max-width:480px){.sidebar{width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -356,9 +388,12 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 
 <header class="mast">
   <div class="mast-in">
-    <div>
-      <h1>Delivery Metrics</h1>
-      <p>Turnaround, SLA and fulfilment for image delivery — read at VIN, rooftop and region level.</p>
+    <div style="display:flex;align-items:center;gap:14px">
+      <button class="sb-toggle" id="sbToggle" aria-label="Dashboards"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="3" y1="4.5" x2="15" y2="4.5"/><line x1="3" y1="9" x2="15" y2="9"/><line x1="3" y1="13.5" x2="15" y2="13.5"/></svg></button>
+      <div>
+        <h1>Delivery Metrics</h1>
+        <p>Turnaround, SLA and fulfilment for image delivery — read at VIN, rooftop and region level.</p>
+      </div>
     </div>
     <div class="sync">
       <span class="who" id="who"></span>
@@ -368,6 +403,17 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
   </div>
   <nav class="prods" id="prodTabs" role="tablist" aria-label="Product line"></nav>
 </header>
+
+<div class="sb-backdrop" id="sbBackdrop"></div>
+<aside class="sidebar" id="sidebar">
+  <div class="sb-head">
+    <h2>Dashboards</h2>
+    <button class="sb-close" id="sbClose" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="5" y1="5" x2="13" y2="13"/><line x1="13" y1="5" x2="5" y2="13"/></svg>
+    </button>
+  </div>
+  <nav class="sb-nav" id="sbNav"></nav>
+</aside>
 
 <section class="gate" id="gate" hidden>
   <div class="gate-card">
@@ -418,6 +464,14 @@ const ACCESS_FILE      = "access.json";
 const PROGRAMS_SHEET   = "programs";
 const PROGRAM_PRODUCTS = { images:["image","images"], spin:["360","360 spin","spin"], video:["video"] };
 let   ACCESS_CONTACT   = "praveen@spyne.ai";       // where access requests are sent
+let   SIDEBAR_ACCESS   = [];
+const SIDEBAR_GROUPS   = [
+  { id:"image",   label:"Image",   color:"#12706B", items:[{product:"images",label:"Delivery Metrics"}] },
+  { id:"360",     label:"360",     color:"#2C5F8A", items:[{product:"spin",  label:"Delivery Metrics"}] },
+  { id:"video",   label:"Video",   color:"#7A3E6D", items:[{product:"video", label:"Delivery Metrics"}] },
+  { id:"catalog", label:"Catalog", color:"#A5761B", items:[] },
+  { id:"core",    label:"Core",    color:"#55636B", items:[] }
+];
 /* Sign-in logging. A Google Form is the write endpoint - the page posts each
    sign-in to it and the responses land in a tab of the workbook, which the
    admin panel reads back. Set this block in config.json:
@@ -754,6 +808,7 @@ async function loadConfig(){
     if(c && Array.isArray(c.admins) && c.admins.length)
       ADMINS=c.admins.map(e=>String(e).trim().toLowerCase()).filter(Boolean);
     if(c && typeof c.contact==="string" && c.contact.trim()) ACCESS_CONTACT=c.contact.trim();
+    if(c && Array.isArray(c.sidebarAccess)) SIDEBAR_ACCESS=c.sidebarAccess.map(function(e){ return String(e).trim().toLowerCase(); });
     if(c && c.loginLog && c.loginLog.formUrl && c.loginLog.fields) LOGIN_LOG=c.loginLog;
     if(c && c.cost && c.cost.project && c.cost.dataset) COST=c.cost;
     if(c && c.raw360===false) RAW360=false;
@@ -3512,6 +3567,45 @@ function pipeHTML(){
     '</div>';
 }
 
+/* ---------- sidebar ---------- */
+function hasSidebarAccess(){ return !!(state.user && SIDEBAR_ACCESS.length && SIDEBAR_ACCESS.indexOf(state.user.email)>=0); }
+function toggleSidebar(open){
+  const sb=document.getElementById("sidebar"), bd=document.getElementById("sbBackdrop");
+  const show=open!=null?open:!sb.classList.contains("open");
+  sb.classList.toggle("open",show); bd.classList.toggle("open",show);
+}
+function renderSidebar(){
+  const btn=document.getElementById("sbToggle"), has=hasSidebarAccess();
+  btn.classList.toggle("show",has);
+  if(!has){
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sbBackdrop").classList.remove("open");
+    return;
+  }
+  const nav=document.getElementById("sbNav");
+  nav.innerHTML=SIDEBAR_GROUPS.map(function(g){
+    const items=g.items.length ? g.items.map(function(it){
+      return '<button class="sb-item" data-sb="'+it.product+'" aria-current="'+(it.product===state.product)+'">'+
+        '<span class="sb-dot" style="background:'+g.color+'"></span>'+esc(it.label)+
+        '<span class="sb-status live">Live</span></button>';
+    }).join("") :
+      '<span class="sb-item" style="cursor:default"><span class="sb-dot" style="background:#3A524F"></span>Coming soon'+
+      '<span class="sb-soon">Soon</span></span>';
+    return '<div class="sb-group"><div class="sb-grp-hd">'+esc(g.label)+'</div>'+items+'</div>';
+  }).join("");
+  nav.querySelectorAll("[data-sb]").forEach(function(b){ b.onclick=function(){
+    state.product=b.dataset.sb;
+    if(state.granularity==="day" && !hasDaily()) state.granularity="week";
+    toggleSidebar(false);
+    const p=PRODUCTS.find(function(x){return x.id===state.product;});
+    const first=p&&p.lanes[0];
+    const needSheets=p&&p.status==="live"&&first&&!state.data[key(first.id)];
+    const needExtras=p&&p.status==="live"&&panelsOf(p).length&&!state.extras[p.id];
+    const needQuality=p&&p.status==="live"&&p.quality&&!state.qualities[p.id];
+    if(needSheets||needExtras||needQuality) loadAll(); else render();
+  };});
+}
+
 function render(){
   renderTabs();
   renderSync();
@@ -3580,7 +3674,9 @@ function render(){
 }
 
 function renderTabs(){
-  if(!state.user || state.denied){ document.getElementById("prodTabs").innerHTML=""; return; }
+  if(!state.user || state.denied){ document.getElementById("prodTabs").innerHTML=""; renderSidebar(); return; }
+  renderSidebar();
+  if(hasSidebarAccess()){ document.getElementById("prodTabs").innerHTML=""; return; }
   document.getElementById("prodTabs").innerHTML=PRODUCTS.map(p=>
     '<button class="prod" role="tab" data-prod="'+p.id+'" aria-selected="'+(p.id===state.product)+'">'+
       esc(p.label)+'<span class="tag">'+(p.status==="live"?"Live":"Soon")+'</span></button>').join("");
@@ -4385,6 +4481,10 @@ function downloadCSV(){
 }
 
 document.getElementById("refreshBtn").onclick=refreshClicked;
+document.getElementById("sbToggle").onclick=function(){ toggleSidebar(); };
+document.getElementById("sbClose").onclick=function(){ toggleSidebar(false); };
+document.getElementById("sbBackdrop").onclick=function(){ toggleSidebar(false); };
+document.addEventListener("keydown",function(e){ if(e.key==="Escape") toggleSidebar(false); });
 /* The masthead condenses once you scroll so the frozen bar stays slim. */
 /* Collapsing the header shortens the page, which can scroll you back above the
    trigger and expand it again - hence the gap between the two thresholds. */
