@@ -1,5 +1,5 @@
 {
-  "_help": "Links shown at /index, one list per tab (tabs appear in this order). Each link: title, href, desc, optional 'page' = access-list key in server.js PAGES (main, catalog, qc, vinassign, vinassignadmin) to show it only to users on that list; omit 'page' to show it to every signed-in user. 'group' = sidebar product group (image, 360, video, catalog, core). Commit to aws-prod to deploy.",
+  "_help": "Links shown at /index, one list per tab. Each link: title, href, desc, optional 'page' = access-list key (main, catalog, qc, production) to gate visibility on /index. 'group' = sidebar product group (image, catalog, core, 360, video); items without a group are excluded from the sidebar. Commit to aws-prod to deploy.",
   "tabs": [
     {
       "id": "dashboards",
@@ -9,75 +9,17 @@
           "title": "Delivery Metrics — Images",
           "href": "/",
           "page": "main",
-          "group": "image",
           "desc": "Main delivery dashboard: images, 360 and video volumes, SLA/TAT, pipeline mix, issues and QC cost by period."
         },
         {
-          "title": "QC Team Performance",
-          "href": "/qc_team_performance",
-          "page": "qc",
-          "group": "image",
-          "desc": "Per-person QC throughput and timing at 15-minute granularity; rebuilt from ClickHouse every hour."
-        },
-        {
-          "title": "QC Resource Planning",
-          "href": "/resource-planning",
-          "page": "main",
-          "group": "image",
-          "desc": "Hourly QC volume vs planned capacity, heads per shift, queue-wait percentiles and SLA%."
-        },
-        {
-          "title": "AI Accuracy — Images",
+          "title": "AI-Accuracy Images",
           "href": "/ai-accuracy-images",
           "page": "main",
           "group": "image",
-          "desc": "How often QC had to fix the AI output: accuracy by enterprise, team, user, QC agent, hero angle, image category and vehicle type, daily/weekly/monthly, with correction reasons."
+          "desc": "How often QC had to fix the AI output: accuracy by enterprise, team, user, QC agent, hero angle, image category and vehicle type."
         },
         {
-          "title": "Catalog Dashboard",
-          "href": "/catalog-dashboard",
-          "page": "catalog",
-          "group": "catalog",
-          "desc": "Catalog accounts from the catalog Google Sheet: stages, VIN-level data and NDA accounts."
-        },
-        {
-          "title": "Delivery Guidelines",
-          "href": "/delivery-guidelines",
-          "group": "core",
-          "desc": "Delivery guidelines and rules, open to all Spyne accounts."
-        },
-        {
-          "title": "VIN Migration",
-          "href": "/vin-migration",
-          "group": "image",
-          "desc": "Upload/migrate VINs and check or update SKU/image CRM status, with your Spyne console login."
-        },
-        {
-          "title": "QC Cost Dashboard",
-          "href": "https://qc-cost-dashboard.spyne.ai",
-          "group": "image",
-          "desc": "QC cost / Delivery P&L: cost per person, team, product and trend (RDS rollups)."
-        },
-        {
-          "title": "Output File Review",
-          "href": "https://output-file-review.spyne.ai/",
-          "group": "image",
-          "desc": "Review tool for QC-ing scraped website output CSVs (saves reviews to RDS)."
-        },
-        {
-          "title": "Output File Review — Test",
-          "href": "https://output-file-review.spyne.ai/test",
-          "group": "image",
-          "desc": "Test copy of the review tool: team check off, nothing saved."
-        },
-        {
-          "title": "Review Dashboard",
-          "href": "https://output-file-review.spyne.ai/review_dashboard",
-          "group": "image",
-          "desc": "Review status and progress across scraped rooftops."
-        },
-        {
-          "title": "Insta Review",
+          "title": "Instamotion Partial QC",
           "href": "https://output-file-review.spyne.ai/insta_v3",
           "group": "image",
           "desc": "Input vs output image review with fast bulk assign + QC submit."
@@ -89,13 +31,13 @@
           "desc": "Self-assign pending QC/editing VINs to yourself with your Studio token."
         },
         {
-          "title": "VIN Assign — Admin",
+          "title": "VIN Assign - Admin",
           "href": "https://output-file-review.spyne.ai/vin-assign-admin",
           "group": "image",
           "desc": "Full VIN Assign dashboard: enterprise pendency breakdown, assignees and access approvals (admins only)."
         },
         {
-          "title": "VIN Tracker",
+          "title": "VIN Tracker Delivery",
           "href": "https://vin-tracker-delivery.spyne.ai",
           "group": "image",
           "desc": "Images VIN pendency by enterprise and stage."
@@ -107,41 +49,72 @@
           "desc": "VINs on QC hold, grouped by lane/owner; synced from hold events (also posted to Slack every 3h)."
         },
         {
-          "title": "Customer Success OS",
-          "href": "https://success.spyne.ai/",
-          "group": "core",
-          "desc": "Spyne's Customer Success workspace."
-        },
-        {
-          "title": "Image Insight Dashboard",
+          "title": "Image Insights",
           "href": "https://image-insight-dashboard.spyne.ai/",
           "group": "image",
           "desc": "Image-level insights dashboard (Spyne Google sign-in)."
         },
         {
-          "title": "Ops Dashboard · Video",
-          "href": "https://data-report.spyne.ai/",
-          "group": "video",
-          "desc": "Video operations dashboard (data-report)."
+          "title": "QC Team Resource Planning",
+          "href": "/resource-planning",
+          "page": "main",
+          "group": "image",
+          "desc": "Hourly QC volume vs planned capacity, heads per shift, queue-wait percentiles and SLA%."
         },
         {
-          "title": "360 Tracker Dashboard",
-          "href": "https://360-tracker-dashboard.spyne.ai/",
-          "group": "360",
-          "desc": "360 spin tracking dashboard: volumes and status of 360 deliveries."
+          "title": "Delivery Guidelines",
+          "href": "/delivery-guidelines",
+          "group": "image",
+          "desc": "Delivery guidelines and rules, open to all Spyne accounts."
         },
         {
-          "title": "VIN Inventory Dashboard",
+          "title": "VIN Migration",
+          "href": "/vin-migration",
+          "group": "catalog",
+          "desc": "Upload/migrate VINs and check or update SKU/image CRM status, with your Spyne console login."
+        },
+        {
+          "title": "Output file Review",
+          "href": "https://output-file-review.spyne.ai/",
+          "group": "catalog",
+          "desc": "Review tool for QC-ing scraped website output CSVs (saves reviews to RDS)."
+        },
+        {
+          "title": "Output file Review - Test",
+          "href": "https://output-file-review.spyne.ai/test",
+          "group": "catalog",
+          "desc": "Test copy of the review tool: team check off, nothing saved."
+        },
+        {
+          "title": "Output file Review - Report",
+          "href": "https://output-file-review.spyne.ai/review_dashboard",
+          "group": "catalog",
+          "desc": "Review status and progress across scraped rooftops."
+        },
+        {
+          "title": "SFTP Data",
+          "href": "https://output-file-review.spyne.ai/sftp-data?view=saved",
+          "group": "catalog",
+          "desc": "SFTP data view on the output-file-review site."
+        },
+        {
+          "title": "QC Team Performance",
+          "href": "/qc_team_performance",
+          "page": "qc",
+          "group": "core",
+          "desc": "Per-person QC throughput and timing at 15-minute granularity; rebuilt from ClickHouse every hour."
+        },
+        {
+          "title": "QC Cost Analysis",
+          "href": "https://qc-cost-dashboard.spyne.ai",
+          "group": "core",
+          "desc": "QC cost / Delivery P&L: cost per person, team, product and trend (RDS rollups)."
+        },
+        {
+          "title": "VIN Tracker Spyne",
           "href": "https://vin-tracker.spyne.ai/",
-          "group": "image",
+          "group": "core",
           "desc": "VIN inventory dashboard (vin-tracker)."
-        },
-        {
-          "title": "Production Dashboard",
-          "href": "https://delivery-metrics.spyne.ai/production-dashboard",
-          "group": "image",
-          "desc": "Replica of Metabase dashboard 1093: QC / editing efficiency, pendency, assignment, tool usage, rejects (14 tabs, live from ClickHouse).",
-          "page": "production"
         },
         {
           "title": "Query Doctor",
@@ -150,15 +123,92 @@
           "desc": "Query Doctor tool."
         },
         {
-          "title": "SFTP Data",
-          "href": "https://output-file-review.spyne.ai/sftp-data",
-          "group": "image",
-          "desc": "SFTP data view on the output-file-review site."
+          "title": "Keka Attendance Report",
+          "href": "/qc_team_performance/keka-report",
+          "page": "qc",
+          "group": "core",
+          "desc": "Keka attendance and status report for delivery team."
+        },
+        {
+          "title": "Spot QC Report",
+          "href": "https://spot-qc-dashboard.spyne.ai/report.html",
+          "group": "core",
+          "desc": "Spot QC quality report."
+        },
+        {
+          "title": "Spot QC Dashboard",
+          "href": "https://spot-qc-dashboard.spyne.ai/",
+          "group": "core",
+          "desc": "Spot QC dashboard for quality sampling."
+        },
+        {
+          "title": "Daily Throughput and Roster Alignment",
+          "href": "/throughput",
+          "group": "core",
+          "desc": "Daily work log per person: throughput, roster alignment, shift attendance."
+        },
+        {
+          "title": "Spyne QC Hub",
+          "href": "https://spyne-qc-hub.spyne.ai/",
+          "group": "core",
+          "desc": "Unified QC hub: Images, Videos and 360 QC in one view."
+        },
+        {
+          "title": "Production Dashboard (Throughput)",
+          "href": "https://spyne-production-dashboard.vercel.app/",
+          "group": "core",
+          "desc": "Production throughput dashboard."
+        },
+        {
+          "title": "360-Tracker-Delivery",
+          "href": "https://360-tracker-dashboard.spyne.ai/",
+          "group": "360",
+          "desc": "360 spin tracking dashboard: volumes and status of 360 deliveries."
+        },
+        {
+          "title": "360 Pendency Delivery",
+          "href": "https://360-qc-pendency.spyne.ai/",
+          "group": "360",
+          "desc": "360 QC pendency tracker."
+        },
+        {
+          "title": "OPS Dashboard Video",
+          "href": "https://data-report.spyne.ai/",
+          "group": "video",
+          "desc": "Video operations dashboard (data-report)."
+        },
+        {
+          "title": "Video Tracker Delivery",
+          "href": "https://video-tracker-delivery.spyne.ai/",
+          "group": "video",
+          "desc": "Video delivery tracking dashboard."
+        },
+        {
+          "title": "VIN-Video Summary",
+          "href": "https://nitin0253.github.io/vin-data-summary_video-dashboard/#summary",
+          "group": "video",
+          "desc": "VIN-level video delivery summary."
+        },
+        {
+          "title": "Catalog Dashboard",
+          "href": "/catalog-dashboard",
+          "page": "catalog",
+          "desc": "Catalog accounts from the catalog Google Sheet: stages, VIN-level data and NDA accounts."
+        },
+        {
+          "title": "Production Dashboard",
+          "href": "https://delivery-metrics.spyne.ai/production-dashboard",
+          "desc": "Replica of Metabase dashboard 1093: QC / editing efficiency, pendency, assignment, tool usage, rejects (14 tabs, live from ClickHouse).",
+          "page": "production"
+        },
+        {
+          "title": "Customer Success OS",
+          "href": "https://success.spyne.ai/",
+          "desc": "Spyne's Customer Success workspace."
         },
         {
           "title": "HR Dashboard",
           "href": "https://hr.spyne.ai/",
-          "group": "core",
           "desc": "HR dashboard."
         }
       ]
@@ -168,8 +218,9 @@
       "title": "Sheets",
       "links": [
         {
-          "title": "Spyne Studio Tasks - JAS",
+          "title": "Studio Task Tracker (G-sheet)",
           "href": "https://docs.google.com/spreadsheets/d/1FBvpQQoKqURc8Sx5OGKwtsojRUGaGH-3gTUn48RtpTY/edit?gid=2065378333#gid=2065378333",
+          "group": "core",
           "desc": "Studio Tasks"
         }
       ]
@@ -179,14 +230,16 @@
       "title": "Metabase Dashboards",
       "links": [
         {
-          "title": "Production Dashboard",
-          "href": "https://metabase.spyne.ai/dashboard/1093-production-dashboard",
-          "desc": "Metabase production dashboard."
+          "title": "IM_new console lot with reject template (Metabase)",
+          "href": "https://metabase.spyne.ai/question/13316-im-new-console-lot-with-reject-template?date_range=&lot_size=",
+          "group": "image",
+          "desc": "Metabase question: IM new-console lots with reject template."
         },
         {
-          "title": "IM_new console lot with reject template",
-          "href": "https://metabase.spyne.ai/question/13316",
-          "desc": "Metabase question: IM new-console lots with reject template."
+          "title": "Production Dashboard (Images) (Metabase)",
+          "href": "https://metabase.spyne.ai/dashboard/1093-production-dashboard",
+          "group": "image",
+          "desc": "Metabase production dashboard."
         }
       ]
     }

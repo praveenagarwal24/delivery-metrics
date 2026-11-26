@@ -369,18 +369,22 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
 .sb-close:hover{color:#fff;background:#1E514D}
 .sb-nav{flex:1;overflow-y:auto;padding:12px 0}
 .sb-group{margin-bottom:2px}
-.sb-grp-hd{padding:10px 20px 6px;font-size:10.5px;font-weight:600;letter-spacing:.06em;
-  text-transform:uppercase;color:#5A8A86}
 .sb-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;
-  padding:9px 20px 9px 28px;font-size:13.5px;color:#9DB4B1;text-align:left;
+  padding:8px 20px 8px 28px;font-size:13.5px;color:#D0E0DD;text-align:left;
   text-decoration:none;border-left:3px solid transparent;cursor:pointer}
-.sb-ext{font-size:11px;margin-left:auto;opacity:.4;flex:0 0 auto}
-.sb-item:hover{background:#12302D;color:#D6E5E3}
-.sb-item[aria-current="true"]{background:#12302D;color:#fff;border-left-color:#3FBF8F;font-weight:500}
+.sb-ext{font-size:11px;margin-left:auto;opacity:.45;flex:0 0 auto}
+.sb-item:hover{background:#12302D;color:#F0F7F6}
 .sb-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-.sb-soon{font-size:10px;padding:2px 7px;border-radius:var(--r-pill);background:#1D4A47;color:#5A8A86;margin-left:auto}
-.sb-status{font-size:10px;padding:2px 7px;border-radius:var(--r-pill);margin-left:auto}
-.sb-status.live{background:#1A3D3A;color:#3FBF8F}
+.sb-toolbar{padding:6px 20px;border-bottom:1px solid #1D4A47;display:flex;justify-content:flex-end}
+.sb-toggle-all{background:none;border:0;color:#5A8A86;font-size:11px;cursor:pointer;padding:3px 8px;border-radius:4px}
+.sb-toggle-all:hover{color:#9DB4B1;background:#12302D}
+.sb-grp-hd{padding:10px 20px 6px;font-size:10.5px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;color:#5A8A86;cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
+.sb-grp-hd:hover{color:#8CBAB5}
+.sb-chevron{display:inline-block;font-size:9px;transition:transform .2s ease;flex:0 0 8px;text-align:center}
+.sb-grp-items{overflow:hidden;max-height:2000px;transition:max-height .3s ease-out,opacity .2s ease}
+.sb-group.collapsed .sb-grp-items{max-height:0;opacity:0;transition:max-height .2s ease-in,opacity .15s ease}
+.sb-group.collapsed .sb-chevron{transform:rotate(-90deg)}
 @media(max-width:480px){.sidebar{width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -412,6 +416,9 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
     <button class="sb-close" id="sbClose" aria-label="Close">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="5" y1="5" x2="13" y2="13"/><line x1="13" y1="5" x2="5" y2="13"/></svg>
     </button>
+  </div>
+  <div class="sb-toolbar" id="sbToolbar" hidden>
+    <button class="sb-toggle-all" id="sbToggleAll">Collapse all</button>
   </div>
   <nav class="sb-nav" id="sbNav"></nav>
 </aside>
@@ -467,11 +474,11 @@ const PROGRAM_PRODUCTS = { images:["image","images"], spin:["360","360 spin","sp
 let   ACCESS_CONTACT   = "praveen@spyne.ai";       // where access requests are sent
 let   SIDEBAR_ACCESS   = [];
 const SIDEBAR_LINK_GROUPS = [
-  { id:"image",   label:"Image",   color:"#12706B" },
-  { id:"360",     label:"360",     color:"#2C5F8A" },
-  { id:"video",   label:"Video",   color:"#7A3E6D" },
-  { id:"catalog", label:"Catalog", color:"#A5761B" },
-  { id:"core",    label:"Core",    color:"#55636B" }
+  { id:"image",   label:"Image",   color:"#19A89F" },
+  { id:"catalog", label:"Catalog", color:"#D4922A" },
+  { id:"core",    label:"Core",    color:"#7A919A" },
+  { id:"360",     label:"360",     color:"#4A8ABF" },
+  { id:"video",   label:"Video",   color:"#A95E94" }
 ];
 var SIDEBAR_LINKS = null;
 /* Sign-in logging. A Google Form is the write endpoint - the page posts each
@@ -3590,13 +3597,21 @@ function renderSidebar(){
     }).then(function(j){ if(j){SIDEBAR_LINKS=j; renderSidebar();} }).catch(function(){});
     return;
   }
+  var allLinks=[];
+  SIDEBAR_LINKS.tabs.forEach(function(tab){
+    if(tab.links) tab.links.forEach(function(l){ if(l.group && l.href!=="/") allLinks.push(l); });
+  });
+  var cs={};
+  try{cs=JSON.parse(localStorage.getItem("sb_collapse")||"{}");}catch(e){}
   var nav=document.getElementById("sbNav"), html="";
-  var dashTab=SIDEBAR_LINKS.tabs&&SIDEBAR_LINKS.tabs.find(function(t){return t.id==="dashboards";});
-  var links=dashTab?dashTab.links:[];
   SIDEBAR_LINK_GROUPS.forEach(function(g){
-    var items=links.filter(function(l){return l.group===g.id && l.href!=="/";});
+    var items=allLinks.filter(function(l){return l.group===g.id;});
     if(!items.length) return;
-    html+='<div class="sb-group"><div class="sb-grp-hd">'+esc(g.label)+'</div>';
+    var col=cs[g.id]===true;
+    html+='<div class="sb-group'+(col?" collapsed":"")+'" data-grp="'+g.id+'">';
+    html+='<div class="sb-grp-hd" data-grp-toggle="'+g.id+'"><span class="sb-chevron">▾</span>'+esc(g.label)+
+      '<span style="margin-left:auto;font-size:9px;opacity:.5">'+items.length+'</span></div>';
+    html+='<div class="sb-grp-items">';
     items.forEach(function(it){
       var ext=it.href.indexOf("http")===0;
       html+='<a class="sb-item" href="'+esc(it.href)+'"'+(ext?' target="_blank" rel="noopener"':'')+
@@ -3605,23 +3620,28 @@ function renderSidebar(){
         (ext?'<span class="sb-ext">↗</span>':'')+
         '</a>';
     });
-    html+='</div>';
-  });
-  SIDEBAR_LINKS.tabs.forEach(function(tab){
-    if(tab.id==="dashboards") return;
-    if(!tab.links||!tab.links.length) return;
-    html+='<div class="sb-group"><div class="sb-grp-hd">'+esc(tab.title)+'</div>';
-    tab.links.forEach(function(it){
-      var ext=it.href.indexOf("http")===0;
-      html+='<a class="sb-item" href="'+esc(it.href)+'"'+(ext?' target="_blank" rel="noopener"':'')+
-        ' title="'+esc(it.desc||"")+'">'+
-        '<span class="sb-dot" style="background:#55636B"></span>'+esc(it.title)+
-        (ext?'<span class="sb-ext">↗</span>':'')+
-        '</a>';
-    });
-    html+='</div>';
+    html+='</div></div>';
   });
   nav.innerHTML=html;
+  document.getElementById("sbToolbar").hidden=false;
+  nav.querySelectorAll("[data-grp-toggle]").forEach(function(hd){
+    hd.onclick=function(){
+      var grp=hd.getAttribute("data-grp-toggle");
+      var group=hd.closest(".sb-group");
+      group.classList.toggle("collapsed");
+      try{var s=JSON.parse(localStorage.getItem("sb_collapse")||"{}");
+        s[grp]=group.classList.contains("collapsed");
+        localStorage.setItem("sb_collapse",JSON.stringify(s));}catch(e){}
+      sbToggleAllLabel();
+    };
+  });
+  sbToggleAllLabel();
+}
+function sbToggleAllLabel(){
+  var groups=document.querySelectorAll(".sb-group"), allExp=true;
+  groups.forEach(function(g){if(g.classList.contains("collapsed")) allExp=false;});
+  var b=document.getElementById("sbToggleAll");
+  if(b) b.textContent=allExp?"Collapse all":"Expand all";
 }
 
 function render(){
@@ -4502,6 +4522,14 @@ document.getElementById("sbToggle").onclick=function(){ toggleSidebar(); };
 document.getElementById("sbClose").onclick=function(){ toggleSidebar(false); };
 document.getElementById("sbBackdrop").onclick=function(){ toggleSidebar(false); };
 document.addEventListener("keydown",function(e){ if(e.key==="Escape") toggleSidebar(false); });
+document.getElementById("sbToggleAll").onclick=function(){
+  var groups=document.querySelectorAll(".sb-group"), allExp=true;
+  groups.forEach(function(g){if(g.classList.contains("collapsed")) allExp=false;});
+  var collapse=allExp, s={};
+  groups.forEach(function(g){ g.classList.toggle("collapsed",collapse); s[g.getAttribute("data-grp")]=collapse; });
+  try{localStorage.setItem("sb_collapse",JSON.stringify(s));}catch(e){}
+  sbToggleAllLabel();
+};
 /* The masthead condenses once you scroll so the frozen bar stays slim. */
 /* Collapsing the header shortens the page, which can scroll you back above the
    trigger and expand it again - hence the gap between the two thresholds. */
