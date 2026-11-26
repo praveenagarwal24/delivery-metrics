@@ -816,18 +816,16 @@ vinassignTokens.ensureTable(config).then(function () {
   });
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
 
-// Sidebar custom links (RDS vinassign.sidebar_links). Read the access list from config.json.
+// Sidebar custom links (JSON file, no database). Read the access list from config.json.
 (function () {
   let sbAccess = [];
   try {
     const cj = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'config.json'), 'utf8'));
     sbAccess = (cj.sidebarAccess || []).map(function (e) { return String(e).trim().toLowerCase(); });
   } catch (e) { /* no config.json */ }
-  if (sidebarLinks.configured(config) && sbAccess.length) {
-    sidebarLinks.ensureTable(config)
-      .then(function () { console.log('[sidebar-links] table ready'); })
-      .catch(function (e) { console.warn('[sidebar-links] ensureTable: ' + e.message); });
-    sidebarLinks.mount(app, config, sbAccess);
+  if (sbAccess.length) {
+    sidebarLinks.mount(app, sbAccess);
+    console.log('[sidebar-links] mounted (JSON file)');
   }
 })();
 
