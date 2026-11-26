@@ -183,7 +183,7 @@ const F_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint1
 const S_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
   n: Uint16Array, fail: Uint16Array };
 const V_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
-  v: Uint16Array, q: Uint16Array, m: Uint16Array };
+  v: Uint16Array, q: Uint16Array, m: Uint16Array, sf: Uint16Array };   // sf = VINs failed only on sequencing (no image fix)
 const R_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, cat: Uint8Array, tag: Uint8Array, ab: Uint8Array, src: Uint8Array,
   pat: Int32Array, dbvt: Uint8Array, act: Uint8Array, reason: Uint16Array, c: Uint16Array };
 function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
@@ -200,7 +200,7 @@ async function loadChunk(config, live, sql) {
   let I = null;
   await live.streamClickHouse(config, sql, function (names) {
     I = {}; names.forEach(function (n, i) { I[n] = i; });
-    ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual']
+    ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual', 'seqf']
       .forEach(function (n) { if (I[n] === undefined) throw new Error('chunk SQL lost column ' + n); });
   }, function (f) {
     if (f[I.kind] === 'v') {   // VIN level: VINs / VINs QC-tool fixed / VINs with manual re-edit
@@ -208,7 +208,7 @@ async function loadChunk(config, live, sql) {
       vc.usr.push(code(D.user, f[I.usr])); vc.qcu.push(code(D.user, f[I.qcu])); vc.src.push(code(D.src, f[I.src]));
       const vp = f[I.pat]; vc.pat.push(vp ? code(D.pat, vp) : 0); if (vp) pats.add(vp);
       const vdb = normVt(f[I.dbvt]); vc.dbvt.push(vdb ? code(D.vt, vdb) : 0);
-      vc.v.push(u16(f[I.verified])); vc.q.push(u16(f[I.qc_corr])); vc.m.push(u16(f[I.manual]));
+      vc.v.push(u16(f[I.verified])); vc.q.push(u16(f[I.qc_corr])); vc.m.push(u16(f[I.manual])); vc.sf.push(u16(f[I.seqf]));
       return;
     }
     if (f[I.kind] === 's') {   // sequencing: VINs (sequencing on) and VINs reordered by QC, per day x ent x team x user x QC agent x source x vehicle
@@ -244,7 +244,7 @@ async function loadChunk(config, live, sql) {
 const U16_KEYS = { d: 1, ent: 1, team: 1, usr: 1, qcu: 1, reason: 1 };
 function collapseOne(o, kind) {
   const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : (kind === 's' || kind === 'v') ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
-  const sums = (kind === 'f' || kind === 'v') ? ['v', 'q', 'm'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
+  const sums = kind === 'f' ? ['v', 'q', 'm'] : kind === 'v' ? ['v', 'q', 'm', 'sf'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
   const idx = new Map(), out = {};
   keys.concat(['vt', 'vs']).forEach(function (k) { out[k] = new Col(U16_KEYS[k] ? Uint16Array : Uint8Array); });
   sums.forEach(function (k) { out[k] = new Col(Uint16Array); });
@@ -651,7 +651,7 @@ async function aggregate(q) {
   const flt = parseFilter(q);
   const cc = codeCaches();
   const W = 6 + NB * 3;                          // per row: cur v,q,m, prev v,q,m, last NB buckets v,q,m
-  const trend = new Float64Array(B * 3), tot = new Float64Array(6), vsrc = new Float64Array(4);
+  const trend = new Float64Array(B * 3), tot = new Float64Array(6), vsrc = new Float64Array(4), seqOnly = [0, 0];
   const acc = {
     ent: new Acc(D.ent.list.length, W), team: new Acc(D.team.list.length, W), usr: new Acc(D.user.list.length, W), qcu: new Acc(D.user.list.length, W),
     region: new Acc(256, W), seg: new Acc(256, W), arr: new Acc(ARR_BANDS.length, W), src: new Acc(256, W), cat: new Acc(256, W),
@@ -700,7 +700,9 @@ async function aggregate(q) {
           a[s] += o.c[i]; if (bi >= 0) a[2 + bi] += o.c[i];
           continue;
         }
-        const v = o.v[i], qq = o.q[i], m = o.m[i], w = s * 3;
+        const sfv = o.sf ? o.sf[i] : 0;   // VIN level: failed only on sequencing -> counted with the QC-tool failures
+        const v = o.v[i], qq = o.q[i] + sfv, m = o.m[i], w = s * 3;
+        if (sfv) seqOnly[s] += sfv;
         tot[w] += v; tot[w + 1] += qq; tot[w + 2] += m;
         if (bi0 >= 0) { trend[bi0 * 3] += v; trend[bi0 * 3 + 1] += qq; trend[bi0 * 3 + 2] += m; }
         if (s === 0) { const vs = o.vs ? o.vs[i] : vsOf(o.pat[i], o.dbvt[i]); vsrc[vs] += v; vtSrc[vt * 4 + vs] += v; }
@@ -781,7 +783,7 @@ async function aggregate(q) {
     grain: grain,
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
-    level: vinLevel ? 'vin' : 'image',
+    level: vinLevel ? 'vin' : 'image', seqOnly: seqOnly,
     tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
     vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
     // sequencing: tot = [VINs, reordered, -, prev VINs, prev reordered, -]; trend per bucket [VINs, reordered, -]
@@ -847,8 +849,9 @@ async function cohorts(q) {
         const k = keyOf(o, i, vt, reg, seg, ab);
         if (isF) {
           let a = cube.get(k); if (!a) { a = new Float64Array(6); cube.set(k, a); }
-          const w = s * 3; a[w] += o.v[i]; a[w + 1] += o.q[i]; a[w + 2] += o.m[i];
-          if (s === 0) { tv += o.v[i]; tq += o.q[i]; tm += o.m[i]; }
+          const qx = o.q[i] + (o.sf ? o.sf[i] : 0);
+          const w = s * 3; a[w] += o.v[i]; a[w + 1] += qx; a[w + 2] += o.m[i];
+          if (s === 0) { tv += o.v[i]; tq += qx; tm += o.m[i]; }
         } else if (s === 0) {
           let r = rcube.get(k); if (!r) { r = new Map(); rcube.set(k, r); }
           const rk = o.act[i] * 1e6 + o.reason[i]; r.set(rk, (r.get(rk) || 0) + o.c[i]);

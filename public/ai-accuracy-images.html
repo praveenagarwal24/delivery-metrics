@@ -357,7 +357,7 @@
       <b>User</b> = the account that uploaded the images; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
       <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
-      <b>VIN view</b> (switch at the top): a VIN <b>passes</b> only when every one of its images went through QC with no QC-tool fix and no manual re-edit; if a single image was touched, the whole VIN fails. <b>VIN pass rate</b> = passed VINs ÷ VINs QC'd. Failed VINs are split into <b>QC tool only</b> (some image fixed in the QC tool, none re-edited) and <b>manual re-edit</b> (any image re-edited). Category, sub-ROI and angle don't apply to whole VINs.
+      <b>VIN view</b> (switch at the top): a VIN <b>passes</b> only when every one of its images went through QC with no QC-tool fix and no manual re-edit, and (sequencing on) no image was reordered by QC; if a single image was touched or reordered, the whole VIN fails. <b>VIN pass rate</b> = passed VINs ÷ VINs QC'd. Failed VINs are split into <b>QC tool or sequencing</b> (some image fixed in the QC tool, or only a sequencing error; none re-edited) and <b>manual re-edit</b> (any image re-edited). Category, sub-ROI and angle don't apply to whole VINs.
       <b>Sequencing accuracy</b> = VINs (sequencing on) with no image reordered by a QC user ÷ VINs (sequencing on) QC'd.
       <span id="vtNote"></span>
     </div>
@@ -634,7 +634,7 @@
       { l: st.level === 'vin' ? 'VIN pass rate · all images untouched' : 'AI accuracy', v: pct(acc(c.v, c.q, c.m)), d: deltaHtml(acc(c.v, c.q, c.m), hasP ? acc(p.v, p.q, p.m) : null, true), s: spark(tr(acc), 'rgba(255,255,255,.9)'), hero: 1 },
       st.level === 'vin' ? null : { l: 'After QC tool', v: pct(post(c.v, c.m)), d: deltaHtml(post(c.v, c.m), hasP ? post(p.v, p.m) : null, true), s: spark(tr(function (v, q, m) { return post(v, m); }), 'var(--s2)') },
       { l: UNC() + " QC'd", v: fmtN(c.v), d: hasP ? '<span class="muted">' + fmtN(p.v) + ' in the previous period</span>' : '', s: spark(tr(function (v) { return v; }), 'var(--accent-2)') },
-      { l: st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
+      { l: st.level === 'vin' ? 'Failed – QC tool or sequencing' : 'Fixed in QC tool', v: c.v ? pct(c.q / c.v) : '–', d: deltaHtml(c.v ? c.q / c.v : null, hasP ? p.q / p.v : null, false) + '<span class="muted">' + fmtN(c.q) + ' ' + UN() + (st.level === 'vin' && data.seqOnly && data.seqOnly[0] ? ' · ' + fmtN(data.seqOnly[0]) + ' sequencing only' : '') + '</span>', s: spark(tr(function (v, q) { return v ? q / v : null; }), 'var(--s1)') },
       { l: st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit', v: c.v ? pct(c.m / c.v, 2) : '–', d: deltaHtml(c.v ? c.m / c.v : null, hasP ? p.m / p.v : null, false) + '<span class="muted">' + fmtN(c.m) + ' ' + UN() + '</span>', s: spark(tr(function (v, q, m) { return v ? m / v : null; }), 'var(--bad)') }
       ,
       (function () { var S = data.seq || { tot: [0, 0, 0, 0, 0, 0], trend: [] }, sn = S.tot[0], sf = S.tot[1], pn = S.tot[3], pf = S.tot[4];
@@ -812,7 +812,7 @@
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
       + '<th data-k="a">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
       + (st.level === 'vin' ? '' : '<th data-k="b">After QC tool' + arrow('b') + '</th>')
-      + '<th data-k="qp">' + (st.level === 'vin' ? 'Failed – QC tool only' : 'Fixed in QC tool') + arrow('qp') + '</th><th data-k="mp">' + (st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit') + arrow('mp') + '</th>';
+      + '<th data-k="qp">' + (st.level === 'vin' ? 'Failed – QC tool or sequencing' : 'Fixed in QC tool') + arrow('qp') + '</th><th data-k="mp">' + (st.level === 'vin' ? 'Failed – manual re-edit' : 'Manual re-edit') + arrow('mp') + '</th>';
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {

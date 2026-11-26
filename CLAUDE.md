@@ -462,6 +462,9 @@ Spyne Delivery Metrics dashboard.
   schema vinassign; gzip of the typed arrays ~1.5 MB/week + a `_dicts` row), keyed by `ver` = md5 of the chunk SQL. At start
   the server restores them (seconds), re-reads names / stages, then loads from ClickHouse only the weeks past their TTL.
   A changed SQL file makes the saved weeks stale automatically. Without PG_* it just loads from ClickHouse.
+- **VIN pass rule incl. sequencing** (user, 2026-11-27): in VIN view a VIN also fails when (sequencing on) a QC user reordered
+  any of its images. 'v' rows have `seqf` = VINs with no image fix but a sequencing error; the page counts them with the
+  QC-tool failures ("Failed – QC tool or sequencing") and shows how many were sequencing only.
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
