@@ -193,6 +193,14 @@
   .vbar { display: inline-block; height: 6px; border-radius: 3px; background: var(--accent-2); vertical-align: middle; margin-left: 8px; opacity: .65; }
   .empty { padding: 26px 16px; color: var(--muted); }
   .foot { color: var(--muted); font-size: 12px; padding: 12px 16px 14px; line-height: 1.65; }
+  .phases { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 14px 16px 4px; }
+  .phase { border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; background: var(--surface-2); }
+  .phase .t { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .phase .v { font-size: 20px; font-weight: 700; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+  .phase .s { font-size: 11.5px; color: var(--ink-2); line-height: 1.45; }
+  .prio { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; color: #fff; background: var(--accent); }
+  .prio.p2 { background: var(--accent-2); } .prio.p3 { background: var(--muted); }
+  td.wrap { white-space: normal; min-width: 220px; text-align: left; }
   .tag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); margin-left: 6px; }
   @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row.r21 { grid-template-columns: 1fr; } }
   @media (max-width: 600px) { .wrap { padding: 0 16px; } .kpis { grid-template-columns: 1fr; } .movers { grid-template-columns: 1fr; } .movers > div + div { border-left: 0; } .dp .side { width: 140px; } }
@@ -243,7 +251,7 @@
 
   <div class="card" style="margin-bottom:16px">
     <div class="ch"><h2>Biggest movers</h2><span class="hint" id="movHint"></span>
-      <div class="sp"><div class="seg" id="movDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="qcu">QC agent</button><button data-d="tag">Sub-ROI</button><button data-d="vt">Vehicle type</button></div></div></div>
+      <div class="sp"><div class="seg" id="movDim"><button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="qcu">QC agent</button><button data-d="arr">ARR band</button><button data-d="tag">Sub-ROI</button><button data-d="vt">Vehicle type</button></div></div></div>
     <div class="movers" id="movers"></div>
   </div>
 
@@ -258,7 +266,7 @@
     </div>
     <div class="tabs" id="tabs">
       <button data-d="ent" class="on">Enterprise</button><button data-d="team">Rooftop</button><button data-d="usr">User</button><button data-d="qcu">QC agent</button>
-      <button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="src">Source</button><button data-d="cat">Image category</button>
+      <button data-d="region">Region</button><button data-d="seg">Segment</button><button data-d="arr">ARR band</button><button data-d="src">Source</button><button data-d="cat">Image category</button>
       <button data-d="tag">Sub-ROI</button><button data-d="ab">Angle</button><button data-d="vt">Vehicle type</button><button data-d="vin">VIN</button>
     </div>
     <div class="tbl" id="tbl"></div>
@@ -270,6 +278,15 @@
     <div class="tbl" id="rtbl" style="max-height:520px"></div>
   </div>
 
+  <div class="card" style="margin-bottom:16px" id="actCard">
+    <div class="ch"><h2>What to fix next</h2><span class="hint" id="actHint"></span>
+      <div class="sp"><button class="btn sm" id="csvA">Download CSV</button></div></div>
+    <div id="actPhases"></div>
+    <div class="tbl" id="atbl" style="max-height:none"></div>
+    <div class="foot" style="padding-top:4px">How to read it: <b>Gain</b> = how many points overall AI accuracy would rise if that area were as accurate as the average (for a correction reason: if the AI never needed that fix).
+      Ranked by gain; areas below 0.5% of images are left out. Every row is clickable and filters the page to that area. Owners and actions are suggestions from the type of fix — check sample images before acting.</div>
+  </div>
+
   <div class="card">
     <div class="foot">
       <b>Images QC'd</b>: images that went qc_inprogress → qc_done, counted once on the IST day of their first QC done.
@@ -277,8 +294,8 @@
       <b>Manual re-edit</b>: sent for a manual re-edit (image_reedit <i>re-edit</i>).<br>
       <b>AI accuracy</b> = (QC'd − fixed in QC tool − manual re-edit) ÷ QC'd. <b>After QC tool</b> = (QC'd − manual re-edit) ÷ QC'd. Same definition as Metabase card 11925 (dashboard 1711). Internal/test enterprises excluded.
       Every number is compared with the previous period of the same length.<br>
-      <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>Source</b> = the SKU's input source.
-      <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = frame 1; other exterior images by AI angle in 45° slices (0° = front).
+      <b>User</b> = the account that uploaded the images; <b>QC agent</b> = who moved the image to QC done; <b>Region</b> = the rooftop's (else the enterprise's) Studio AI region; <b>Segment</b> = the enterprise's customer segment; <b>ARR</b> = the enterprise's (rooftop's) contracted Studio AI ARR in USD, as in Image Insight; <b>Source</b> = the SKU's input source.
+      <b>Sub-ROI</b> = the AI's tag within the image category. <b>Angle</b>: hero angle = exterior frame 1; other exterior images by AI angle in 45° slices (0° = front, at the bottom of the wheel).
       <b>Vehicle type</b>: <b>Internet first</b> — the VIN looked up online (NHTSA VIN decoder); VINs not found online use <b>Spyne</b> (our database: make + model → vehicle type); neither = Other.
       <span id="vtNote"></span>
     </div>
@@ -289,8 +306,8 @@
 (function () {
   'use strict';
   var BASE = '/ai-accuracy-images';
-  var DIM_LABEL = { ent: 'Enterprise', team: 'Rooftop', usr: 'User', qcu: 'QC agent', region: 'Region', seg: 'Segment', src: 'Source', cat: 'Image category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type', vin: 'VIN' };
-  var CHIPS = [['ent', 'Enterprise'], ['region', 'Region'], ['seg', 'Segment'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type']];
+  var DIM_LABEL = { ent: 'Enterprise', team: 'Rooftop', usr: 'User', qcu: 'QC agent', region: 'Region', seg: 'Segment', arr: 'ARR band', src: 'Source', cat: 'Image category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type', vin: 'VIN' };
+  var CHIPS = [['ent', 'Enterprise'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type']];
   var DRILL = ['team', 'usr', 'qcu'];
   var NEXT_TAB = { ent: 'team', team: 'usr' };
   var DAYMS = 86400000;
@@ -396,7 +413,7 @@
     $('dateLbl').textContent = rangeLabel();
     var R = data.range;
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
-    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons();
+    renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
     $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the Internet, ' + pct(vs.db / tv, 0) + ' from Spyne' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
     writeHash();
@@ -613,11 +630,11 @@
   function heat(a) { if (a == null) return ''; var e = Math.max(0, Math.min(1, (0.95 - a) / 0.25)); return 'background:rgba(var(--heat),' + (e * 0.55).toFixed(3) + ')'; }
   function renderWheel() {
     var rows = {}; (data.dims.ab || []).forEach(function (r) { rows[r.id] = r; });
-    var cx = 160, cy = 162, R = 144, r0 = 60, g = '', sel = st.f.ab || [];
+    var cx = 160, cy = 156, R = 144, r0 = 60, g = '', sel = st.f.ab || [];
     var pt = function (rad, rr) { return (cx + rr * Math.cos(rad)).toFixed(1) + ',' + (cy + rr * Math.sin(rad)).toFixed(1); };
     for (var i = 0; i < 8; i++) {
       var id = String(i * 45), row = rows[id], a = row ? acc(row.p[0], row.p[1], row.p[2]) : null;
-      var a0 = (i * 45 - 90) * Math.PI / 180, a1 = ((i + 1) * 45 - 90) * Math.PI / 180;   // 0° at the top, clockwise
+      var a0 = (i * 45 + 90) * Math.PI / 180, a1 = ((i + 1) * 45 + 90) * Math.PI / 180;   // 0° (front) at the bottom, clockwise
       var d = 'M' + pt(a0, r0) + 'L' + pt(a0, R) + 'A' + R + ',' + R + ' 0 0 1 ' + pt(a1, R) + 'L' + pt(a1, r0) + 'A' + r0 + ',' + r0 + ' 0 0 0 ' + pt(a0, r0) + 'Z';
       var mid = (a0 + a1) / 2, lr = (R + r0) / 2;
       g += '<path class="sec" data-id="' + id + '" d="' + d + '" fill="' + heatFill(a) + '" stroke="var(--surface)" stroke-width="2"' + (sel.length && sel.indexOf(id) < 0 ? ' opacity=".35"' : '') + '/>';
@@ -627,7 +644,7 @@
     var h = rows.Hero, ha = h ? acc(h.p[0], h.p[1], h.p[2]) : null;
     g += '<circle class="sec" data-id="Hero" cx="' + cx + '" cy="' + cy + '" r="' + (r0 - 6) + '" fill="' + heatFill(ha) + '" stroke="var(--accent-2)" stroke-width="2"' + (sel.length && sel.indexOf('Hero') < 0 ? ' opacity=".35"' : '') + '/>';
     g += '<text x="' + cx + '" y="' + (cy - 8) + '" text-anchor="middle" style="font-size:10px;letter-spacing:.06em;pointer-events:none">HERO ANGLE</text><text x="' + cx + '" y="' + (cy + 13) + '" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:17px;pointer-events:none">' + (ha == null ? '–' : pct(ha, 1)) + '</text>';
-    g += '<text x="' + cx + '" y="11" text-anchor="middle" style="font-size:9.5px;letter-spacing:.06em">▲ FRONT</text>';
+    g += '<text x="' + cx + '" y="314" text-anchor="middle" style="font-size:9.5px;letter-spacing:.06em">▼ FRONT</text>';
     $('wheel').innerHTML = g;
     var none = rows.none;
     $('wheelNote').textContent = 'Centre = hero angle (frame 1); slices = AI angle of the other exterior images' + (none && none.p[0] ? ' · ' + fmtN(none.p[0]) + ' non-exterior images are not on the wheel' : '');
@@ -676,7 +693,7 @@
     return (data.dims[dim] || []).map(function (r) {
       var v = r.p[0], qq = r.p[1], m = r.p[2], a = acc(v, qq, m), pa = acc(r.p[3], r.p[4], r.p[5]);
       var tr = []; for (var i = 0; i < NB; i++) tr.push({ v: r.p[6 + i * 3], a: acc(r.p[6 + i * 3], r.p[7 + i * 3], r.p[8 + i * 3]) });
-      return { id: r.id, name: r.name, sub: r.sub, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
+      return { id: r.id, name: r.name, sub: r.sub, arr: r.arr, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
     }).filter(function (r) { return r.v > 0 && r.v >= minN && (!q || (r.name + ' ' + r.sub + ' ' + r.id).toLowerCase().indexOf(q) >= 0); });
   }
   function sortRows(rows, s) {
@@ -691,10 +708,11 @@
     each('button', $('tabs'), function (b) { b.classList.toggle('on', b.dataset.d === st.tab); });
     if (st.tab === 'vin') return renderVins();
     var dim = st.tab, rows = sortRows(rowsFor(dim), st.sort), NB = data.trendBuckets, B = data.buckets.length;
-    var hasSub = dim === 'team' || dim === 'usr' || dim === 'ent' || dim === 'tag';
+    var hasSub = dim === 'team' || dim === 'usr' || dim === 'ent' || dim === 'tag', hasArr = dim === 'ent' || dim === 'team';
     var arrow = function (k) { return st.sort.k === k ? (st.sort.dir < 0 ? ' ▼' : ' ▲') : ''; };
     var maxV = rows.reduce(function (a, r) { return Math.max(a, r.v); }, 1);
     var h = '<table><thead><tr><th class="nm" data-k="name">' + DIM_LABEL[dim] + arrow('name') + '</th>'
+      + (hasArr ? '<th data-k="arr" title="Contracted Studio AI ARR (USD)">ARR' + arrow('arr') + '</th>' : '')
       + '<th data-k="v">Images QC\'d' + arrow('v') + '</th>'
       + (dim === 'vt' ? '<th data-k="web" title="Images whose vehicle type came from the online VIN lookup (used first)">Type from Internet' + arrow('web') + '</th><th data-k="spy" title="Images whose VIN was not found online: type from our database">Type from Spyne' + arrow('spy') + '</th>' : '')
       + '<th data-k="a">AI accuracy' + arrow('a') + '</th><th data-k="d">vs prev.' + arrow('d') + '</th>'
@@ -703,6 +721,7 @@
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
       h += '<tr class="click" data-i="' + idx + '"><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
+        + (hasArr ? '<td>' + (r.arr ? '$' + Math.round(r.arr).toLocaleString('en-US') : '<span class="muted">–</span>') + '</td>' : '')
         + '<td>' + fmtN(r.v) + '<span class="vbar" style="width:' + Math.max(2, Math.round(r.v / maxV * 50)) + 'px"></span></td>'
         + (dim === 'vt' ? (r.id === 'Other' ? '<td class="muted">not found</td><td class="muted">not found</td>' : '<td>' + fmtN(r.web) + ' <span class="muted">' + pct(r.v ? r.web / r.v : null, 0) + '</span></td><td>' + fmtN(r.spy) + ' <span class="muted">' + pct(r.v ? r.spy / r.v : null, 0) + '</span></td>') : '')
         + '<td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td>'
@@ -784,6 +803,96 @@
     renderReasons.rows = rows;
   }
 
+  /* ---------- What to fix next (decision helper) ---------- */
+  // correction reason -> AI phase / owner (from the type of fix)
+  var PHASES = [
+    { id: 'seg', name: 'Segmentation & masking', owner: 'AI · background removal / mask model', re: /mask|remove ?bg|removebg|rbg|see ?through|seethrough|floor|bottom/i,
+      act: 'Retrain the mask / background-removal model on the failing sub-ROIs and angles; review samples of the top reason.' },
+    { id: 'tilt', name: 'Tilt & alignment', owner: 'AI · tilt / alignment correction', re: /tilt|align|rotation/i, act: 'Tune tilt detection; check camera-pitch inputs (roll/pitch) for the worst angles.' },
+    { id: 'win', name: 'Window & glass', owner: 'AI · window correction / tint', re: /window|tint|glass/i, act: 'Improve window replacement / tint on the vehicle types with most fixes.' },
+    { id: 'cls', name: 'Classification (ROI / sub-ROI)', owner: 'AI · image classifier', re: /roi|classif|360int|category/i, act: 'Retrain the classifier on the mis-classified sub-ROIs; add samples for the worst ones.' },
+    { id: 'plc', name: 'Placement & framing', owner: 'AI · placement (wall height, position, size)', re: /wall|placement|re-?size|small|crop|position/i, act: 'Tune placement parameters (wall height / scale) for the worst angles and vehicle types.' },
+    { id: 'shd', name: 'Shadow & reflections', owner: 'AI · shadow generation', re: /shadow|reflect/i, act: 'Check shadow generation on tyres / focus shots.' },
+    { id: 'np', name: 'Number plate & logo', owner: 'AI · number-plate / logo', re: /number ?plate|logo|plate/i, act: 'Improve plate detection / logo placement.' },
+    { id: 'tool', name: 'Manual QC editing', owner: 'QC tool & process', re: /photopea|commonedittool|reprocess|manual|others?$|\(blank\)/i, act: 'Find what QC fixes by hand (Photopea / common edit tool) and turn the frequent ones into AI fixes.' }
+  ];
+  function phaseOf(reason) { for (var i = 0; i < PHASES.length; i++) if (PHASES[i].re.test(reason)) return PHASES[i]; return { id: 'other', name: 'Other', owner: '—', act: 'Review samples.' }; }
+  var AREA_ACT = {
+    ab: 'Angle-specific: check pose / placement / tilt handling at this angle (sample the fixed images).',
+    tag: 'Sub-ROI-specific: improve processing for this sub-ROI (mask, classifier and placement for it).',
+    vt: 'Vehicle-type-specific: add training data for this body type.',
+    cat: 'Category-wide: review the pipeline for this image category.',
+    src: 'Input-source-specific: check capture quality / resolution from this source.',
+    ent: 'Account-specific: check capture guidelines and output config with CS for this enterprise.',
+    team: 'Rooftop-specific: check how this rooftop shoots (capture guide, app version) with CS.',
+    region: 'Region-wide: check what differs (vehicle mix, capture) in this region.',
+    seg: 'Segment-wide: compare capture / config with better segments.',
+    arr: 'ARR band: high-value accounts first — check their top reasons.'
+  };
+  function renderActions() {
+    var T = data.tot, cur = T[0], A = acc(T[0], T[1], T[2]), hasP = T[3] > 0;
+    var R = data.range;
+    $('actHint').textContent = cur ? 'for ' + (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + ' · overall AI accuracy ' + pct(A) + (hasP ? ' (' + ((A - acc(T[3], T[4], T[5])) * 100 >= 0 ? '+' : '') + ((A - acc(T[3], T[4], T[5])) * 100).toFixed(1) + ' pp vs previous)' : '') : '';
+    if (!cur) { $('actPhases').innerHTML = ''; $('atbl').innerHTML = '<div class="empty">No images QC\'d in this selection.</div>'; renderActions.rows = []; return; }
+    // 1. AI phases from correction reasons
+    var ph = {};
+    if (!data.reasonsHidden) data.reasons.forEach(function (r) {
+      var p = phaseOf(r.reason), x = ph[p.id] || (ph[p.id] = { p: p, n: 0, pn: 0, top: [] });
+      x.n += r.p[0]; x.pn += r.p[1]; x.top.push(r);
+    });
+    var phl = Object.keys(ph).map(function (k) { var x = ph[k]; x.top.sort(function (a, b) { return b.p[0] - a.p[0]; }); return x; }).filter(function (x) { return x.n > 0; }).sort(function (a, b) { return b.n - a.n; });
+    $('actPhases').innerHTML = phl.length ? '<div class="phases">' + phl.map(function (x) {
+      var share = x.n / cur, prev = hasP ? x.pn / T[3] : null;
+      return '<div class="phase"><div class="t">' + esc(x.p.name) + '</div><div class="v">' + pct(share, 1) + ' <span style="font-size:12px;font-weight:500">' + (prev == null ? '' : deltaHtml(share, prev, false)) + '</span></div>'
+        + '<div class="s">of images needed this fix · ' + fmtN(x.n) + ' images<br>Top: ' + x.top.slice(0, 2).map(function (r) { return esc(r.reason) + ' (' + fmtN(r.p[0]) + ')'; }).join(', ') + '</div></div>';
+    }).join('') + '</div>' : '';
+    // 2. ranked actions: reasons (if eliminated) + below-average areas (if brought to average)
+    var acts = [];
+    if (!data.reasonsHidden) data.reasons.forEach(function (r) {
+      if (r.p[0] / cur < 0.005) return;
+      var p = phaseOf(r.reason), prev = hasP ? r.p[1] / T[3] : null, share = r.p[0] / cur;
+      acts.push({ kind: 'Reason', dim: null, id: r.reason, area: r.reason + (r.act === 'manual' ? ' (manual re-edit)' : ' (QC tool)'), owner: p.owner, gain: share,
+        evidence: pct(share, 2) + ' of images · ' + fmtN(r.p[0]) + ' images' + (prev != null ? ' · ' + ((share - prev) * 100 >= 0 ? '+' : '') + ((share - prev) * 100).toFixed(2) + ' pp vs prev.' : ''),
+        trend: prev == null ? 0 : share - prev, action: p.act });
+    });
+    ['ab', 'tag', 'vt', 'cat', 'src', 'region', 'seg', 'arr', 'ent', 'team'].forEach(function (k) {
+      (data.dims[k] || []).forEach(function (r) {
+        var v = r.p[0]; if (!v || v / cur < 0.005 || v < 300) return;
+        if (k === 'ab' && r.id === 'none') return;
+        var a = acc(r.p[0], r.p[1], r.p[2]); if (a == null || a >= A) return;
+        var pa = acc(r.p[3], r.p[4], r.p[5]);
+        var gain = (A - a) * v / cur;
+        var nm = k === 'tag' ? r.name + ' (' + r.sub + ')' : r.name;
+        acts.push({ kind: DIM_LABEL[k], dim: k, id: r.id, area: nm, owner: (k === 'ent' || k === 'team' || k === 'seg' || k === 'arr' || k === 'region') ? 'CS / onboarding + AI' : (k === 'src' ? 'Capture / input' : 'AI'),
+          gain: gain, evidence: pct(a) + ' vs ' + pct(A) + ' average · ' + fmtN(v) + ' images' + (pa != null && r.p[3] >= 100 ? ' · ' + ((a - pa) * 100 >= 0 ? '+' : '') + ((a - pa) * 100).toFixed(1) + ' pp vs prev.' : ''),
+          trend: pa == null ? 0 : -(a - pa), action: AREA_ACT[k] });
+      });
+    });
+    acts.sort(function (x, y) { return y.gain - x.gain; });
+    acts = acts.slice(0, 15);
+    var h = '<table><thead><tr><th class="l">#</th><th class="l">Level</th><th class="nm">Area</th><th>Gain</th><th class="l">Evidence</th><th class="l">Trend</th><th class="l">Owner</th><th class="l">Suggested action</th></tr></thead><tbody>';
+    acts.forEach(function (x, i) {
+      var tr = x.trend > 0.002 ? '<span class="delta down">▼ getting worse</span>' : x.trend < -0.002 ? '<span class="delta up">▲ improving</span>' : '<span class="delta flat">steady</span>';
+      h += '<tr class="click" data-i="' + i + '"><td class="l"><span class="prio' + (i < 3 ? '' : i < 8 ? ' p2' : ' p3') + '">' + (i + 1) + '</span></td><td class="l">' + esc(x.kind) + '</td><td class="nm"><b>' + esc(x.area) + '</b></td>'
+        + '<td><b>+' + (x.gain * 100).toFixed(2) + ' pp</b></td><td class="wrap muted">' + esc(x.evidence) + '</td><td class="l">' + tr + '</td><td class="l">' + esc(x.owner) + '</td><td class="wrap">' + esc(x.action) + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    $('atbl').innerHTML = acts.length ? h : '<div class="empty">Nothing stands out: every area is at or above the average.</div>';
+    each('tr.click', $('atbl'), function (tr) {
+      tr.onclick = function () {
+        var x = acts[+tr.dataset.i];
+        if (x.dim) { applyDim(x.dim, x.id, x.area); document.getElementById('tbl').scrollIntoView({ behavior: 'smooth' }); }
+        else { document.getElementById('rtbl').scrollIntoView({ behavior: 'smooth' }); }
+      };
+    });
+    renderActions.rows = acts;
+  }
+  $('csvA').onclick = function () {
+    var R = data.range;
+    csv('ai-accuracy-actions-' + R.from + '_' + R.to + '.csv', ['#', 'Level', 'Area', 'Gain (pp)', 'Evidence', 'Owner', 'Suggested action'],
+      (renderActions.rows || []).map(function (x, i) { return [i + 1, x.kind, x.area, (x.gain * 100).toFixed(2), x.evidence, x.owner, x.action]; }));
+  };
+
   /* ---------- CSV ---------- */
   function csv(name, head, lines) {
     var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -798,8 +907,8 @@
     var NB = data.trendBuckets, B = data.buckets.length, bl = []; for (var i = 0; i < NB; i++) bl.push(bLabel(data.buckets[B - NB + i]) + ' AI accuracy %');
     if (st.tab === 'vt') return csv('ai-accuracy-vt-' + R.from + '_' + R.to + '.csv', ['Vehicle type', "Images QC'd", 'Type from Internet', 'Type from Spyne', 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'vs previous period (pp)'],
       rows.map(function (r) { return [r.name, r.v, r.id === 'Other' ? '' : r.web, r.id === 'Other' ? '' : r.spy, r.q, r.m, r2(r.a), r2(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)]; }));
-    csv('ai-accuracy-' + st.tab + '-' + R.from + '_' + R.to + '.csv', [DIM_LABEL[st.tab], 'Detail', 'Id', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'vs previous period (pp)'].concat(bl),
-      rows.map(function (r) { return [r.name, r.sub, r.id, r.v, r.q, r.m, r2(r.a), r2(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)].concat(r.tr.map(function (t) { return r2(t.a); })); }));
+    csv('ai-accuracy-' + st.tab + '-' + R.from + '_' + R.to + '.csv', [DIM_LABEL[st.tab], 'Detail', 'Id', 'ARR (USD)', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'After QC tool %', 'vs previous period (pp)'].concat(bl),
+      rows.map(function (r) { return [r.name, r.sub, r.id, r.arr == null ? '' : Math.round(r.arr), r.v, r.q, r.m, r2(r.a), r2(r.b), r.d == null ? '' : (r.d * 100).toFixed(2)].concat(r.tr.map(function (t) { return r2(t.a); })); }));
   };
   $('csvR').onclick = function () {
     var rows = renderReasons.rows || [], R = data.range;
