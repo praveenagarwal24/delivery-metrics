@@ -232,6 +232,9 @@
   .bblegend { display: flex; flex-wrap: wrap; gap: 14px; padding: 6px 16px 2px; font-size: 12px; color: var(--ink-2); }
   .bblegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   #bbTip { min-width: 220px; }
+  #bubble.hl circle.b { opacity: .12; }
+  #bubble.hl circle.b.on { opacity: 1; stroke-width: 2.5; }
+  .bblegend .more { color: var(--muted); }
   .bbsep { width: 1px; align-self: stretch; background: var(--line); margin: 3px 4px; }
   .seg button:disabled { opacity: .35; cursor: default; }
   .cohorts { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 14px 16px 16px; }
@@ -355,11 +358,12 @@
         <div class="bbgrp"><span class="bbl">Y axis</span><div class="seg" id="bbY"></div></div>
         <div class="bbgrp"><span class="bbl">Bubble size</span><div class="seg" id="bbS"></div></div>
         <div class="bbgrp"><span class="bbl">Min <span id="bbMinU">images</span></span><div class="seg" id="bbMin"></div></div>
+        <div class="bbgrp"><span class="bbl">Colour</span><div class="seg" id="bbC"></div></div>
       </div>
       <div class="bbwrap"><svg id="bubble" height="520"></svg><div class="tip" id="bbTip"></div></div>
       <div class="bblegend" id="bbLegend"></div>
       <div class="foot">X axis is always AI accuracy (no fix needed) — VIN pass rate in the VIN view. Y axis: pick a dimension (one row per value, each bubble = the bubble type inside that row, black tick = the row's average) or a measure. Dashed lines: the average of this view and the 95% target.
-        Colour = change against the previous period. Follows the date range and every filter above. Click a bubble to filter the Overview to it.</div>
+        Colour: one per bubble value (same colour in every row; hover to highlight it everywhere), or change against the previous period. Follows the date range and every filter above. Click a bubble to filter the Overview to it.</div>
     </div>
   </div>
 
@@ -1007,7 +1011,7 @@
   /* ---------- Analytics: bubble chart (X = AI accuracy; Y, size and bubble type chosen on the page) ---------- */
   // Y can be a dimension (same list as "Each bubble": one row per Y value, bubbles = bubble value x Y value, from
   // /api/data?pa=&pb=) or a measure (one bubble per value, from the page's own data).
-  var BB = { dim: 'ent', y: 'src', s: 'vol', min: 100 };
+  var BB = { dim: 'ent', y: 'src', s: 'vol', min: 100, c: 'each' };
   var BB_DIMS = [['ent', 'Enterprise'], ['team', 'Rooftop'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band']];
   var IMG_ONLY = { cat: 1, tag: 1, ab: 1 };   // no category / sub-ROI / angle in the VIN view
   function bbIsDim(k) { return BB_DIMS.some(function (d) { return d[0] === k; }); }
@@ -1037,6 +1041,16 @@
     if (c <= -1) return ['var(--bad)', 'down 1 pp or more'];
     return ['var(--s1)', 'within ±1 pp'];
   }
+  // One colour per bubble value (golden-angle hues, three lightness steps), the same in every row; biggest values first.
+  var bbPal = {};
+  function buildPalette(rows, keyOf) {
+    var vol = {}; rows.forEach(function (r) { var k = keyOf(r); vol[k] = (vol[k] || 0) + r.p[0]; });
+    var keys = Object.keys(vol).sort(function (a, b) { return vol[b] - vol[a]; });
+    bbPal = {};
+    keys.forEach(function (k, i) { bbPal[k] = 'hsl(' + ((i * 137.508) % 360).toFixed(1) + ',' + (i % 2 ? 58 : 70) + '%,' + [48, 60, 40][Math.floor(i / 2) % 3] + '%)'; });
+    return keys;
+  }
+  function fillOf(r, key) { return BB.c === 'chg' ? bbColor(r) : [bbPal[key] || 'var(--muted)', '']; }
   function segBtns(id, list, cur, on, disabled) {
     $(id).innerHTML = list.map(function (o) {
       if (o === '|') return '<span class="bbsep"></span>';
@@ -1081,6 +1095,7 @@
     segBtns('bbY', dims.concat(['|'], bbMeasures()), BB.y, function (k) { BB.y = k; renderBubble(); }, function (k) { return k === BB.dim; });
     segBtns('bbS', bbS(), BB.s, function (k) { BB.s = k; renderBubble(); });
     segBtns('bbMin', BB_MIN.map(function (n) { return [n, n ? fmtN(n) + '+' : 'Any']; }), BB.min, function (k) { BB.min = +k; renderBubble(); });
+    segBtns('bbC', [['each', 'Each ' + dimLabel(BB.dim).toLowerCase()], ['chg', 'Change vs previous']], BB.c, function (k) { BB.c = k; renderBubble(); });
     $('bbMinU').textContent = UN();
     if (bbIsDim(BB.y)) return renderBands();
     renderMeasure();
@@ -1105,6 +1120,12 @@
     if (sx.pinned) g += '<text x="' + (padL + 4) + '" y="' + (H - padB - 6) + '" style="fill:var(--muted)">◀ ' + sx.pinned + ' below ' + Math.round(sx.lo * 100) + '% pinned here</text>';
     return g + ref(avg, 'avg ' + pct(avg)) + (Math.abs(avg - 0.95) > 0.004 ? ref(0.95, '95% target') : '');
   }
+  function legendEach(keys, nameOf) {
+    var top = keys.slice(0, 15);
+    $('bbLegend').innerHTML = top.map(function (k) { return '<span><i style="background:' + bbPal[k] + '"></i>' + esc(nameOf(k)) + '</span>'; }).join('') +
+      (keys.length > top.length ? '<span class="more">+ ' + fmtN(keys.length - top.length) + ' more, each its own colour · hover a bubble to highlight it everywhere</span>' : '<span class="more">hover a bubble to highlight it everywhere</span>') +
+      '<span class="muted">size = ' + esc(bbS().filter(function (o) { return o[0] === BB.s; })[0][1]) + '</span>';
+  }
   function legend(seen) {
     var LEG = ['up 1 pp or more', 'within ±1 pp', 'down 1 pp or more', 'new / no previous'];
     $('bbLegend').innerHTML = LEG.filter(function (k) { return seen[k]; }).map(function (k) { return '<span><i style="background:' + seen[k] + '"></i>' + k + '</span>'; }).join('') +
@@ -1114,6 +1135,10 @@
     var tip = $('bbTip');
     each('circle.b', svg, function (el) {
       var r = rows[+el.dataset.i];
+      el.onmouseenter = function () {
+        var k = el.getAttribute('data-k'); svg.classList.add('hl');
+        each('circle.b', svg, function (o) { o.classList.toggle('on', o.getAttribute('data-k') === k); });
+      };
       el.onmousemove = function (ev) {
         var box = svg.getBoundingClientRect();
         tip.style.display = 'block'; tip.innerHTML = tipHtml(r) + '<br><span class="muted">Click to filter the Overview</span>';
@@ -1121,7 +1146,7 @@
         if (lx + 270 > W) lx = ev.clientX - box.left - 280;
         tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
       };
-      el.onmouseleave = function () { tip.style.display = 'none'; };
+      el.onmouseleave = function () { tip.style.display = 'none'; svg.classList.remove('hl'); each('circle.b.on', svg, function (o) { o.classList.remove('on'); }); };
       el.onclick = function () { tip.style.display = 'none'; onPick(r); showPage('overview'); reload(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     });
   }
@@ -1169,14 +1194,16 @@
     var sv = rows.map(sizeOf), smax = Math.max.apply(null, sv) || 1, rMax = Math.max(6, Math.min(bandH / 2 - 2, 22));
     var R = function (v) { return Math.max(2.5, Math.sqrt(v / smax) * rMax); };
     var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; }), seen = {};
+    var akey = function (r) { return String(r.a.id); }, anames = {}; rows.forEach(function (r) { anames[akey(r)] = r.a.name; });
+    var pkeys = buildPalette(rows, akey);
     order.forEach(function (i) {
-      var r = rows[i], c = bbColor(r); seen[c[1]] = c[0];
+      var r = rows[i], c = fillOf(r, akey(r)); seen[c[1]] = c[0];
       var h = 0, s = String(r.a.id); for (var k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) >>> 0;   // steady vertical jitter
       var cy = padT + r.band * bandH + bandH / 2 + ((h % 1000) / 1000 - 0.5) * (bandH - 2 * R(sv[i]) - 4) * 0.8;
-      g += '<circle class="b" data-i="' + i + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
+      g += '<circle class="b" data-i="' + i + '" data-k="' + esc(akey(r)) + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
     });
     svg.innerHTML = g;
-    legend(seen);
+    if (BB.c === 'chg') legend(seen); else legendEach(pkeys, function (k) { return anames[k]; });
     $('bbLegend').innerHTML += '<span class="muted">black tick = the row\'s own average</span>';
     wireBubbles(svg, W, rows, function (r) { return '<b>' + esc(r.a.name) + '</b>' + (r.a.sub ? ' <span class="muted">· ' + esc(r.a.sub) + '</span>' : '') + '<br><span class="muted">' + esc(dimLabel(BB.y)) + ':</span> ' + esc(r.b.name) + '<br>' + accTxt(r); },
       function (r) { pickDim(BB.dim, r.a); pickDim(BB.y, r.b); });
@@ -1213,9 +1240,11 @@
     var sv = rows.map(sizeOf), smax = Math.max.apply(null, sv) || 1, rMax = Math.max(14, Math.min(34, W / 32));
     var R = function (v) { return Math.max(3, Math.sqrt(v / smax) * rMax); };
     var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; }), seen = {};
+    var mkey = function (r) { return String(r.id); }, mnames = {}; rows.forEach(function (r) { mnames[mkey(r)] = r.name; });
+    var mkeys = buildPalette(rows, mkey);
     order.forEach(function (i) {
-      var c = bbColor(rows[i]); seen[c[1]] = c[0];
-      g += '<circle class="b" data-i="' + i + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
+      var c = fillOf(rows[i], mkey(rows[i])); seen[c[1]] = c[0];
+      g += '<circle class="b" data-i="' + i + '" data-k="' + esc(mkey(rows[i])) + '" cx="' + sx.X(xs[i]).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
     });
     var boxes = [], named = 0;   // name the biggest bubbles; skip a name that would overlap another, flip it left near the right edge
     order.forEach(function (i) {
@@ -1228,7 +1257,7 @@
       g += '<text class="bl" x="' + bx.toFixed(1) + '" y="' + (cy + 4).toFixed(1) + '">' + esc(nm) + '</text>';
     });
     svg.innerHTML = g;
-    legend(seen);
+    if (BB.c === 'chg') legend(seen); else legendEach(mkeys, function (k) { return mnames[k]; });
     wireBubbles(svg, W, rows, function (r) { return '<b>' + esc(r.name) + '</b>' + (r.sub ? '<br><span class="muted">' + esc(r.sub) + '</span>' : '') + '<br>' + accTxt(r); },
       function (r) { pickDim(BB.dim, r); });
   }
