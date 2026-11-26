@@ -63,10 +63,10 @@ function clickhouseBase(config) {
 const CH_MEMORY_SETTINGS = 'max_threads=8&max_block_size=8192'
   + '&max_bytes_before_external_group_by=4000000000&max_bytes_before_external_sort=4000000000';
 
-async function runClickHouse(config, sql) {
+async function runClickHouse(config, sql, opts) {
   const base = clickhouseBase(config);
   const auth = Buffer.from(config.CLICKHOUSE_USER + ':' + config.CLICKHOUSE_PASSWORD).toString('base64');
-  const r = await fetch(base + '/?default_format=JSONCompact&output_format_json_quote_64bit_integers=0&output_format_json_quote_decimals=0&' + CH_MEMORY_SETTINGS, {
+  const r = await fetch(base + '/?default_format=JSONCompact&output_format_json_quote_64bit_integers=0&output_format_json_quote_decimals=0' + (opts && opts.noMemorySettings ? '' : '&' + CH_MEMORY_SETTINGS), {
     method: 'POST', headers: { Authorization: 'Basic ' + auth }, body: sql, signal: AbortSignal.timeout(240000)
   }).catch(function (err) {
     const c = err.cause || {};
@@ -132,8 +132,31 @@ function toCell(name, v) {
   return { v: v };
 }
 
+// A tab whose SQL has {{SLICE}} (images_vin) is run once per slice and the rows concatenated in this order, which is
+// the SQL's own ORDER BY (sort_group, then sort_date DESC): same rows as one run, at ~6 GB per run instead of ~15 GB.
+// The month periods must match the SQL's HAVING (last 4 months + MTD).
+const IMAGES_VIN_SLICES = [
+  'sort_group = 0',
+  "sort_group = 1 AND period = 'MTD'",
+  "sort_group = 1 AND period = 'M-1'",
+  "sort_group = 1 AND period = 'M-2'",
+  "sort_group = 1 AND period = 'M-3'",
+  "sort_group = 1 AND period = 'M-4'",
+  'sort_group = 2',
+];
+async function runTabSql(config, sql) {
+  if (sql.indexOf('{{SLICE}}') < 0) return runClickHouse(config, sql);
+  let out = null;
+  for (const slice of IMAGES_VIN_SLICES) {
+    // No memory settings here: slicing already keeps each run ~6.5 GB, and the settings made each slice 3-5x slower
+    // (75-133 s instead of ~25 s), too close to the 240 s timeout for 7 runs in a row.
+    const j = await runClickHouse(config, sql.split('{{SLICE}}').join(slice), { noMemorySettings: true });
+    if (!out) out = j; else out.data = out.data.concat(j.data);
+  }
+  return out;
+}
 async function refreshTab(config, tab) {
-  const j = await runClickHouse(config, SQL[tab]);
+  const j = await runTabSql(config, SQL[tab]);
   const names = j.meta.map(function (m) { return m.name; });
   const cols = names.map(function (n) {
     return { id: n, label: n, type: /Int|Float|Decimal/.test(j.meta[names.indexOf(n)].type) ? 'number' : 'string' };
