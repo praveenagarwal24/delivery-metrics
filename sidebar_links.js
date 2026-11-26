@@ -71,7 +71,7 @@ function mount(app, config, sidebarAccess) {
   });
 
   app.post('/api/sidebar/links', express.json({ limit: '8kb' }), async function (req, res) {
-    const email = req.session && req.session.email;
+    const email = req.session && req.session.user && req.session.user.email;
     if (!email || sidebarAccess.indexOf(email) < 0) return res.status(403).json({ error: 'Not authorized' });
     const { title, href, group } = req.body || {};
     if (!title || !href || !group) return res.status(400).json({ error: 'title, href, group required' });
@@ -86,7 +86,7 @@ function mount(app, config, sidebarAccess) {
   });
 
   app.delete('/api/sidebar/links/:id', async function (req, res) {
-    const email = req.session && req.session.email;
+    const email = req.session && req.session.user && req.session.user.email;
     if (!email || sidebarAccess.indexOf(email) < 0) return res.status(403).json({ error: 'Not authorized' });
     try {
       await remove(config, Number(req.params.id));
