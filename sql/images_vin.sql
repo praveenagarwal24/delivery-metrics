@@ -565,7 +565,12 @@ base_grouped AS (
         sum(mid_n_elig) AS mid_sla_checked, sum(mid_n_breach) AS mid_sla_breached, sum(mid_n_tat) AS mid_tat_measured, sum(mid_n_tat6) AS mid_tat_over_sla,
         sum(resellers_n_elig) AS resellers_sla_checked, sum(resellers_n_breach) AS resellers_sla_breached, sum(resellers_n_tat) AS resellers_tat_measured, sum(resellers_n_tat6) AS resellers_tat_over_sla,
         sum(smb_n_elig) AS smb_sla_checked, sum(smb_n_breach) AS smb_sla_breached, sum(smb_n_tat) AS smb_tat_measured, sum(smb_n_tat6) AS smb_tat_over_sla
-    FROM by_region
+    -- live.js runs this file once per slice (weeks, then each month MTD, M-1 .. M-4, then days; IMAGES_VIN_SLICES) and
+    -- concatenates the results in that order, which is this query's own ORDER BY. Every output row and percentile is
+    -- computed inside one (granularity, period), so the output is identical, but the region-set x source-set merge below
+    -- holds one slice's quantile states at a time instead of all of them (15 GB -> ~6 GB per run). Metabase card 12998 has
+    -- no {{SLICE}}; to run this file by hand, put 1 there (all slices at once).
+    FROM (SELECT * FROM by_region WHERE {{SLICE}}) AS br
     INNER JOIN region_sets USING (region)
     ARRAY JOIN set_keys AS set_key
     INNER JOIN source_sets USING (source)
