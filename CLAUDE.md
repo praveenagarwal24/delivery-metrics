@@ -396,8 +396,8 @@ Spyne Delivery Metrics dashboard.
 - Definition = Metabase dashboard 1711 card 11925: QC'd = qc_inprogress -> qc_done images (first QC done, IST day);
   AI accuracy = 1 - (QC-tool fixed + manual re-edit) / QC'd; After QC tool = 1 - manual / QC'd. Checked 2026-11-26:
   weekly 86-88.6% / 99.0-99.3%, same as the card (the card buckets by image created week, Sunday weeks).
-- Data: `sql/ai_accuracy/images.sql`, ONE IST WEEK AT A TIME, 27 weeks (this + 26 complete; "This year" / "All time"
-  start at the first day held), only when someone opens the page: this week (and last week until Tuesday) at most
+- Data: `sql/ai_accuracy/images.sql`, ONE IST WEEK AT A TIME, **last 4 months incl. MTD** (user, 2026-11-26: 27 weeks
+  was too heavy; ~17 weeks; "Last 6 months" / "This year" / "All time" start at the first day held), only when someone opens the page: this week (and last week until Tuesday) at most
   hourly, the 2 weeks before at most daily, older weeks at most weekly; one query at a time; a failed week not retried
   for 10 min; no timer. ~1.7 GB memory / ~6-7 GB read / ~3 s per week; Query Doctor pass as spyne_delivery_prod_account.
   `image_reedit` (sorted by id, no prunable time column) is bounded by an id from a day -> min(id) map (one binary search
@@ -418,6 +418,18 @@ Spyne Delivery Metrics dashboard.
   **Spyne** (our database, only when the VIN isn't found online); VIN tab has both columns.
 - **VIN tab** is not held in memory: `GET /ai-accuracy-images/api/vins` runs the same WITH chain with a per-SKU select for
   the chosen range (<= 31 days) + filters, top 20,000 by fixed images, one at a time, 10-min cache (~0.8 GB / 2.7 s for 7 days).
+- **v4 (2026-11-26)**: v3 still restarted the task — adding up 27 weeks in one synchronous pass on every poll blocked the event
+  loop for seconds (ALB health check). Aggregation now uses dense per-code arrays, yields after every week, and caches each
+  answer until data / lookups change (5 weeks: 0.19 s first, 4 ms cached). Added **ARR** (enterprise / rooftop contracted
+  Studio AI ARR from aggregated_product_line_details, as Image Insight 12135/12137; ARR column + ARR band level), angle wheel
+  with the front (0°) at the bottom, and **What to fix next** (client-side): correction reasons grouped into AI phases
+  (`PHASES` regexes) + a ranked list of reasons / below-average areas by gain = pp of overall accuracy if fixed / brought to
+  the average, with trend, owner and a suggested action.
+- **Area health** (below the KPIs, user's idea 2026-11-26): one tile per level (angle, sub-ROI, vehicle type, category, source,
+  region, segment, ARR band, enterprises, rooftops, QC agents) with a status dot per item **vs the current view's average**, so
+  every filter re-scores it (`healthOf`): red "needs work" = >= 1.5 pp below, or below and down >= 1 pp vs the previous period;
+  amber "watch" = 0.5-1.5 pp below or down >= 1 pp; green = at / above; grey = < max(100, 0.2%) images. Dots carry a symbol
+  (! • ✓), not colour alone. The Breakdown table has the same dot column (sortable).
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest

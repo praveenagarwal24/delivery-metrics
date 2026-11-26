@@ -6,7 +6,7 @@
 // ("Studio AI Analytics - Lakshay", tab "Images - AI & QC", card 11925). See sql/ai_accuracy/images.sql.
 //
 // Data (ClickHouse Playbook / Query Doctor rules):
-// - sql/ai_accuracy/images.sql runs ONE IST WEEK AT A TIME for HISTORY_WEEKS weeks (this week + 26 complete), only when
+// - sql/ai_accuracy/images.sql runs ONE IST WEEK AT A TIME for the last HISTORY_MONTHS months incl. MTD (~17 weeks), only when
 //   someone opens the page: this week (and last week until Tuesday) at most hourly, the 2 weeks before at most daily,
 //   older weeks at most weekly; one query at a time; a failed week is not retried for 10 min; no timer. ~1.7 GB / ~3 s each.
 // - Memory (v3, 2026-11-26, after v2 restarted the container): results are STREAMED as TSV (live.streamClickHouse)
@@ -21,6 +21,8 @@
 //   deploy only looks up NEW patterns online (background, 3 x 50 per call).
 // - VIN level is not kept in memory: GET /api/vins runs the chunk SQL with a per-VIN select for the chosen range
 //   (<= 31 days) + filters, one at a time, cached 10 min, top 20,000 VINs by fixed images.
+// - Aggregation (v4) uses dense per-code arrays, yields to the event loop after every week (a multi-second blocked loop
+//   failed the ALB health check and got the task restarted) and caches each answer until the data or lookups change.
 // Access: same list as the main dashboard (pageForPath -> 'main').
 const path = require('path');
 const fs = require('fs');
@@ -28,7 +30,7 @@ const fs = require('fs');
 const BASE = '/ai-accuracy-images';
 const PAGE = path.join(__dirname, 'public', 'ai-accuracy-images.html');
 const SQL = fs.readFileSync(path.join(__dirname, 'sql', 'ai_accuracy', 'images.sql'), 'utf8');
-const HISTORY_WEEKS = Number(process.env.AI_ACC_WEEKS) || 27;   // env override only for local tests
+const HISTORY_MONTHS = Number(process.env.AI_ACC_MONTHS) || 4;   // this month + 3 before (user, 2026-11-26); env only for local tests
 const HOUR = 3600000, DAY = 86400000, IST_MS = 330 * 60000;
 const FAIL_WAIT = 10 * 60000;
 const VIN_MAX_DAYS = 31;
@@ -54,7 +56,7 @@ function code(d, s) {
 function normVt(s) { s = String(s || '').trim(); if (!s) return ''; if (/^van$/i.test(s)) return 'Van'; return s; }
 
 /* ---------- lookups (names, region, segment) ---------- */
-const look = { entName: new Map(), entSeg: new Map(), entRegion: new Map(), teamName: new Map(), teamEnt: new Map(), teamRegion: new Map(), user: new Map() };
+const look = { entName: new Map(), entSeg: new Map(), entRegion: new Map(), entArr: new Map(), teamName: new Map(), teamEnt: new Map(), teamRegion: new Map(), teamArr: new Map(), user: new Map() };
 
 /* ---------- VIN pattern decoding (NHTSA vPIC) ---------- */
 const vinType = new Map();     // pattern -> mapped type ('' = not found online)
@@ -132,8 +134,9 @@ function dayStr(n) { return new Date(n * DAY).toISOString().slice(0, 10); }
 function dayNumOf(s) { return Math.floor(Date.parse(String(s).slice(0, 10) + 'T00:00:00Z') / DAY); }
 function mondayOf(n) { return n - ((new Date(n * DAY).getUTCDay() + 6) % 7); }
 function utcStr(ms) { return new Date(ms).toISOString().slice(0, 19).replace('T', ' '); }
-function weekKeys() { const m = mondayOf(istDayNum(Date.now())); const o = []; for (let i = 0; i < HISTORY_WEEKS; i++) o.push(m - 7 * i); return o; }
-function firstDay() { return mondayOf(istDayNum(Date.now())) - 7 * (HISTORY_WEEKS - 1); }
+// first day held = the 1st of the month HISTORY_MONTHS - 1 months back (IST); weeks = the IST Mondays covering it, newest first
+function firstDay() { const t = new Date(istDayNum(Date.now()) * DAY); return Math.floor(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - (HISTORY_MONTHS - 1), 1) / DAY); }
+function weekKeys() { const o = [], stop = mondayOf(firstDay()); for (let m = mondayOf(istDayNum(Date.now())); m >= stop; m -= 7) o.push(m); return o; }
 function ttlFor(mon) {
   const age = istDayNum(Date.now()) - mon;
   if (age < 9) return HOUR;            // this week, and last week until Tuesday
@@ -236,7 +239,7 @@ function collapseReady() {
     if (!c.f || c.collapsed) return;
     if (c.pats.some(function (p) { return !vinType.has(p); })) return;
     c.f = collapseOne(c.f, true); c.r = collapseOne(c.r, false);
-    c.collapsed = true; c.pats = [];
+    c.collapsed = true; c.pats = []; dataVer++;
   });
 }
 
@@ -300,7 +303,6 @@ async function runChunk(config, live, mon) {
   catch (e) { if (refusedMaterialized(e)) return loadChunk(config, live, build()); throw e; }
 }
 
-const regionCache = new Map();
 function sqlList(arr) { return arr.map(function (s) { return "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }).join(','); }
 async function refreshLookups(config, live) {
   const want = function (d, map) { return d.list.filter(function (s) { return s && !map.has(s); }); };
@@ -311,16 +313,17 @@ async function refreshLookups(config, live) {
       const part = ent.slice(i, i + 3000);
       const j = await live.runClickHouse(config, "SELECT enterprise_id, any(name), any(ifNull(customer_segment, '')) FROM eventila.enterprise_details FINAL WHERE enterprise_id IN (" + sqlList(part) + ') GROUP BY enterprise_id' + st);
       j.data.forEach(function (r) { look.entName.set(r[0], r[1] || ''); look.entSeg.set(r[0], r[2] || ''); });
-      const k = await live.runClickHouse(config, "SELECT enterprise_id, any(region) FROM aggregated_data.aggregated_product_line_details FINAL WHERE _peerdb_is_deleted = 0 AND product_line_name = 'studioAi' AND ifNull(region, '') NOT IN ('', 'Unknown') AND enterprise_id IN (" + sqlList(part) + ') GROUP BY enterprise_id' + st);
-      k.data.forEach(function (r) { look.entRegion.set(r[0], r[1] || ''); });
+      // region + contracted Studio AI ARR (sum over the enterprise's non-test rooftops; as Image Insight cards 12135/12137)
+      const k = await live.runClickHouse(config, "SELECT enterprise_id, anyIf(region, ifNull(region, '') NOT IN ('', 'Unknown')), sumIf(contracted_arr, ifNull(is_test_account, 0) = 0) FROM aggregated_data.aggregated_product_line_details FINAL WHERE _peerdb_is_deleted = 0 AND product_line_name = 'studioAi' AND enterprise_id IN (" + sqlList(part) + ') GROUP BY enterprise_id' + st);
+      k.data.forEach(function (r) { if (r[1]) look.entRegion.set(r[0], r[1]); look.entArr.set(r[0], Number(r[2]) || 0); });
       part.forEach(function (s) { if (!look.entName.has(s)) look.entName.set(s, ''); });
     }
     for (let i = 0; i < team.length; i += 3000) {
       const part = team.slice(i, i + 3000);
       const j = await live.runClickHouse(config, 'SELECT team_id, any(team_name), any(enterprise_id) FROM eventila.enterprise_team_details FINAL WHERE team_id IN (' + sqlList(part) + ') GROUP BY team_id' + st);
       j.data.forEach(function (r) { look.teamName.set(r[0], r[1] || ''); look.teamEnt.set(r[0], r[2] || ''); });
-      const k = await live.runClickHouse(config, "SELECT team_id, any(region) FROM aggregated_data.aggregated_product_line_details FINAL WHERE _peerdb_is_deleted = 0 AND product_line_name = 'studioAi' AND ifNull(region, '') NOT IN ('', 'Unknown') AND team_id IN (" + sqlList(part) + ') GROUP BY team_id' + st);
-      k.data.forEach(function (r) { look.teamRegion.set(r[0], r[1] || ''); });
+      const k = await live.runClickHouse(config, "SELECT team_id, anyIf(region, ifNull(region, '') NOT IN ('', 'Unknown')), sumIf(contracted_arr, ifNull(is_test_account, 0) = 0) FROM aggregated_data.aggregated_product_line_details FINAL WHERE _peerdb_is_deleted = 0 AND product_line_name = 'studioAi' AND team_id IN (" + sqlList(part) + ') GROUP BY team_id' + st);
+      k.data.forEach(function (r) { if (r[1]) look.teamRegion.set(r[0], r[1]); look.teamArr.set(r[0], Number(r[2]) || 0); });
       part.forEach(function (s) { if (!look.teamName.has(s)) look.teamName.set(s, ''); });
     }
     for (let i = 0; i < user.length; i += 5000) {
@@ -332,7 +335,7 @@ async function refreshLookups(config, live) {
   } catch (e) {
     console.error('[ai-accuracy] lookup failed:', e.message);
   }
-  regionCache.clear();
+  lookVer++;
 }
 
 function ensureFresh(config, live) {
@@ -347,6 +350,7 @@ function ensureFresh(config, live) {
       try {
         const data = await runChunk(config, live, mon);
         chunks.set(mon, { at: Date.now(), failedAt: 0, f: data.f, r: data.r, base: data.base, pats: data.pats, collapsed: false });
+        dataVer++;
         lastError = null;
         queuePatterns(data.pats);
         collapseReady();
@@ -372,26 +376,45 @@ function abLabel(s) {
   if (s === 'none') return 'No angle (not exterior)';
   const n = Number(s); return s !== '' && isFinite(n) ? n + '–' + (n === 315 ? 359 : n + 45) + '°' : s;
 }
-function regionOf(teamC, entC) {
-  const key = teamC * 65536 + entC;
-  let r = regionCache.get(key);
-  if (r === undefined) {
-    r = look.teamRegion.get(D.team.list[teamC]) || look.entRegion.get(D.ent.list[entC]) || 'Unknown';
-    regionCache.set(key, r);
+// enterprise contracted Studio AI ARR (USD) -> band
+const ARR_BANDS = ['No ARR', '< $2.5k', '$2.5k–5k', '$5k–10k', '$10k–25k', '$25k–50k', '$50k+'];
+function arrBand(a) { a = Number(a) || 0; return a <= 0 ? 0 : a < 2500 ? 1 : a < 5000 ? 2 : a < 10000 ? 3 : a < 25000 ? 4 : a < 50000 ? 5 : 6; }
+
+// Per-code label caches (rebuilt when the lookups change): region per team (else enterprise), segment + ARR band per enterprise.
+const SMALL = { region: makeDict(255), seg: makeDict(255) };
+let codeCache = { ver: -1, teamRegion: null, entSeg: null, entArr: null };
+function codeCaches() {
+  if (codeCache.ver === lookVer && codeCache.teamRegion && codeCache.teamRegion.length >= D.team.list.length && codeCache.entSeg.length >= D.ent.list.length) return codeCache;
+  const tr = new Int16Array(D.team.list.length + 1024).fill(-1);
+  const es = new Uint8Array(D.ent.list.length + 1024).fill(code(SMALL.seg, 'Unknown')), ea = new Uint8Array(D.ent.list.length + 1024);
+  for (let e = 0; e < D.ent.list.length; e++) { const id = D.ent.list[e]; es[e] = code(SMALL.seg, look.entSeg.get(id) || 'Unknown'); ea[e] = arrBand(look.entArr.get(id)); }
+  codeCache = { ver: lookVer, teamRegion: tr, entSeg: es, entArr: ea };
+  return codeCache;
+}
+function regionCode(cc, teamC, entC) {
+  let r = cc.teamRegion[teamC];
+  if (r < 0 || r === undefined) {
+    // a rooftop can sit in several enterprises' rows only by data error; use its own region, else this row's enterprise's
+    r = code(SMALL.region, look.teamRegion.get(D.team.list[teamC]) || look.entRegion.get(D.ent.list[entC]) || 'Unknown');
+    if (look.teamRegion.get(D.team.list[teamC])) cc.teamRegion[teamC] = r;
   }
   return r;
 }
-function segOf(entC) { return look.entSeg.get(D.ent.list[entC]) || 'Unknown'; }
+// combined category|sub-ROI code (the same AI tag can appear under several categories)
+const ctIdx = new Int32Array(65536).fill(-1), ctList = [];
+function ctCode(cat, tag) { const k = cat * 256 + tag; let c = ctIdx[k]; if (c < 0) { c = ctList.length; ctList.push(k); ctIdx[k] = c; } return c; }
 
 /* ---------- aggregation ---------- */
-const DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'src', 'cat', 'tag', 'ab', 'vt'];
+const DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'arr', 'src', 'cat', 'tag', 'ab', 'vt'];
+let dataVer = 0, lookVer = 0;
 
 function parseList(v) { return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
 function parseFilter(q) {
   const set = function (d, v) { const a = parseList(v); if (!a.length) return null; const s = new Set(); a.forEach(function (x) { const c = d.map.get(x); s.add(c === undefined ? -1 : c); }); return s; };
-  const strSet = function (v) { const a = parseList(v); return a.length ? new Set(a) : null; };
+  const arr = parseList(q.arr);
   return { ent: set(D.ent, q.ent), team: set(D.team, q.team), usr: set(D.user, q.usr), qcu: set(D.user, q.qcu), cat: set(D.cat, q.cat), tag: set(D.tag, q.tag),
-    ab: set(D.ab, q.ab), src: set(D.src, q.src), vt: set(D.vt, q.vt), region: strSet(q.region), seg: strSet(q.seg) };
+    ab: set(D.ab, q.ab), src: set(D.src, q.src), vt: set(D.vt, q.vt), region: set(SMALL.region, q.region), seg: set(SMALL.seg, q.seg),
+    arr: arr.length ? new Set(arr.map(function (x) { return ARR_BANDS.indexOf(x); })) : null };
 }
 
 function bucketsFor(from, to, grain) {
@@ -410,7 +433,24 @@ function bucketsFor(from, to, grain) {
   return out;
 }
 
-function aggregate(q) {
+// dense accumulator: one row of W numbers per code, codes seen are remembered
+function Acc(n, W) { this.W = W; this.a = new Float64Array(Math.max(1, n) * W); this.seen = []; this.on = new Uint8Array(Math.max(1, n)); }
+Acc.prototype.add = function (c, w, v, q, m, bi) {
+  if (!this.on[c]) { this.on[c] = 1; this.seen.push(c); }
+  const b = c * this.W; this.a[b + w] += v; this.a[b + w + 1] += q; this.a[b + w + 2] += m;
+  if (bi >= 0) { const x = b + 6 + bi * 3; this.a[x] += v; this.a[x + 1] += q; this.a[x + 2] += m; }
+};
+Acc.prototype.row = function (c) { return Array.from(this.a.subarray(c * this.W, (c + 1) * this.W)); };
+
+const tick = function () { return new Promise(function (r) { setImmediate(r); }); };
+const aggCache = new Map();
+
+// Builds the page's numbers for a range + filters. Async: yields to the event loop after every week, so /health and
+// other requests are served while a big range is added up (a blocked loop got the task restarted, 2026-11-26).
+async function aggregate(q) {
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const hit = aggCache.get(ckey);
+  if (hit) return hit;
   const today = istDayNum(Date.now()), held = firstDay();
   let from = q.from ? dayNumOf(q.from) : today - 29, to = q.to ? dayNumOf(q.to) : today;
   if (!isFinite(from)) from = today - 29;
@@ -430,31 +470,31 @@ function aggregate(q) {
   if (pto >= pfrom) for (let d = pfrom; d <= pto; d++) slot[d - lo] = 1;
   buckets.forEach(function (b, i) { for (let d = b.from; d <= b.to; d++) bidx[d - lo] = i; });
   const flt = parseFilter(q);
+  const cc = codeCaches();
   const W = 6 + NB * 3;                          // per row: cur v,q,m, prev v,q,m, last NB buckets v,q,m
-  const trend = new Float64Array(B * 3);
-  const tot = new Float64Array(6);
-  const dims = {}; DIMS.forEach(function (k) { dims[k] = new Map(); });
-  const vsrc = new Float64Array(4);
-  const vtSrc = new Map();                      // vt -> images by type source [Internet, Spyne, not found, pending], current range
-  const meta = { team: new Map(), usr: new Map() };
-  const reasons = new Map();
-  const add = function (k, key, w, v, qq, m, bi) {
-    let a = dims[k].get(key); if (!a) { a = new Float64Array(W); dims[k].set(key, a); }
-    a[w] += v; a[w + 1] += qq; a[w + 2] += m;
-    if (bi >= 0) { a[6 + bi * 3] += v; a[6 + bi * 3 + 1] += qq; a[6 + bi * 3 + 2] += m; }
+  const trend = new Float64Array(B * 3), tot = new Float64Array(6), vsrc = new Float64Array(4);
+  const acc = {
+    ent: new Acc(D.ent.list.length, W), team: new Acc(D.team.list.length, W), usr: new Acc(D.user.list.length, W), qcu: new Acc(D.user.list.length, W),
+    region: new Acc(256, W), seg: new Acc(256, W), arr: new Acc(ARR_BANDS.length, W), src: new Acc(256, W), cat: new Acc(256, W),
+    tag: new Acc(65536, W), ab: new Acc(256, W), vt: new Acc(256, W)
   };
+  const vtSrc = new Float64Array(256 * 4);       // vt -> images by type source [Internet, Spyne, not found, pending]
+  const teamEnt = new Int32Array(D.team.list.length + 1).fill(-1), usrMeta = new Int32Array((D.user.list.length + 1) * 2).fill(-1);
+  const reasons = new Map();
 
-  chunks.forEach(function (c) {
-    if (!c.f) return;
+  for (const c of chunks.values()) {
+    if (!c.f) continue;
     for (const o of [c.f, c.r]) {
       const isF = o === c.f;
       if (!isF && (flt.usr || flt.qcu)) continue;   // reasons have no user columns
-      for (let i = 0; i < o.n; i++) {
-        const dd = o.d[i] + c.base - lo;
+      const n = o.n, d = o.d, base = c.base - lo;
+      for (let i = 0; i < n; i++) {
+        const dd = d[i] + base;
         if (dd < 0 || dd >= span) continue;
         const s = slot[dd]; if (s < 0) continue;
-        if (flt.ent && !flt.ent.has(o.ent[i])) continue;
-        if (flt.team && !flt.team.has(o.team[i])) continue;
+        const ent = o.ent[i], team = o.team[i];
+        if (flt.ent && !flt.ent.has(ent)) continue;
+        if (flt.team && !flt.team.has(team)) continue;
         if (isF && flt.usr && !flt.usr.has(o.usr[i])) continue;
         if (isF && flt.qcu && !flt.qcu.has(o.qcu[i])) continue;
         if (flt.cat && !flt.cat.has(o.cat[i])) continue;
@@ -463,10 +503,12 @@ function aggregate(q) {
         if (flt.src && !flt.src.has(o.src[i])) continue;
         const vt = o.vt ? o.vt[i] : vtOf(o.pat[i], o.dbvt[i]);
         if (flt.vt && !flt.vt.has(vt)) continue;
-        const reg = regionOf(o.team[i], o.ent[i]);
+        const reg = regionCode(cc, team, ent);
         if (flt.region && !flt.region.has(reg)) continue;
-        const seg = segOf(o.ent[i]);
+        const seg = cc.entSeg[ent];
         if (flt.seg && !flt.seg.has(seg)) continue;
+        const ab = cc.entArr[ent];
+        if (flt.arr && !flt.arr.has(ab)) continue;
         const bi0 = s === 0 ? bidx[dd] : -1, bi = bi0 >= B - NB ? bi0 - (B - NB) : -1;
         if (!isF) {
           const key = o.act[i] * 1e6 + o.reason[i];
@@ -477,54 +519,55 @@ function aggregate(q) {
         const v = o.v[i], qq = o.q[i], m = o.m[i], w = s * 3;
         tot[w] += v; tot[w + 1] += qq; tot[w + 2] += m;
         if (bi0 >= 0) { trend[bi0 * 3] += v; trend[bi0 * 3 + 1] += qq; trend[bi0 * 3 + 2] += m; }
-        if (s === 0) {
-          const vs = o.vs ? o.vs[i] : vsOf(o.pat[i], o.dbvt[i]);
-          vsrc[vs] += v;
-          let t = vtSrc.get(vt); if (!t) { t = [0, 0, 0, 0]; vtSrc.set(vt, t); } t[vs] += v;
-        }
-        add('ent', o.ent[i], w, v, qq, m, bi); add('team', o.team[i], w, v, qq, m, bi); add('usr', o.usr[i], w, v, qq, m, bi);
-        add('qcu', o.qcu[i], w, v, qq, m, bi); add('region', reg, w, v, qq, m, bi); add('seg', seg, w, v, qq, m, bi);
-        add('src', o.src[i], w, v, qq, m, bi); add('cat', o.cat[i], w, v, qq, m, bi); add('tag', o.cat[i] * 256 + o.tag[i], w, v, qq, m, bi);
-        add('ab', o.ab[i], w, v, qq, m, bi); add('vt', vt, w, v, qq, m, bi);
-        if (!meta.team.has(o.team[i])) meta.team.set(o.team[i], o.ent[i]);
-        if (!meta.usr.has(o.usr[i])) meta.usr.set(o.usr[i], [o.ent[i], o.team[i]]);
+        if (s === 0) { const vs = o.vs ? o.vs[i] : vsOf(o.pat[i], o.dbvt[i]); vsrc[vs] += v; vtSrc[vt * 4 + vs] += v; }
+        acc.ent.add(ent, w, v, qq, m, bi); acc.team.add(team, w, v, qq, m, bi); acc.usr.add(o.usr[i], w, v, qq, m, bi); acc.qcu.add(o.qcu[i], w, v, qq, m, bi);
+        acc.region.add(reg, w, v, qq, m, bi); acc.seg.add(seg, w, v, qq, m, bi); acc.arr.add(ab, w, v, qq, m, bi);
+        acc.src.add(o.src[i], w, v, qq, m, bi); acc.cat.add(o.cat[i], w, v, qq, m, bi); acc.tag.add(ctCode(o.cat[i], o.tag[i]), w, v, qq, m, bi);
+        acc.ab.add(o.ab[i], w, v, qq, m, bi); acc.vt.add(vt, w, v, qq, m, bi);
+        if (teamEnt[team] < 0) teamEnt[team] = ent;
+        if (usrMeta[o.usr[i] * 2] < 0) { usrMeta[o.usr[i] * 2] = ent; usrMeta[o.usr[i] * 2 + 1] = team; }
       }
     }
-  });
+    await tick();
+  }
 
   const entName = function (c) { const id = D.ent.list[c]; return look.entName.get(id) || id || '(none)'; };
   const rowsOf = function (k) {
-    const out = [];
-    dims[k].forEach(function (a, key) {
-      let id, name, sub = '';
-      if (k === 'ent') { id = D.ent.list[key]; name = entName(key); sub = segOf(key); }
-      else if (k === 'team') { id = D.team.list[key]; name = look.teamName.get(id) || id || '(no team)'; sub = entName(meta.team.get(key)); }
-      else if (k === 'usr') { id = D.user.list[key]; name = look.user.get(id) || id || '(unknown)'; const mm = meta.usr.get(key); if (mm) sub = entName(mm[0]) + (look.teamName.get(D.team.list[mm[1]]) ? ' · ' + look.teamName.get(D.team.list[mm[1]]) : ''); }
+    const A = acc[k], out = [];
+    A.seen.forEach(function (key) {
+      let id, name, sub = '', arr;
+      if (k === 'ent') { id = D.ent.list[key]; name = entName(key); sub = SMALL.seg.list[cc.entSeg[key]] || ''; arr = look.entArr.get(id) || 0; }
+      else if (k === 'team') { id = D.team.list[key]; name = look.teamName.get(id) || id || '(no team)'; sub = teamEnt[key] >= 0 ? entName(teamEnt[key]) : ''; arr = look.teamArr.get(id) || 0; }
+      else if (k === 'usr') { id = D.user.list[key]; name = look.user.get(id) || id || '(unknown)'; const e = usrMeta[key * 2], t = usrMeta[key * 2 + 1]; if (e >= 0) sub = entName(e) + (look.teamName.get(D.team.list[t]) ? ' · ' + look.teamName.get(D.team.list[t]) : ''); }
       else if (k === 'qcu') { id = D.user.list[key]; name = look.user.get(id) || id || '(unknown)'; }
-      else if (k === 'region' || k === 'seg') { id = key; name = key; }
-      else if (k === 'tag') { const ct = D.cat.list[Math.floor(key / 256)], tg = D.tag.list[key % 256]; id = tg; name = tg; sub = ct; }
+      else if (k === 'region' || k === 'seg') { id = SMALL[k].list[key]; name = id; }
+      else if (k === 'arr') { id = ARR_BANDS[key]; name = id; }
+      else if (k === 'tag') { const ck = ctList[key], ct = D.cat.list[Math.floor(ck / 256)], tg = D.tag.list[ck % 256]; id = tg; name = tg; sub = ct; }
       else if (k === 'ab') { id = D.ab.list[key]; name = abLabel(id); }
       else { id = D[k].list[key]; name = id || '(none)'; }
-      const p = new Array(a.length); for (let x = 0; x < a.length; x++) p[x] = a[x];
-      const row = { id: id, name: name, sub: sub, p: p };
-      if (k === 'vt') row.vsrc = vtSrc.get(key) || [0, 0, 0, 0];
+      const row = { id: id, name: name, sub: sub, p: A.row(key) };
+      if (arr !== undefined) row.arr = arr;
+      if (k === 'vt') row.vsrc = Array.from(vtSrc.subarray(key * 4, key * 4 + 4));
       out.push(row);
     });
     if (k === 'ab') out.sort(function (x, y) { return AB_ORDER.indexOf(x.id) - AB_ORDER.indexOf(y.id); });
+    if (k === 'arr') out.sort(function (x, y) { return ARR_BANDS.indexOf(x.id) - ARR_BANDS.indexOf(y.id); });
     return out;
   };
   const dimsOut = {}; DIMS.forEach(function (k) { dimsOut[k] = rowsOf(k); });
   const rs = [];
   reasons.forEach(function (a, key) { rs.push({ act: key >= 1e6 ? 'manual' : 'qc', reason: D.reason.list[key % 1e6], p: Array.from(a) }); });
-  return {
+  const out = {
     range: { from: dayStr(from), to: dayStr(to), prevFrom: pto >= pfrom ? dayStr(pfrom) : null, prevTo: pto >= pfrom ? dayStr(pto) : null, days: len, held: dayStr(held), today: dayStr(today) },
     grain: grain,
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
     tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
-    vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
-    status: status()
+    vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] }
   };
+  if (aggCache.size > 40) aggCache.clear();
+  aggCache.set(ckey, out);
+  return out;
 }
 
 function status() {
@@ -539,33 +582,40 @@ function status() {
   };
 }
 
-let optCache = { at: 0, key: '', data: null };
-function options() {
-  const key = Array.from(chunks.values()).map(function (c) { return (c.at || 0) + (c.collapsed ? 'c' : ''); }).join(',') + '|' + vinType.size;
-  if (optCache.data && optCache.key === key && Date.now() - optCache.at < 10 * 60000) return optCache.data;
-  const tot = { ent: new Map(), cat: new Map(), tag: new Map(), ab: new Map(), src: new Map(), vt: new Map(), region: new Map(), seg: new Map() };
-  const vtS = new Map();
-  const inc = function (m, k, v) { m.set(k, (m.get(k) || 0) + v); };
-  chunks.forEach(function (c) {
-    if (!c.f) return; const f = c.f;
+let optCache = { key: '', data: null };
+async function options() {
+  const key = dataVer + '|' + lookVer;
+  if (optCache.data && optCache.key === key) return optCache.data;
+  const cc = codeCaches();
+  const tot = { ent: new Float64Array(D.ent.list.length), cat: new Float64Array(256), tag: new Float64Array(256), ab: new Float64Array(256), src: new Float64Array(256),
+    vt: new Float64Array(256), region: new Float64Array(256), seg: new Float64Array(256), arr: new Float64Array(ARR_BANDS.length) };
+  const vtS = new Float64Array(256 * 4);
+  for (const c of chunks.values()) {
+    if (!c.f) continue; const f = c.f;
     for (let i = 0; i < f.n; i++) {
       const v = f.v[i], vt = f.vt ? f.vt[i] : vtOf(f.pat[i], f.dbvt[i]), vs = f.vs ? f.vs[i] : vsOf(f.pat[i], f.dbvt[i]);
-      inc(tot.ent, f.ent[i], v); inc(tot.cat, f.cat[i], v); inc(tot.tag, f.tag[i], v); inc(tot.ab, f.ab[i], v); inc(tot.src, f.src[i], v);
-      inc(tot.vt, vt, v); inc(tot.region, regionOf(f.team[i], f.ent[i]), v); inc(tot.seg, segOf(f.ent[i]), v);
-      let t = vtS.get(vt); if (!t) { t = [0, 0, 0, 0]; vtS.set(vt, t); } t[vs] += v;
+      tot.ent[f.ent[i]] += v; tot.cat[f.cat[i]] += v; tot.tag[f.tag[i]] += v; tot.ab[f.ab[i]] += v; tot.src[f.src[i]] += v;
+      tot.vt[vt] += v; tot.region[regionCode(cc, f.team[i], f.ent[i])] += v; tot.seg[cc.entSeg[f.ent[i]]] += v; tot.arr[cc.entArr[f.ent[i]]] += v;
+      vtS[vt * 4 + vs] += v;
     }
-  });
-  const sorted = function (m) { return Array.from(m.entries()).sort(function (a, b) { return b[1] - a[1]; }); };
-  const small = function (m, d, lab) { return sorted(m).filter(function (e) { return e[0]; }).map(function (e) { const id = d.list[e[0]]; return { id: id, name: lab ? lab(id) : id, n: e[1] }; }); };
-  const data = {
-    ent: sorted(tot.ent).filter(function (e) { return e[0]; }).map(function (e) { const id = D.ent.list[e[0]]; return { id: id, name: look.entName.get(id) || id, n: e[1] }; }),
-    cat: small(tot.cat, D.cat), tag: small(tot.tag, D.tag), src: small(tot.src, D.src),
-    vt: small(tot.vt, D.vt).map(function (o) { const t = vtS.get(D.vt.map.get(o.id)) || [0, 0, 0, 0]; o.web = t[0]; o.spyne = t[1]; o.none = t[2]; o.pending = t[3]; return o; }),
-    ab: small(tot.ab, D.ab, abLabel).sort(function (x, y) { return AB_ORDER.indexOf(x.id) - AB_ORDER.indexOf(y.id); }),
-    region: sorted(tot.region).map(function (e) { return { id: e[0], name: e[0], n: e[1] }; }),
-    seg: sorted(tot.seg).map(function (e) { return { id: e[0], name: e[0], n: e[1] }; })
+    await tick();
+  }
+  const list = function (arr, nameOf, keep0) {
+    const o = []; for (let k = 0; k < arr.length; k++) if (arr[k] > 0 && (k || keep0)) o.push({ k: k, n: arr[k] });
+    return o.sort(function (a, b) { return b.n - a.n; }).map(function (e) { const x = nameOf(e.k); return { id: x[0], name: x[1], n: e.n }; });
   };
-  optCache = { at: Date.now(), key: key, data: data };
+  const data = {
+    ent: list(tot.ent, function (k) { const id = D.ent.list[k]; return [id, look.entName.get(id) || id]; }),
+    cat: list(tot.cat, function (k) { return [D.cat.list[k], D.cat.list[k]]; }),
+    tag: list(tot.tag, function (k) { return [D.tag.list[k], D.tag.list[k]]; }),
+    src: list(tot.src, function (k) { return [D.src.list[k], D.src.list[k]]; }),
+    vt: list(tot.vt, function (k) { return [D.vt.list[k], D.vt.list[k]]; }).map(function (o) { const c = D.vt.map.get(o.id); o.web = vtS[c * 4]; o.spyne = vtS[c * 4 + 1]; o.none = vtS[c * 4 + 2]; o.pending = vtS[c * 4 + 3]; return o; }),
+    ab: list(tot.ab, function (k) { return [D.ab.list[k], abLabel(D.ab.list[k])]; }).sort(function (x, y) { return AB_ORDER.indexOf(x.id) - AB_ORDER.indexOf(y.id); }),
+    region: list(tot.region, function (k) { return [SMALL.region.list[k], SMALL.region.list[k]]; }),
+    seg: list(tot.seg, function (k) { return [SMALL.seg.list[k], SMALL.seg.list[k]]; }),
+    arr: list(tot.arr, function (k) { return [ARR_BANDS[k], ARR_BANDS[k]]; }, true).sort(function (x, y) { return ARR_BANDS.indexOf(x.id) - ARR_BANDS.indexOf(y.id); })
+  };
+  optCache = { key: key, data: data };
   return data;
 }
 
@@ -649,14 +699,15 @@ function mount(app, config, deps) {
     res.set('Cache-Control', 'no-store');
     if (!live.configured(config)) return res.status(500).json({ error: 'ClickHouse is not configured.' });
     ensureFresh(config, live).catch(function () {});           // background; the page polls while loading
-    try {
-      const out = aggregate(req.query || {});
-      out.options = options();
+    (async function () {
+      const out = Object.assign({}, await aggregate(req.query || {}));
+      out.options = await options();
+      out.status = status();
       res.json(out);
-    } catch (e) {
+    })().catch(function (e) {
       console.error('[ai-accuracy] aggregate failed:', e);
       res.status(500).json({ error: 'Could not build the data.' });
-    }
+    });
   });
   app.get(BASE + '/api/vins', async function (req, res) {
     res.set('Cache-Control', 'no-store');
@@ -670,4 +721,4 @@ function mount(app, config, deps) {
   app.get(BASE + '/api/status', function (req, res) { res.set('Cache-Control', 'no-store').json(Object.assign(status(), { rssMB: Math.round(process.memoryUsage().rss / 1e6) })); });
 }
 
-module.exports = { BASE, matches, mount, _test: { aggregate, options, status, ensureFresh, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_WEEKS, D } };
+module.exports = { BASE, matches, mount, _test: { aggregate, options, status, ensureFresh, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_MONTHS, D, look } };
