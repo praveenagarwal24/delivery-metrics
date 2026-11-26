@@ -276,10 +276,27 @@ function collapseReady() {
 /* ---------- saved weeks (RDS): a restart / deploy reuses them instead of re-reading ClickHouse ---------- */
 // Table <schema>.ai_accuracy_chunks (first writable login of: Throughput, Guidelines, shared PG_* — see openStore): one row per
 // collapsed week (gzip of its typed arrays) + a '_dicts' row (the code dictionaries; they only grow, so the newest copy
-// decodes every saved week). `ver` = hash of the chunk SQL + format: when the SQL changes, saved weeks are ignored.
+// decodes every saved week). `ver` = 'v2-<SQL hash>-<column layout>'. A week saved under another SQL hash but the same
+// layout is still restored (shown at once, flagged oldLogic) and re-read from ClickHouse in the background, newest first,
+// so a query change no longer means minutes of an empty page. A different layout (columns changed) is ignored: reload.
+// Bump STORE_FORMAT when collapseOne / packChunk change what a saved week holds without changing the *_COLS lists.
 const zlib = require('zlib');
 const crypto = require('crypto');
-const PERSIST_VER = 'v1-' + crypto.createHash('md5').update(SQL).digest('hex').slice(0, 12);
+const STORE_FORMAT = 1;
+const SQL_HASH = crypto.createHash('md5').update(SQL).digest('hex').slice(0, 12);
+const LAYOUT = crypto.createHash('md5').update(JSON.stringify([STORE_FORMAT].concat([F_COLS, S_COLS, V_COLS, R_COLS].map(function (o) { return Object.keys(o); })))).digest('hex').slice(0, 8);
+const PERSIST_VER = 'v2-' + SQL_HASH + '-' + LAYOUT;
+// v1 rows (before 2026-11-27) carried only the SQL hash; they were written with this column layout.
+const V1_LAYOUT = ['d,ent,team,usr,qcu,cat,tag,ab,src,pat,dbvt,v,q,m', 'd,ent,team,usr,qcu,src,pat,dbvt,n,fail', 'd,ent,team,usr,qcu,src,pat,dbvt,v,q,m,sf,nb',
+  'd,ent,team,cat,tag,ab,src,pat,dbvt,act,reason,c'].join('|');
+function verInfo(ver) {   // -> { sql, layoutOk }
+  const m = /^v2-([0-9a-f]+)-([0-9a-f]+)$/.exec(ver || '');
+  if (m) return { sql: m[1], layoutOk: m[2] === LAYOUT };
+  const m1 = /^v1-([0-9a-f]+)$/.exec(ver || '');
+  const cur = [F_COLS, S_COLS, V_COLS, R_COLS].map(function (o) { return Object.keys(o).join(','); }).join('|');
+  if (m1) return { sql: m1[1], layoutOk: STORE_FORMAT === 1 && cur === V1_LAYOUT };
+  return { sql: '', layoutOk: false };
+}
 const TYPED = { Uint8Array: Uint8Array, Uint16Array: Uint16Array, Int32Array: Int32Array, Uint32Array: Uint32Array };
 let pgPool = null, persistOk = false, restoring = null, saveChain = Promise.resolve();
 let TBL = 'vinassign.ai_accuracy_chunks';
@@ -367,19 +384,26 @@ function restoreSaved(config) {
       await openStore(config);
       const p = pg();
       persistOk = true; persistInfo.ok = true;
-      const d = await p.query('SELECT data FROM ' + TBL + " WHERE week = '_dicts' AND ver = $1", [PERSIST_VER]);
+      const d0 = await p.query('SELECT ver, data FROM ' + TBL + " WHERE week = '_dicts'");
+      const d = { rows: d0.rows.filter(function (row) { return verInfo(row.ver).layoutOk; }) };
       if (!d.rows.length || chunks.size) return;
       const lists = JSON.parse(zlib.gunzipSync(d.rows[0].data).toString());
       Object.keys(lists).forEach(function (k) { if (!D[k]) return; D[k].list = lists[k]; D[k].map = new Map(lists[k].map(function (x, i) { return [x, i]; })); });
       const keep = new Set(weekKeys().map(dayStr));
-      const r = await p.query('SELECT week, data FROM ' + TBL + " WHERE week NOT IN ('_dicts', '_probe') AND ver = $1", [PERSIST_VER]);
-      let n = 0;
+      const r = await p.query('SELECT week, ver, data FROM ' + TBL + " WHERE week NOT IN ('_dicts', '_probe')");
+      let n = 0, old = 0;
       r.rows.forEach(function (row) {
         if (!keep.has(row.week)) return;
-        try { chunks.set(dayNumOf(row.week), unpackChunk(row.data)); n++; } catch (e) { console.warn('[ai-accuracy] saved week ' + row.week + ' unreadable: ' + e.message); }
+        const vi = verInfo(row.ver);
+        if (!vi.layoutOk) return;
+        try {
+          const c = unpackChunk(row.data);
+          if (vi.sql !== SQL_HASH) { c.at = 0; c.oldLogic = true; old++; }   // previous query: show now, re-read in the background
+          chunks.set(dayNumOf(row.week), c); n++;
+        } catch (e) { console.warn('[ai-accuracy] saved week ' + row.week + ' unreadable: ' + e.message); }
       });
-      persistInfo.restored = n;
-      if (n) { dataVer++; console.log('[ai-accuracy] restored ' + n + ' saved weeks from ' + TBL + ' in ' + (Date.now() - t0) + ' ms'); }
+      persistInfo.restored = n; persistInfo.restoredOld = old;
+      if (n) { dataVer++; console.log('[ai-accuracy] restored ' + n + ' saved weeks from ' + TBL + (old ? ' (' + old + ' from the previous query, re-reading them)' : '') + ' in ' + (Date.now() - t0) + ' ms'); }
     } catch (e) {
       persistInfo.error = String(e.message).slice(0, 400);
       console.warn('[ai-accuracy] saved weeks not available (' + e.message + '); loading from ClickHouse');
@@ -971,9 +995,10 @@ async function cohorts(q) {
 function status() {
   const keys = weekKeys();
   const loaded = keys.filter(function (k) { const c = chunks.get(k); return c && c.f; });
-  const ats = loaded.map(function (k) { return chunks.get(k).at; });
+  const ats = loaded.map(function (k) { return chunks.get(k).at; }).filter(Boolean);
   return {
     weeks: keys.length, loaded: loaded.length, refreshing: !!running,
+    oldLogic: loaded.filter(function (k) { return chunks.get(k).oldLogic; }).length,
     newestAt: ats.length ? new Date(Math.max.apply(null, ats)).toISOString() : null,
     held: dayStr(firstDay()), lastError: lastError,
     vin: { decoded: vinType.size, queued: vinQueued.size, running: vinRunning, errors: vinErrors, lastError: vinLastError },
@@ -1135,4 +1160,4 @@ function mount(app, config, deps) {
   app.get(BASE + '/api/status', function (req, res) { res.set('Cache-Control', 'no-store').json(Object.assign(status(), { rssMB: Math.round(process.memoryUsage().rss / 1e6) })); });
 }
 
-module.exports = { BASE, matches, mount, _test: { packChunk, unpackChunk, cohorts, aggregate, options, status, ensureFresh, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_MONTHS, D, look } };
+module.exports = { BASE, matches, mount, _test: { packChunk, unpackChunk, cohorts, aggregate, options, status, ensureFresh, restoreSaved, staleList, PERSIST_VER, verInfo, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_MONTHS, D, look } };

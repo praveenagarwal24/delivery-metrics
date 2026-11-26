@@ -475,7 +475,7 @@
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
     }).then(function (j) {
       if (!j || my !== reqSeq) return;
-      var stamp = (j.status.newestAt || '') + '|' + j.status.loaded;
+      var stamp = (j.status.newestAt || '') + '|' + j.status.loaded + '|' + (j.status.oldLogic || 0);
       if (stamp !== dataStamp) { answerCache = {}; dataStamp = stamp; }
       answerCache[key] = { stamp: stamp, j: j };
       data = j; render();
@@ -502,6 +502,7 @@
     var s = data.status, busy = s.refreshing || s.loaded < s.weeks;
     $('status').innerHTML = '<span class="dot' + (busy ? ' busy' : '') + '"></span>' + (s.newestAt ? 'Data updated ' + new Date(s.newestAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Loading data…');
     var b = '';
+    if (s.oldLogic) b += '<div class="banner"><b>Updating to the latest calculation</b>: ' + s.oldLogic + ' of ' + s.weeks + ' weeks still use the previous version (shown so you don\'t have to wait) — refreshing newest first, a few minutes in all.<div class="prog"><i style="width:' + Math.round(100 * (s.weeks - s.oldLogic) / s.weeks) + '%"></i></div></div>';
     if (s.loaded < s.weeks) b += '<div class="banner"><b>Loading data from ClickHouse</b>: ' + s.loaded + ' of ' + s.weeks + ' weeks ready — newest weeks first, older ones fill in.<div class="prog"><i style="width:' + Math.round(100 * s.loaded / s.weeks) + '%"></i></div></div>';
     if (s.lastError) b += '<div class="banner err">The week of ' + esc(s.lastError.week) + ' did not load (' + esc(String(s.lastError.message).slice(0, 120)) + '). It is tried again on a later visit (at most every 10 min).</div>';
     $('banner').innerHTML = b;
