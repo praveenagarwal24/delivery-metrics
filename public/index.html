@@ -359,9 +359,9 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
   transform:translateX(-100%);transition:transform .22s ease;display:flex;flex-direction:column;
   border-right:1px solid #1D4A47}
 .sidebar.open{transform:translateX(0)}
-.sb-backdrop{position:fixed;inset:0;z-index:99;background:rgba(10,36,34,.5);
-  opacity:0;transition:opacity .22s ease;pointer-events:none}
-.sb-backdrop.open{opacity:1;pointer-events:auto}
+body.sb-open .mast,body.sb-open .wrap{margin-left:280px;transition:margin-left .22s ease}
+body:not(.sb-open) .mast,body:not(.sb-open) .wrap{transition:margin-left .22s ease}
+.sb-backdrop{display:none}
 .sb-head{padding:20px 20px 14px;display:flex;align-items:center;justify-content:space-between;
   border-bottom:1px solid #1D4A47}
 .sb-head h2{margin:0;font-size:16px;font-weight:600;color:#fff}
@@ -404,7 +404,8 @@ tbody tr[aria-selected="true"]{background:var(--teal-soft);box-shadow:inset 2px 
   line-height:0;opacity:0;transition:opacity .15s;flex:0 0 auto}
 .sb-item:hover .sb-del{opacity:1}
 .sb-del:hover{color:#E57373;background:#2A1515}
-@media(max-width:480px){.sidebar{width:100%}}
+@media(max-width:480px){.sidebar{width:100%}
+  body.sb-open .mast,body.sb-open .wrap{margin-left:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -3615,9 +3616,10 @@ function pipeHTML(){
 /* ---------- sidebar ---------- */
 function hasSidebarAccess(){ return !!(state.user && SIDEBAR_ACCESS.length && SIDEBAR_ACCESS.indexOf(state.user.email)>=0); }
 function toggleSidebar(open){
-  const sb=document.getElementById("sidebar"), bd=document.getElementById("sbBackdrop");
+  const sb=document.getElementById("sidebar");
   const show=open!=null?open:!sb.classList.contains("open");
-  sb.classList.toggle("open",show); bd.classList.toggle("open",show);
+  sb.classList.toggle("open",show);
+  document.body.classList.toggle("sb-open",show);
 }
 var SIDEBAR_CUSTOM=null;
 function loadSidebarCustom(cb){
@@ -3629,7 +3631,7 @@ function renderSidebar(){
   btn.classList.toggle("show",has);
   if(!has){
     document.getElementById("sidebar").classList.remove("open");
-    document.getElementById("sbBackdrop").classList.remove("open");
+    document.body.classList.remove("sb-open");
     return;
   }
   if(!SIDEBAR_LINKS){
@@ -4598,7 +4600,6 @@ function downloadCSV(){
 document.getElementById("refreshBtn").onclick=refreshClicked;
 document.getElementById("sbToggle").onclick=function(){ toggleSidebar(); };
 document.getElementById("sbClose").onclick=function(){ toggleSidebar(false); };
-document.getElementById("sbBackdrop").onclick=function(){ toggleSidebar(false); };
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ toggleSidebar(false); sbHideAddForm(); }});
 document.getElementById("sbAddCancel").onclick=sbHideAddForm;
 document.getElementById("sbAddSave").onclick=sbSaveLink;
