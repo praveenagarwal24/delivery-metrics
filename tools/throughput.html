@@ -436,7 +436,7 @@ function boot() {
     $('tab-settings').hidden = !isMgr();
     $('newRoster').hidden = !isMgr() && me.role !== 'tl';
     $('lgBuf').textContent = me.settings.buffer_before + ' h'; $('lgBuf2').textContent = me.settings.buffer_after + ' h';
-    $('sub').textContent = me.role === 'tl' ? 'Your team: ' + tlName(me.email) + '. Check each day, fix status or remarks, then approve.'
+    $('sub').textContent = me.role === 'tl' ? 'All teams. Fix any row until it is approved; you approve the rows where you are Shift TL.'
       : 'Daily work per person from Metabase dashboard 1093 (Efficiency), by roster shift. Old days come from the Google Sheet.';
     fillFilters();
     if (!$('from').value) { $('to').value = me.today; $('from').value = addDays(me.today, -6); }
@@ -451,8 +451,7 @@ function boot() {
 }
 function fillFilters() {
   var tl = $('fTl'); tl.length = 1;
-  Object.keys(TL_NAMES).forEach(function (e) { if (S.me.role === 'tl' && e !== S.me.email) return; var o = document.createElement('option'); o.value = e; o.textContent = TL_NAMES[e]; tl.appendChild(o); });
-  tl.parentNode.hidden = S.me.role === 'tl';
+  Object.keys(TL_NAMES).forEach(function (e) { var o = document.createElement('option'); o.value = e; o.textContent = TL_NAMES[e]; tl.appendChild(o); });
   fillMsel('fTeam', 'All teams', 'teams', TEAM_ORDER.map(function (k) { return [k, TEAMS[k].label]; }), S.teamSel);
   fillMsel('fStatus', 'All', 'statuses', STATUSES.map(function (k) { return [k, k]; }), S.statusSel);
 }
@@ -516,7 +515,7 @@ function filtered() {
 // Before approval: the person's TL and managers edit everything. After approval: managers/admin only.
 // Managers/admin edit every row, old sheet rows too.
 // TL: the day's Shift TL or the person's reporting manager (approving stays with the Shift TL)
-function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2 && (r.tl_email === S.me.email || r.manager_email === S.me.email); }
+function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2; }
 function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
 function render() {
   var rows = filtered();
@@ -572,7 +571,7 @@ function render() {
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
       + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
-      + '<td class="fz">' + (isMgr() || (canEdit(r) && r.tl_email === S.me.email) ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : r.tl_source === 'manual' ? '<div class="mut" style="font-size:11px" title="Shift TL picked on this page; the roster does not change it">changed by hand</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
+      + '<td class="fz">' + (canEdit(r) ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : r.tl_source === 'manual' ? '<div class="mut" style="font-size:11px" title="Shift TL picked on this page; the roster does not change it">changed by hand</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck class="n'); }).join('') + '<td data-wdx>⋯</td>';
     function cnt1(k) { return [k].map(function (k) {
