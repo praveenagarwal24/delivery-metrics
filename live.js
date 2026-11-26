@@ -144,8 +144,14 @@ const IMAGES_VIN_SLICES = [
   "sort_group = 1 AND period = 'M-4'",
   'sort_group = 2',
 ];
-async function runTabSql(config, sql) {
-  if (sql.indexOf('{{SLICE}}') < 0) return runClickHouse(config, sql);
+// Tabs that run WITHOUT the per-query memory settings. images_rt: the settings (#98) made it 403 s, past the 240 s
+// timeout, and 2 of 6 refreshes failed; without them it is ~11.8 GB / well inside the timeout, as before #98.
+// Its memory is handled separately (slicing / rewrite, like images_vin).
+const NO_MEMORY_SETTINGS_TABS = ['images_rt', 'images_rt_staging'];
+async function runTabSql(config, sql, tab) {
+  if (sql.indexOf('{{SLICE}}') < 0) {
+    return runClickHouse(config, sql, { noMemorySettings: NO_MEMORY_SETTINGS_TABS.indexOf(tab) >= 0 });
+  }
   let out = null;
   for (const slice of IMAGES_VIN_SLICES) {
     // No memory settings here: slicing already keeps each run ~6.5 GB, and the settings made each slice 3-5x slower
@@ -156,7 +162,7 @@ async function runTabSql(config, sql) {
   return out;
 }
 async function refreshTab(config, tab) {
-  const j = await runTabSql(config, SQL[tab]);
+  const j = await runTabSql(config, SQL[tab], tab);
   const names = j.meta.map(function (m) { return m.name; });
   const cols = names.map(function (n) {
     return { id: n, label: n, type: /Int|Float|Decimal/.test(j.meta[names.indexOf(n)].type) ? 'number' : 'string' };
