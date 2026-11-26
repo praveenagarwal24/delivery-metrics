@@ -25,7 +25,7 @@ async function ensureTable(config) {
   const p = getPool(config);
   if (!p) return;
   await p.query(
-    'CREATE TABLE IF NOT EXISTS vinassign.sidebar_links (' +
+    'CREATE TABLE IF NOT EXISTS public.sidebar_links (' +
     ' id serial PRIMARY KEY,' +
     ' title text NOT NULL,' +
     ' href text NOT NULL,' +
@@ -41,7 +41,7 @@ function mount(app, config, sidebarAccess) {
     try {
       const p = getPool(config);
       if (!p) return res.json([]);
-      const r = await p.query('SELECT id, title, href, grp, created_by, created_at FROM vinassign.sidebar_links WHERE hidden = false ORDER BY grp, id');
+      const r = await p.query('SELECT id, title, href, grp, created_by, created_at FROM public.sidebar_links WHERE hidden = false ORDER BY grp, id');
       res.json(r.rows);
     } catch (e) {
       console.error('[sidebar-links] list: ' + e.message);
@@ -58,7 +58,7 @@ function mount(app, config, sidebarAccess) {
       const p = getPool(config);
       if (!p) return res.status(500).json({ error: 'Database not configured' });
       const r = await p.query(
-        'INSERT INTO vinassign.sidebar_links (title, href, grp, created_by) VALUES ($1, $2, $3, $4) RETURNING id, title, href, grp, created_by, created_at',
+        'INSERT INTO public.sidebar_links (title, href, grp, created_by) VALUES ($1, $2, $3, $4) RETURNING id, title, href, grp, created_by, created_at',
         [String(b.title).trim(), String(b.href).trim(), String(b.group).trim().toLowerCase(), email]
       );
       console.log('[sidebar-links] added "' + r.rows[0].title + '" (' + r.rows[0].grp + ') by ' + email);
@@ -75,7 +75,7 @@ function mount(app, config, sidebarAccess) {
     try {
       const p = getPool(config);
       if (!p) return res.status(500).json({ error: 'Database not configured' });
-      await p.query('UPDATE vinassign.sidebar_links SET hidden = true WHERE id = $1', [Number(req.params.id)]);
+      await p.query('UPDATE public.sidebar_links SET hidden = true WHERE id = $1', [Number(req.params.id)]);
       console.log('[sidebar-links] hidden #' + req.params.id + ' by ' + email);
       res.json({ ok: true });
     } catch (e) {
