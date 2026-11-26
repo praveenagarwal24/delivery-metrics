@@ -18,7 +18,8 @@
 -- ('0'..'315' = start of the bucket); anything else 'none'. Sub-ROI = ai_image.ai_tag (as card 11871).
 -- Source = ai_sku.source, labelled like the Delivery Metrics Images tab (API / FTP / iOS App / Android App / Console / Other).
 --
--- Output: kind 'f' = image counts per day x enterprise x team x user (uploader) x QC agent x category x sub-ROI x angle x
+-- Output: kind 's' = sequencing: VINs (verified) and VINs reordered by QC (qc_corr) per day (first QC done) x enterprise x team x user x
+-- QC agent x source x VIN pattern x db type; kind 'f' = image counts per day x enterprise x team x user (uploader) x QC agent x category x sub-ROI x angle x
 -- source x VIN pattern x db type; kind 'r' = images per correction reason (same dims without the two user columns).
 -- Region / customer segment are looked up per team / enterprise by ai_accuracy.js (not in this query).
 -- Query Doctor (QD001): image_reedit is sorted by id with no prunable time column, so it is bounded by
@@ -84,6 +85,33 @@ re AS MATERIALIZED (
     AND image_id IN (SELECT image_id FROM img)
   GROUP BY image_id, act, reason
 ),
+-- Sequencing (2026-11-26, user's rule): a VIN (SKU) QC'd in the chunk fails if a QC user (a Spyne-internal account,
+-- @spyne.ai / @spyne.co.in; image_activity_log.user_id is the one who reordered) changed the position of ANY of its
+-- images (image_extra_data initialSequenceNo != updatedSequenceNo), from 3 days before to 3 days after the chunk.
+-- Only VINs with sequencing enabled count: rooftop teamConfig.sequence_object.auto_sequencing ON = on, OFF = off,
+-- else (ENTERPRISE_DEFAULT / none) the enterprise's enterpriseDataNew.sequence_object.is_active.
+seqev AS MATERIALIZED (
+  SELECT sku_id, user_id
+  FROM eventila.image_activity_log
+  WHERE created_on >= w_start - INTERVAL 3 DAY AND created_on < w_end + INTERVAL 3 DAY AND _peerdb_is_deleted = 0
+    AND sku_id IN (SELECT sku FROM img)
+    AND position(ifNull(image_extra_data, ''), 'SequenceNo') > 0
+    AND JSONExtractString(ifNull(image_extra_data, ''), 'initialSequenceNo') != JSONExtractString(ifNull(image_extra_data, ''), 'updatedSequenceNo')
+  GROUP BY sku_id, user_id
+),
+seqfail AS MATERIALIZED (
+  SELECT DISTINCT sku_id FROM seqev
+  WHERE user_id IN (SELECT user_id FROM eventila.user_details WHERE user_id IN (SELECT user_id FROM seqev) AND _peerdb_is_deleted = 0
+                      AND match(lower(ifNull(email_id, '')), '@spyne\\.(ai|co\\.in)$'))
+),
+seqteam AS MATERIALIZED (
+  SELECT team_id, argMax(JSONExtractString(ifNull(sequence_object, '{}'), 'auto_sequencing'), _version) AS mode, argMax(__deleted, _version) AS del
+  FROM spyne_dev.teamConfig WHERE team_id IN (SELECT team FROM img) GROUP BY team_id
+),
+seqent AS MATERIALIZED (
+  SELECT enterprise_id, argMax(JSONExtractBool(ifNull(sequence_object, '{}'), 'is_active'), _version) AS act, argMax(__deleted, _version) AS del
+  FROM spyne_dev.enterpriseDataNew WHERE enterprise_id IN (SELECT ent FROM img) GROUP BY enterprise_id
+),
 reimg AS MATERIALIZED (SELECT image_id, max(act = 'qc_editingtool') AS has_qc, max(act = 're-edit') AS has_man FROM re GROUP BY image_id),
 base AS MATERIALIZED (
   SELECT qc.image_id AS image_id, toDate(qc.qc_at + INTERVAL 330 MINUTE) AS d, img.ent AS ent, img.team AS team, img.usr AS usr,
@@ -98,6 +126,16 @@ SELECT 'f' AS kind, d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt, '' AS 
        count() AS verified, countIf(r.has_man = 0 AND r.has_qc = 1) AS qc_corr, countIf(r.has_man = 1) AS manual
 FROM base LEFT JOIN reimg r ON r.image_id = base.image_id
 GROUP BY d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt
+UNION ALL
+SELECT 's' AS kind, v.sd AS d, v.se AS ent, v.st AS team, v.su AS usr, v.sq AS qcu, '' AS cat, '' AS tag, '' AS ab, v.ss AS src, v.sp AS pat, v.sv AS dbvt,
+       '' AS act, '' AS reason, count() AS verified, countIf(v.sk IN (SELECT sku_id FROM seqfail)) AS qc_corr, 0 AS manual
+FROM (SELECT base.sku AS sk, min(base.d) AS sd, any(base.ent) AS se, any(base.team) AS st, any(base.usr) AS su, argMin(base.qcu, base.d) AS sq,
+             any(base.src) AS ss, any(base.pat) AS sp, any(base.dbvt) AS sv
+      FROM base GROUP BY base.sku) AS v
+LEFT JOIN seqteam AS t ON t.team_id = v.st
+LEFT JOIN seqent AS e ON e.enterprise_id = v.se
+WHERE multiIf(t.del = 0 AND t.mode = 'ON', 1, t.del = 0 AND t.mode = 'OFF', 0, ifNull(e.del, 1) = 0 AND e.act = 1, 1, 0) = 1
+GROUP BY d, ent, team, usr, qcu, src, pat, dbvt
 UNION ALL
 SELECT 'r' AS kind, d, ent, team, '' AS usr, '' AS qcu, cat, tag, ab, src, pat, dbvt, re.act AS act, ifNull(nullIf(re.reason, ''), '(blank)') AS reason,
        uniqExact(base.image_id) AS verified, 0 AS qc_corr, 0 AS manual

@@ -176,6 +176,8 @@ Col.prototype.done = function () { return this.a.slice(0, this.n); };
 
 const F_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, cat: Uint8Array, tag: Uint8Array,
   ab: Uint8Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array, v: Uint16Array, q: Uint16Array, m: Uint16Array };
+const S_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
+  n: Uint16Array, fail: Uint16Array };
 const R_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, cat: Uint8Array, tag: Uint8Array, ab: Uint8Array, src: Uint8Array,
   pat: Int32Array, dbvt: Uint8Array, act: Uint8Array, reason: Uint16Array, c: Uint16Array };
 function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
@@ -183,8 +185,9 @@ function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
 // Streams one chunk query into typed columns.
 async function loadChunk(config, live, sql) {
   const base = firstDay() - 400;   // day offset base for Uint16 days
-  const fc = {}, rc = {};
+  const fc = {}, rc = {}, sc = {};
   Object.keys(F_COLS).forEach(function (k) { fc[k] = new Col(F_COLS[k]); });
+  Object.keys(S_COLS).forEach(function (k) { sc[k] = new Col(S_COLS[k]); });
   Object.keys(R_COLS).forEach(function (k) { rc[k] = new Col(R_COLS[k]); });
   const pats = new Set();
   let I = null;
@@ -193,6 +196,14 @@ async function loadChunk(config, live, sql) {
     ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual']
       .forEach(function (n) { if (I[n] === undefined) throw new Error('chunk SQL lost column ' + n); });
   }, function (f) {
+    if (f[I.kind] === 's') {   // sequencing: VINs (sequencing on) and VINs reordered by QC, per day x ent x team x user x QC agent x source x vehicle
+      sc.d.push(dayNumOf(f[I.d]) - base); sc.ent.push(code(D.ent, f[I.ent])); sc.team.push(code(D.team, f[I.team]));
+      sc.usr.push(code(D.user, f[I.usr])); sc.qcu.push(code(D.user, f[I.qcu])); sc.src.push(code(D.src, f[I.src]));
+      const sp = f[I.pat]; sc.pat.push(sp ? code(D.pat, sp) : 0); if (sp) pats.add(sp);
+      const sdb = normVt(f[I.dbvt]); sc.dbvt.push(sdb ? code(D.vt, sdb) : 0);
+      sc.n.push(u16(f[I.verified])); sc.fail.push(u16(f[I.qc_corr]));
+      return;
+    }
     const isF = f[I.kind] === 'f', o = isF ? fc : rc;
     o.d.push(dayNumOf(f[I.d]) - base); o.ent.push(code(D.ent, f[I.ent])); o.team.push(code(D.team, f[I.team]));
     o.cat.push(code(D.cat, f[I.cat])); o.tag.push(code(D.tag, f[I.tag])); o.ab.push(code(D.ab, f[I.ab])); o.src.push(code(D.src, f[I.src]));
@@ -205,18 +216,19 @@ async function loadChunk(config, live, sql) {
       rc.act.push(f[I.act] === 're-edit' ? 1 : 0); rc.reason.push(code(D.reason, f[I.reason])); rc.c.push(u16(f[I.verified]));
     }
   });
-  const f = { n: fc.d.n }, r = { n: rc.d.n };
+  const f = { n: fc.d.n }, r = { n: rc.d.n }, sq = { n: sc.d.n };
   Object.keys(fc).forEach(function (k) { f[k] = fc[k].done(); });
+  Object.keys(sc).forEach(function (k) { if (k === 'n') sq.cnt = sc.n.done(); else sq[k] = sc[k].done(); });
   Object.keys(rc).forEach(function (k) { r[k] = rc[k].done(); });
-  return { f: f, r: r, base: base, pats: Array.from(pats) };
+  return { f: f, r: r, s: sq, base: base, pats: Array.from(pats) };
 }
 
 // A week whose VIN patterns are all decoded gets its final vehicle type (+ type source), drops the pattern column and
 // merges rows that became identical.
 const U16_KEYS = { d: 1, ent: 1, team: 1, usr: 1, qcu: 1, reason: 1 };
-function collapseOne(o, isF) {
-  const keys = isF ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
-  const sums = isF ? ['v', 'q', 'm'] : ['c'];
+function collapseOne(o, kind) {
+  const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : kind === 's' ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
+  const sums = kind === 'f' ? ['v', 'q', 'm'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
   const idx = new Map(), out = {};
   keys.concat(['vt', 'vs']).forEach(function (k) { out[k] = new Col(U16_KEYS[k] ? Uint16Array : Uint8Array); });
   sums.forEach(function (k) { out[k] = new Col(Uint16Array); });
@@ -238,7 +250,7 @@ function collapseReady() {
   chunks.forEach(function (c) {
     if (!c.f || c.collapsed) return;
     if (c.pats.some(function (p) { return !vinType.has(p); })) return;
-    c.f = collapseOne(c.f, true); c.r = collapseOne(c.r, false);
+    c.f = collapseOne(c.f, 'f'); c.r = collapseOne(c.r, 'r'); if (c.s) c.s = collapseOne(c.s, 's');
     c.collapsed = true; c.pats = []; dataVer++;
   });
 }
@@ -349,7 +361,7 @@ function ensureFresh(config, live) {
       const mon = todo[n], t0 = Date.now();
       try {
         const data = await runChunk(config, live, mon);
-        chunks.set(mon, { at: Date.now(), failedAt: 0, f: data.f, r: data.r, base: data.base, pats: data.pats, collapsed: false });
+        chunks.set(mon, { at: Date.now(), failedAt: 0, f: data.f, r: data.r, s: data.s, base: data.base, pats: data.pats, collapsed: false });
         dataVer++;
         lastError = null;
         queuePatterns(data.pats);
@@ -531,9 +543,42 @@ async function aggregate(q) {
     await tick();
   }
 
+  // sequencing (VIN level): cat / sub-ROI / angle filters don't apply (a VIN has images of every kind)
+  const SQ_DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'arr', 'src', 'vt'];
+  const sqAcc = {}; SQ_DIMS.forEach(function (k) { sqAcc[k] = new Acc(k === 'ent' ? D.ent.list.length : k === 'team' ? D.team.list.length : (k === 'usr' || k === 'qcu') ? D.user.list.length : 256, W); });
+  const sqTot = new Float64Array(6), sqTrend = new Float64Array(B * 3);
+  for (const c of chunks.values()) {
+    const o = c.s; if (!o) continue;
+    const base = c.base - lo;
+    for (let i = 0; i < o.n; i++) {
+      const dd = o.d[i] + base;
+      if (dd < 0 || dd >= span) continue;
+      const s = slot[dd]; if (s < 0) continue;
+      const ent = o.ent[i], team = o.team[i];
+      if (flt.ent && !flt.ent.has(ent)) continue;
+      if (flt.team && !flt.team.has(team)) continue;
+      if (flt.usr && !flt.usr.has(o.usr[i])) continue;
+      if (flt.qcu && !flt.qcu.has(o.qcu[i])) continue;
+      if (flt.src && !flt.src.has(o.src[i])) continue;
+      const vt = o.vt ? o.vt[i] : vtOf(o.pat[i], o.dbvt[i]);
+      if (flt.vt && !flt.vt.has(vt)) continue;
+      const reg = regionCode(cc, team, ent); if (flt.region && !flt.region.has(reg)) continue;
+      const seg = cc.entSeg[ent]; if (flt.seg && !flt.seg.has(seg)) continue;
+      const ab = cc.entArr[ent]; if (flt.arr && !flt.arr.has(ab)) continue;
+      const n = o.cnt[i], f = o.fail[i], w = s * 3;
+      const bi0 = s === 0 ? bidx[dd] : -1, bi = bi0 >= B - NB ? bi0 - (B - NB) : -1;
+      sqTot[w] += n; sqTot[w + 1] += f;
+      if (bi0 >= 0) { sqTrend[bi0 * 3] += n; sqTrend[bi0 * 3 + 1] += f; }
+      sqAcc.ent.add(ent, w, n, f, 0, bi); sqAcc.team.add(team, w, n, f, 0, bi); sqAcc.usr.add(o.usr[i], w, n, f, 0, bi); sqAcc.qcu.add(o.qcu[i], w, n, f, 0, bi);
+      sqAcc.region.add(reg, w, n, f, 0, bi); sqAcc.seg.add(seg, w, n, f, 0, bi); sqAcc.arr.add(ab, w, n, f, 0, bi); sqAcc.src.add(o.src[i], w, n, f, 0, bi); sqAcc.vt.add(vt, w, n, f, 0, bi);
+      if (teamEnt[team] < 0) teamEnt[team] = ent;
+    }
+    await tick();
+  }
+
   const entName = function (c) { const id = D.ent.list[c]; return look.entName.get(id) || id || '(none)'; };
-  const rowsOf = function (k) {
-    const A = acc[k], out = [];
+  const rowsOf = function (k, A) {
+    A = A || acc[k]; const out = [];
     A.seen.forEach(function (key) {
       let id, name, sub = '', arr;
       if (k === 'ent') { id = D.ent.list[key]; name = entName(key); sub = SMALL.seg.list[cc.entSeg[key]] || ''; arr = look.entArr.get(id) || 0; }
@@ -547,7 +592,7 @@ async function aggregate(q) {
       else { id = D[k].list[key]; name = id || '(none)'; }
       const row = { id: id, name: name, sub: sub, p: A.row(key) };
       if (arr !== undefined) row.arr = arr;
-      if (k === 'vt') row.vsrc = Array.from(vtSrc.subarray(key * 4, key * 4 + 4));
+      if (k === 'vt' && A === acc.vt) row.vsrc = Array.from(vtSrc.subarray(key * 4, key * 4 + 4));
       out.push(row);
     });
     if (k === 'ab') out.sort(function (x, y) { return AB_ORDER.indexOf(x.id) - AB_ORDER.indexOf(y.id); });
@@ -555,6 +600,7 @@ async function aggregate(q) {
     return out;
   };
   const dimsOut = {}; DIMS.forEach(function (k) { dimsOut[k] = rowsOf(k); });
+  const sqDims = {}; SQ_DIMS.forEach(function (k) { sqDims[k] = rowsOf(k, sqAcc[k]).map(function (r) { delete r.vsrc; return r; }); });
   const rs = [];
   reasons.forEach(function (a, key) { rs.push({ act: key >= 1e6 ? 'manual' : 'qc', reason: D.reason.list[key % 1e6], p: Array.from(a) }); });
   const out = {
@@ -563,7 +609,9 @@ async function aggregate(q) {
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
     tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
-    vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] }
+    vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
+    // sequencing: tot = [VINs, reordered, -, prev VINs, prev reordered, -]; trend per bucket [VINs, reordered, -]
+    seq: { tot: Array.from(sqTot), trend: Array.from(sqTrend), dims: sqDims, ignoresFilters: !!(flt.cat || flt.tag || flt.ab) }
   };
   if (aggCache.size > 40) aggCache.clear();
   aggCache.set(ckey, out);

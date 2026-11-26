@@ -430,6 +430,14 @@ Spyne Delivery Metrics dashboard.
   every filter re-scores it (`healthOf`): red "needs work" = >= 1.5 pp below, or below and down >= 1 pp vs the previous period;
   amber "watch" = 0.5-1.5 pp below or down >= 1 pp; green = at / above; grey = < max(100, 0.2%) images. Dots carry a symbol
   (! • ✓), not colour alone. The Breakdown table has the same dot column (sortable).
+- **Sequencing accuracy** (user's rule, 2026-11-26): VIN (SKU) level, kind 's' rows of the chunk SQL. A VIN QC'd in the
+  chunk fails if a QC user (Spyne-internal account @spyne.ai / @spyne.co.in; image_activity_log.user_id is who reordered —
+  qc_user_id is never set on these rows) changed the position of ANY of its images (image_extra_data initialSequenceNo !=
+  updatedSequenceNo), window chunk ± 3 days. Only VINs with sequencing ON count: rooftop spyne_dev.teamConfig
+  sequence_object.auto_sequencing ON / OFF, else (ENTERPRISE_DEFAULT / none) spyne_dev.enterpriseDataNew
+  sequence_object.is_active (live Mongo mirror). Week of 16 Nov: 84,124 VINs, 46 reordered by QC = 99.95%. Adds ~0.6 GB to
+  the week query (~2.3 GB). KPI card + "Sequencing accuracy" section + Area health tile; category / sub-ROI / angle filters
+  don't apply to it.
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest
