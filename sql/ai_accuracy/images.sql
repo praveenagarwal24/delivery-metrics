@@ -131,16 +131,18 @@ UNION ALL
 -- with sequencing on) no image was reordered by a QC user (user, 2026-11-27). Failures are counted once, in this order:
 -- manual = any manual re-edit; qc_corr = a QC-tool fix (no manual); seqf = no image fix but a sequencing error.
 -- Day = the VIN's first QC done.
-SELECT 'v' AS kind, x.vd AS d, x.ve AS ent, x.vtm AS team, x.vu AS usr, x.vq AS qcu, '' AS cat, '' AS tag, '' AS ab, x.vs AS src, x.vp AS pat, x.vv AS dbvt,
+-- `ab` carries the VIN's image-count band here ('1', '2-5', '6-20', '21+'): the page can hide single-image VINs.
+SELECT 'v' AS kind, x.vd AS d, x.ve AS ent, x.vtm AS team, x.vu AS usr, x.vq AS qcu, '' AS cat, '' AS tag,
+       multiIf(x.vn = 1, '1', x.vn <= 5, '2-5', x.vn <= 20, '6-20', '21+') AS ab, x.vs AS src, x.vp AS pat, x.vv AS dbvt,
        '' AS act, '' AS reason, count() AS verified, countIf(x.fq = 1 AND x.fm = 0) AS qc_corr, countIf(x.fm = 1) AS manual,
        countIf(x.fq = 0 AND x.fm = 0 AND x.vk IN (SELECT sku_id FROM seqfail)
                AND multiIf(t.del = 0 AND t.mode = 'ON', 1, t.del = 0 AND t.mode = 'OFF', 0, ifNull(e.del, 1) = 0 AND e.act = 1, 1, 0) = 1) AS seqf
-FROM (SELECT base.sku AS vk, min(base.d) AS vd, any(base.ent) AS ve, any(base.team) AS vtm, any(base.usr) AS vu, argMin(base.qcu, base.d) AS vq,
+FROM (SELECT base.sku AS vk, count() AS vn, min(base.d) AS vd, any(base.ent) AS ve, any(base.team) AS vtm, any(base.usr) AS vu, argMin(base.qcu, base.d) AS vq,
              any(base.src) AS vs, any(base.pat) AS vp, any(base.dbvt) AS vv, max(ifNull(r.has_qc, 0)) AS fq, max(ifNull(r.has_man, 0)) AS fm
       FROM base LEFT JOIN reimg AS r ON r.image_id = base.image_id GROUP BY base.sku) AS x
 LEFT JOIN seqteam AS t ON t.team_id = x.vtm
 LEFT JOIN seqent AS e ON e.enterprise_id = x.ve
-GROUP BY d, ent, team, usr, qcu, src, pat, dbvt
+GROUP BY d, ent, team, usr, qcu, ab, src, pat, dbvt
 UNION ALL
 SELECT 's' AS kind, v.sd AS d, v.se AS ent, v.st AS team, v.su AS usr, v.sq AS qcu, '' AS cat, '' AS tag, '' AS ab, v.ss AS src, v.sp AS pat, v.sv AS dbvt,
        '' AS act, '' AS reason, count() AS verified, countIf(v.sk IN (SELECT sku_id FROM seqfail)) AS qc_corr, 0 AS manual, 0 AS seqf
