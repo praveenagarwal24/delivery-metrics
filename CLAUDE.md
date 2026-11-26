@@ -453,6 +453,15 @@ Spyne Delivery Metrics dashboard.
 - **Warm-up**: the server loads the data once ~30 s after it starts (every deploy restarts it and empties memory — e.g.
   another PR's deploy), so the first visitor doesn't wait. One load per start, not a timer. Filters never re-read
   ClickHouse: answers are computed in memory (and cached in the browser per filter set).
+- **Image / VIN switch** (user, 2026-11-26; `level=vin`): kind 'v' rows of the chunk SQL = per VIN (SKU, first QC-done
+  day): VINs, VINs with a QC-tool fix and no manual re-edit, VINs with any manual re-edit. VIN AI accuracy = VINs with no
+  fixed image ÷ VINs (week of 16 Nov: 73.6% vs 87.9% per image). Category / sub-ROI / angle don't apply at VIN level (chips,
+  tabs, wheel hidden); reasons stay per image. Some accounts send one image per SKU (IM Marketplace), so VIN = image there.
+  Week query now ~3.1 GB.
+- **Saved weeks** (2026-11-26): collapsed weeks are saved to RDS `vinassign.ai_accuracy_chunks` (shared PG_* login, owner of
+  schema vinassign; gzip of the typed arrays ~1.5 MB/week + a `_dicts` row), keyed by `ver` = md5 of the chunk SQL. At start
+  the server restores them (seconds), re-reads names / stages, then loads from ClickHouse only the weeks past their TTL.
+  A changed SQL file makes the saved weeks stale automatically. Without PG_* it just loads from ClickHouse.
 - If card 11925's logic changes, change `sql/ai_accuracy/images.sql` too.
 
 ## Keka attendance (RDS `keka_daily_status`): report + ingest

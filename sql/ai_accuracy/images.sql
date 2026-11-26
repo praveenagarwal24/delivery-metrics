@@ -18,7 +18,7 @@
 -- ('0'..'315' = start of the bucket); anything else 'none'. Sub-ROI = ai_image.ai_tag (as card 11871).
 -- Source = ai_sku.source, labelled like the Delivery Metrics Images tab (API / FTP / iOS App / Android App / Console / Other).
 --
--- Output: kind 's' = sequencing: VINs (verified) and VINs reordered by QC (qc_corr) per day (first QC done) x enterprise x team x user x
+-- Output: kind 'v' = VIN level (VINs / VINs QC-tool fixed / VINs manual re-edit); kind 's' = sequencing: VINs (verified) and VINs reordered by QC (qc_corr) per day (first QC done) x enterprise x team x user x
 -- QC agent x source x VIN pattern x db type; kind 'f' = image counts per day x enterprise x team x user (uploader) x QC agent x category x sub-ROI x angle x
 -- source x VIN pattern x db type; kind 'r' = images per correction reason (same dims without the two user columns).
 -- Region / customer segment are looked up per team / enterprise by ai_accuracy.js (not in this query).
@@ -126,6 +126,15 @@ SELECT 'f' AS kind, d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt, '' AS 
        count() AS verified, countIf(r.has_man = 0 AND r.has_qc = 1) AS qc_corr, countIf(r.has_man = 1) AS manual
 FROM base LEFT JOIN reimg r ON r.image_id = base.image_id
 GROUP BY d, ent, team, usr, qcu, cat, tag, ab, src, pat, dbvt
+UNION ALL
+-- VIN level (page switch "VIN"): a VIN (SKU) QC'd in the chunk is accurate when none of its images was fixed; qc_corr = VINs
+-- with a QC-tool fix and no manual re-edit, manual = VINs with any manual re-edit. Day = the VIN's first QC done.
+SELECT 'v' AS kind, x.vd AS d, x.ve AS ent, x.vtm AS team, x.vu AS usr, x.vq AS qcu, '' AS cat, '' AS tag, '' AS ab, x.vs AS src, x.vp AS pat, x.vv AS dbvt,
+       '' AS act, '' AS reason, count() AS verified, countIf(x.fq = 1 AND x.fm = 0) AS qc_corr, countIf(x.fm = 1) AS manual
+FROM (SELECT base.sku AS vk, min(base.d) AS vd, any(base.ent) AS ve, any(base.team) AS vtm, any(base.usr) AS vu, argMin(base.qcu, base.d) AS vq,
+             any(base.src) AS vs, any(base.pat) AS vp, any(base.dbvt) AS vv, max(ifNull(r.has_qc, 0)) AS fq, max(ifNull(r.has_man, 0)) AS fm
+      FROM base LEFT JOIN reimg AS r ON r.image_id = base.image_id GROUP BY base.sku) AS x
+GROUP BY d, ent, team, usr, qcu, src, pat, dbvt
 UNION ALL
 SELECT 's' AS kind, v.sd AS d, v.se AS ent, v.st AS team, v.su AS usr, v.sq AS qcu, '' AS cat, '' AS tag, '' AS ab, v.ss AS src, v.sp AS pat, v.sv AS dbvt,
        '' AS act, '' AS reason, count() AS verified, countIf(v.sk IN (SELECT sku_id FROM seqfail)) AS qc_corr, 0 AS manual

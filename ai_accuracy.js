@@ -182,6 +182,8 @@ const F_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint1
   ab: Uint8Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array, v: Uint16Array, q: Uint16Array, m: Uint16Array };
 const S_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
   n: Uint16Array, fail: Uint16Array };
+const V_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, usr: Uint16Array, qcu: Uint16Array, src: Uint8Array, pat: Int32Array, dbvt: Uint8Array,
+  v: Uint16Array, q: Uint16Array, m: Uint16Array };
 const R_COLS = { d: Uint16Array, ent: Uint16Array, team: Uint16Array, cat: Uint8Array, tag: Uint8Array, ab: Uint8Array, src: Uint8Array,
   pat: Int32Array, dbvt: Uint8Array, act: Uint8Array, reason: Uint16Array, c: Uint16Array };
 function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
@@ -189,7 +191,8 @@ function u16(x) { x = Number(x) || 0; return x > 65535 ? 65535 : x; }
 // Streams one chunk query into typed columns.
 async function loadChunk(config, live, sql) {
   const base = firstDay() - 400;   // day offset base for Uint16 days
-  const fc = {}, rc = {}, sc = {};
+  const fc = {}, rc = {}, sc = {}, vc = {};
+  Object.keys(V_COLS).forEach(function (k) { vc[k] = new Col(V_COLS[k]); });
   Object.keys(F_COLS).forEach(function (k) { fc[k] = new Col(F_COLS[k]); });
   Object.keys(S_COLS).forEach(function (k) { sc[k] = new Col(S_COLS[k]); });
   Object.keys(R_COLS).forEach(function (k) { rc[k] = new Col(R_COLS[k]); });
@@ -200,6 +203,14 @@ async function loadChunk(config, live, sql) {
     ['kind', 'd', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src', 'pat', 'dbvt', 'act', 'reason', 'verified', 'qc_corr', 'manual']
       .forEach(function (n) { if (I[n] === undefined) throw new Error('chunk SQL lost column ' + n); });
   }, function (f) {
+    if (f[I.kind] === 'v') {   // VIN level: VINs / VINs QC-tool fixed / VINs with manual re-edit
+      vc.d.push(dayNumOf(f[I.d]) - base); vc.ent.push(code(D.ent, f[I.ent])); vc.team.push(code(D.team, f[I.team]));
+      vc.usr.push(code(D.user, f[I.usr])); vc.qcu.push(code(D.user, f[I.qcu])); vc.src.push(code(D.src, f[I.src]));
+      const vp = f[I.pat]; vc.pat.push(vp ? code(D.pat, vp) : 0); if (vp) pats.add(vp);
+      const vdb = normVt(f[I.dbvt]); vc.dbvt.push(vdb ? code(D.vt, vdb) : 0);
+      vc.v.push(u16(f[I.verified])); vc.q.push(u16(f[I.qc_corr])); vc.m.push(u16(f[I.manual]));
+      return;
+    }
     if (f[I.kind] === 's') {   // sequencing: VINs (sequencing on) and VINs reordered by QC, per day x ent x team x user x QC agent x source x vehicle
       sc.d.push(dayNumOf(f[I.d]) - base); sc.ent.push(code(D.ent, f[I.ent])); sc.team.push(code(D.team, f[I.team]));
       sc.usr.push(code(D.user, f[I.usr])); sc.qcu.push(code(D.user, f[I.qcu])); sc.src.push(code(D.src, f[I.src]));
@@ -220,19 +231,20 @@ async function loadChunk(config, live, sql) {
       rc.act.push(f[I.act] === 're-edit' ? 1 : 0); rc.reason.push(code(D.reason, f[I.reason])); rc.c.push(u16(f[I.verified]));
     }
   });
-  const f = { n: fc.d.n }, r = { n: rc.d.n }, sq = { n: sc.d.n };
+  const f = { n: fc.d.n }, r = { n: rc.d.n }, sq = { n: sc.d.n }, vl = { n: vc.d.n };
+  Object.keys(vc).forEach(function (k) { vl[k] = vc[k].done(); });
   Object.keys(fc).forEach(function (k) { f[k] = fc[k].done(); });
   Object.keys(sc).forEach(function (k) { if (k === 'n') sq.cnt = sc.n.done(); else sq[k] = sc[k].done(); });
   Object.keys(rc).forEach(function (k) { r[k] = rc[k].done(); });
-  return { f: f, r: r, s: sq, base: base, pats: Array.from(pats) };
+  return { f: f, r: r, s: sq, vl: vl, base: base, pats: Array.from(pats) };
 }
 
 // A week whose VIN patterns are all decoded gets its final vehicle type (+ type source), drops the pattern column and
 // merges rows that became identical.
 const U16_KEYS = { d: 1, ent: 1, team: 1, usr: 1, qcu: 1, reason: 1 };
 function collapseOne(o, kind) {
-  const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : kind === 's' ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
-  const sums = kind === 'f' ? ['v', 'q', 'm'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
+  const keys = kind === 'f' ? ['d', 'ent', 'team', 'usr', 'qcu', 'cat', 'tag', 'ab', 'src'] : (kind === 's' || kind === 'v') ? ['d', 'ent', 'team', 'usr', 'qcu', 'src'] : ['d', 'ent', 'team', 'cat', 'tag', 'ab', 'src', 'act', 'reason'];
+  const sums = (kind === 'f' || kind === 'v') ? ['v', 'q', 'm'] : kind === 's' ? ['cnt', 'fail'] : ['c'];
   const idx = new Map(), out = {};
   keys.concat(['vt', 'vs']).forEach(function (k) { out[k] = new Col(U16_KEYS[k] ? Uint16Array : Uint8Array); });
   sums.forEach(function (k) { out[k] = new Col(Uint16Array); });
@@ -251,14 +263,113 @@ function collapseOne(o, kind) {
   return res;
 }
 function collapseReady() {
-  chunks.forEach(function (c) {
+  chunks.forEach(function (c, mon) {
     if (!c.f || c.collapsed) return;
     if (c.pats.some(function (p) { return !vinType.has(p); })) return;
-    c.f = collapseOne(c.f, 'f'); c.r = collapseOne(c.r, 'r'); if (c.s) c.s = collapseOne(c.s, 's');
+    c.f = collapseOne(c.f, 'f'); c.r = collapseOne(c.r, 'r'); if (c.s) c.s = collapseOne(c.s, 's'); if (c.vl) c.vl = collapseOne(c.vl, 'v');
     c.collapsed = true; c.pats = []; dataVer++;
+    if (persistConfig) saveChunk(persistConfig, mon);
   });
 }
 
+
+/* ---------- saved weeks (RDS): a restart / deploy reuses them instead of re-reading ClickHouse ---------- */
+// Table vinassign.ai_accuracy_chunks (the shared PG_* login owns schema vinassign, as vinassign_tokens.js): one row per
+// collapsed week (gzip of its typed arrays) + a '_dicts' row (the code dictionaries; they only grow, so the newest copy
+// decodes every saved week). `ver` = hash of the chunk SQL + format: when the SQL changes, saved weeks are ignored.
+const zlib = require('zlib');
+const crypto = require('crypto');
+const PERSIST_VER = 'v1-' + crypto.createHash('md5').update(SQL).digest('hex').slice(0, 12);
+const TYPED = { Uint8Array: Uint8Array, Uint16Array: Uint16Array, Int32Array: Int32Array, Uint32Array: Uint32Array };
+let pgPool = null, persistOk = false, restoring = null, saveChain = Promise.resolve();
+function pg(config) {
+  if (pgPool !== null) return pgPool;
+  try { const cost = require('./cost'); pgPool = cost.configured(config) ? cost.getPool(config) : false; } catch (e) { pgPool = false; }
+  return pgPool;
+}
+function packChunk(c) {
+  const head = { at: c.at, base: c.base, tables: {} }, bufs = [];
+  ['f', 'r', 's', 'vl'].forEach(function (t) {
+    const o = c[t]; if (!o) return;
+    const cols = {};
+    Object.keys(o).forEach(function (k) {
+      const a = o[k]; if (!a || !a.buffer || !TYPED[a.constructor.name]) return;
+      cols[k] = [a.constructor.name, a.length];
+      bufs.push(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+    });
+    head.tables[t] = { n: o.n, cols: cols };
+  });
+  const h = Buffer.from(JSON.stringify(head));
+  const len = Buffer.alloc(4); len.writeUInt32LE(h.length, 0);
+  return zlib.gzipSync(Buffer.concat([len, h].concat(bufs)), { level: 6 });
+}
+function unpackChunk(buf) {
+  const raw = zlib.gunzipSync(buf);
+  const hl = raw.readUInt32LE(0), head = JSON.parse(raw.slice(4, 4 + hl).toString());
+  let off = 4 + hl;
+  const c = { at: head.at, failedAt: 0, base: head.base, pats: [], collapsed: true };
+  Object.keys(head.tables).forEach(function (t) {
+    const td = head.tables[t], o = { n: td.n };
+    Object.keys(td.cols).forEach(function (k) {
+      const T = TYPED[td.cols[k][0]], n = td.cols[k][1], bytes = n * T.BYTES_PER_ELEMENT;
+      const a = new T(n); new Uint8Array(a.buffer).set(raw.subarray(off, off + bytes)); off += bytes;   // copy: aligned + detached from raw
+      o[k] = a;
+    });
+    c[t] = o;
+  });
+  return c;
+}
+function dictSnapshot() { const o = {}; Object.keys(D).forEach(function (k) { if (k !== 'pat') o[k] = D[k].list; }); return o; }
+async function ensureTable(p) {
+  await p.query('CREATE SCHEMA IF NOT EXISTS vinassign');
+  await p.query('CREATE TABLE IF NOT EXISTS vinassign.ai_accuracy_chunks (week text PRIMARY KEY, ver text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), data bytea NOT NULL)');
+}
+// Read the saved weeks back (once, at start). Dictionaries must still be empty: saved codes index into the saved lists.
+function restoreSaved(config) {
+  if (restoring) return restoring;
+  restoring = (async function () {
+    const p = pg(config); if (!p) return;
+    const t0 = Date.now();
+    try {
+      await ensureTable(p);
+      persistOk = true;
+      const d = await p.query("SELECT data FROM vinassign.ai_accuracy_chunks WHERE week = '_dicts' AND ver = $1", [PERSIST_VER]);
+      if (!d.rows.length || chunks.size) return;
+      const lists = JSON.parse(zlib.gunzipSync(d.rows[0].data).toString());
+      Object.keys(lists).forEach(function (k) { if (!D[k]) return; D[k].list = lists[k]; D[k].map = new Map(lists[k].map(function (x, i) { return [x, i]; })); });
+      const keep = new Set(weekKeys().map(dayStr));
+      const r = await p.query("SELECT week, data FROM vinassign.ai_accuracy_chunks WHERE week <> '_dicts' AND ver = $1", [PERSIST_VER]);
+      let n = 0;
+      r.rows.forEach(function (row) {
+        if (!keep.has(row.week)) return;
+        try { chunks.set(dayNumOf(row.week), unpackChunk(row.data)); n++; } catch (e) { console.warn('[ai-accuracy] saved week ' + row.week + ' unreadable: ' + e.message); }
+      });
+      if (n) { dataVer++; console.log('[ai-accuracy] restored ' + n + ' saved weeks from RDS in ' + (Date.now() - t0) + ' ms'); }
+    } catch (e) {
+      console.warn('[ai-accuracy] saved weeks not available (' + e.message + '); loading from ClickHouse');
+    }
+  })();
+  return restoring;
+}
+// Save one collapsed week (+ the dictionaries first, so every saved code is in the saved lists). Serialised, best effort.
+function saveChunk(config, mon) {
+  saveChain = saveChain.then(async function () {
+    const p = pg(config), c = chunks.get(mon);
+    if (!p || !persistOk || !c || !c.collapsed) return;
+    try {
+      const dz = zlib.gzipSync(Buffer.from(JSON.stringify(dictSnapshot())));
+      const cz = packChunk(c);
+      await p.query("INSERT INTO vinassign.ai_accuracy_chunks (week, ver, saved_at, data) VALUES ('_dicts', $1, now(), $2) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = now(), data = EXCLUDED.data", [PERSIST_VER, dz]);
+      await p.query('INSERT INTO vinassign.ai_accuracy_chunks (week, ver, saved_at, data) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4) ON CONFLICT (week) DO UPDATE SET ver = EXCLUDED.ver, saved_at = EXCLUDED.saved_at, data = EXCLUDED.data', [dayStr(mon), PERSIST_VER, c.at, cz]);
+      const keep = weekKeys().map(dayStr).concat(['_dicts']);
+      await p.query('DELETE FROM vinassign.ai_accuracy_chunks WHERE NOT (week = ANY($1))', [keep]);
+    } catch (e) {
+      console.warn('[ai-accuracy] could not save week ' + dayStr(mon) + ': ' + e.message);
+    }
+  });
+  return saveChain;
+}
+let persistConfig = null;
 /* ---------- image_reedit id bound ---------- */
 let idMap = { at: 0, lo: 0, days: null };   // [UTC day number, min id that day], ascending
 async function probeIdAt(config, live, key) {
@@ -360,6 +471,8 @@ async function refreshLookups(config, live) {
 
 function ensureFresh(config, live) {
   if (running) return running;
+  persistConfig = config;
+  if (!restoring) { running = restoreSaved(config).then(function () { running = null; return refreshLookups(config, live); }).then(function () { return ensureFresh(config, live); }); return running; }
   const todo = staleList();
   if (!todo.length) return Promise.resolve();
   running = (async function () {
@@ -369,7 +482,7 @@ function ensureFresh(config, live) {
       const mon = todo[n], t0 = Date.now();
       try {
         const data = await runChunk(config, live, mon);
-        chunks.set(mon, { at: Date.now(), failedAt: 0, f: data.f, r: data.r, s: data.s, base: data.base, pats: data.pats, collapsed: false });
+        chunks.set(mon, { at: Date.now(), failedAt: 0, f: data.f, r: data.r, s: data.s, vl: data.vl, base: data.base, pats: data.pats, collapsed: false });
         dataVer++;
         lastError = null;
         queuePatterns(data.pats);
@@ -427,7 +540,9 @@ function regionCode(cc, teamC, entC) {
 }
 // combined category|sub-ROI code (the same AI tag can appear under several categories)
 const ctIdx = new Int32Array(65536).fill(-1), ctList = [];
+let NOCT = -1;   // set below: the cat|tag code of ('', '')
 function ctCode(cat, tag) { const k = cat * 256 + tag; let c = ctIdx[k]; if (c < 0) { c = ctList.length; ctList.push(k); ctIdx[k] = c; } return c; }
+NOCT = ctCode(0, 0);
 
 /* ---------- aggregation ---------- */
 const DIMS = ['ent', 'team', 'usr', 'qcu', 'region', 'seg', 'arr', 'src', 'cat', 'tag', 'ab', 'vt'];
@@ -473,7 +588,8 @@ const aggCache = new Map();
 // Builds the page's numbers for a range + filters. Async: yields to the event loop after every week, so /health and
 // other requests are served while a big range is added up (a blocked loop got the task restarted, 2026-11-26).
 async function aggregate(q) {
-  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const vinLevel = q.level === 'vin';
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.from, q.to, q.grain, q.ent, q.team, q.usr, q.qcu, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
   const hit = aggCache.get(ckey);
   if (hit) return hit;
   const today = istDayNum(Date.now()), held = firstDay();
@@ -509,8 +625,10 @@ async function aggregate(q) {
 
   for (const c of chunks.values()) {
     if (!c.f) continue;
-    for (const o of [c.f, c.r]) {
-      const isF = o === c.f;
+    const main = vinLevel ? c.vl : c.f;   // VIN level: one row group per VIN (no category / sub-ROI / angle)
+    if (!main) continue;
+    for (const o of [main, c.r]) {
+      const isF = o === main, hasImg = !!o.cat;
       if (!isF && (flt.usr || flt.qcu)) continue;   // reasons have no user columns
       const n = o.n, d = o.d, base = c.base - lo;
       for (let i = 0; i < n; i++) {
@@ -523,9 +641,11 @@ async function aggregate(q) {
         if (flt.team && !flt.team.has(team)) continue;
         if (isF && flt.usr && !flt.usr.has(o.usr[i])) continue;
         if (isF && flt.qcu && !flt.qcu.has(o.qcu[i])) continue;
-        if (flt.cat && !flt.cat.has(o.cat[i])) continue;
-        if (flt.tag && !flt.tag.has(o.tag[i])) continue;
-        if (flt.ab && !flt.ab.has(o.ab[i])) continue;
+        if (hasImg) {
+          if (flt.cat && !flt.cat.has(o.cat[i])) continue;
+          if (flt.tag && !flt.tag.has(o.tag[i])) continue;
+          if (flt.ab && !flt.ab.has(o.ab[i])) continue;
+        }
         if (flt.src && !flt.src.has(o.src[i])) continue;
         const vt = o.vt ? o.vt[i] : vtOf(o.pat[i], o.dbvt[i]);
         if (flt.vt && !flt.vt.has(vt)) continue;
@@ -548,8 +668,8 @@ async function aggregate(q) {
         if (s === 0) { const vs = o.vs ? o.vs[i] : vsOf(o.pat[i], o.dbvt[i]); vsrc[vs] += v; vtSrc[vt * 4 + vs] += v; }
         acc.ent.add(ent, w, v, qq, m, bi); acc.team.add(team, w, v, qq, m, bi); acc.usr.add(o.usr[i], w, v, qq, m, bi); acc.qcu.add(o.qcu[i], w, v, qq, m, bi);
         acc.region.add(reg, w, v, qq, m, bi); acc.seg.add(seg, w, v, qq, m, bi); acc.arr.add(ab, w, v, qq, m, bi);
-        acc.src.add(o.src[i], w, v, qq, m, bi); acc.cat.add(o.cat[i], w, v, qq, m, bi); acc.tag.add(ctCode(o.cat[i], o.tag[i]), w, v, qq, m, bi);
-        acc.ab.add(o.ab[i], w, v, qq, m, bi); acc.vt.add(vt, w, v, qq, m, bi);
+        acc.src.add(o.src[i], w, v, qq, m, bi); acc.vt.add(vt, w, v, qq, m, bi);
+        if (hasImg) { acc.cat.add(o.cat[i], w, v, qq, m, bi); acc.tag.add(ctCode(o.cat[i], o.tag[i]), w, v, qq, m, bi); acc.ab.add(o.ab[i], w, v, qq, m, bi); }
         if (teamEnt[team] < 0) teamEnt[team] = ent;
         if (usrMeta[o.usr[i] * 2] < 0) { usrMeta[o.usr[i] * 2] = ent; usrMeta[o.usr[i] * 2 + 1] = team; }
       }
@@ -623,6 +743,7 @@ async function aggregate(q) {
     grain: grain,
     buckets: buckets.map(function (b) { return { from: dayStr(b.from), to: dayStr(b.to), label: b.label }; }),
     trendBuckets: NB,
+    level: vinLevel ? 'vin' : 'image',
     tot: Array.from(tot), trend: Array.from(trend), dims: dimsOut, reasons: rs, reasonsHidden: !!(flt.usr || flt.qcu),
     vtSource: { online: vsrc[0], db: vsrc[1], none: vsrc[2], pending: vsrc[3] },
     // sequencing: tot = [VINs, reordered, -, prev VINs, prev reordered, -]; trend per bucket [VINs, reordered, -]
@@ -642,7 +763,8 @@ const COH_DIMS = ['src', 'region', 'seg', 'arr', 'cat', 'tag', 'ab', 'vt'];
 const COH_LABEL = { src: 'Source', region: 'Region', seg: 'Segment', arr: 'ARR', cat: 'Category', tag: 'Sub-ROI', ab: 'Angle', vt: 'Vehicle type' };
 const cohCache = new Map();
 async function cohorts(q) {
-  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.from, q.to, q.ent, q.team, q.usr, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
+  const vinLevel = q.level === 'vin';
+  const ckey = JSON.stringify([dataVer, lookVer, Math.floor(Date.now() / 600000), q.level, q.from, q.to, q.ent, q.team, q.usr, q.cat, q.tag, q.ab, q.src, q.vt, q.region, q.seg, q.arr]);
   if (cohCache.has(ckey)) return cohCache.get(ckey);
   const today = istDayNum(Date.now()), held = firstDay();
   let from = q.from ? dayNumOf(q.from) : today - 29, to = q.to ? dayNumOf(q.to) : today;
@@ -658,12 +780,13 @@ async function cohorts(q) {
   const flt = parseFilter(q), cc = codeCaches();
   // cube key = 8 small codes packed in a string; value = [v, q, m, pv, pq, pm] + reasons map
   const cube = new Map(), rcube = new Map();
-  const keyOf = function (o, i, vt, reg, seg, ab) { return o.src[i] + '.' + reg + '.' + seg + '.' + ab + '.' + o.cat[i] + '.' + ctCode(o.cat[i], o.tag[i]) + '.' + o.ab[i] + '.' + vt; };
+  const keyOf = function (o, i, vt, reg, seg, ab) { return o.cat ? o.src[i] + '.' + reg + '.' + seg + '.' + ab + '.' + o.cat[i] + '.' + ctCode(o.cat[i], o.tag[i]) + '.' + o.ab[i] + '.' + vt : o.src[i] + '.' + reg + '.' + seg + '.' + ab + '.0.' + NOCT + '.0.' + vt; };
   let tv = 0, tq = 0, tm = 0;
   for (const c of chunks.values()) {
-    if (!c.f) continue;
-    for (const o of [c.f, c.r]) {
-      const isF = o === c.f;
+    const main = vinLevel ? c.vl : c.f;
+    if (!main) continue;
+    for (const o of (vinLevel ? [main] : [main, c.r])) {   // VIN level: no per-VIN reasons
+      const isF = o === main, hasImg = !!o.cat;
       if (!isF && flt.usr) continue;
       const base = c.base - lo;
       for (let i = 0; i < o.n; i++) {
@@ -674,9 +797,9 @@ async function cohorts(q) {
         if (flt.ent && !flt.ent.has(ent)) continue;
         if (flt.team && !flt.team.has(team)) continue;
         if (isF && flt.usr && !flt.usr.has(o.usr[i])) continue;
-        if (flt.cat && !flt.cat.has(o.cat[i])) continue;
-        if (flt.tag && !flt.tag.has(o.tag[i])) continue;
-        if (flt.ab && !flt.ab.has(o.ab[i])) continue;
+        if (hasImg && flt.cat && !flt.cat.has(o.cat[i])) continue;
+        if (hasImg && flt.tag && !flt.tag.has(o.tag[i])) continue;
+        if (hasImg && flt.ab && !flt.ab.has(o.ab[i])) continue;
         if (flt.src && !flt.src.has(o.src[i])) continue;
         const vt = o.vt ? o.vt[i] : vtOf(o.pat[i], o.dbvt[i]);
         if (flt.vt && !flt.vt.has(vt)) continue;
@@ -697,7 +820,7 @@ async function cohorts(q) {
     await tick();
   }
   const A = tv ? (tv - tq - tm) / tv : null;
-  const out = { range: { from: dayStr(from), to: dayStr(to), prevFrom: pto >= pfrom ? dayStr(pfrom) : null }, total: [tv, tq, tm], good: [], bad: [], cubeSize: cube.size };
+  const out = { level: vinLevel ? 'vin' : 'image', range: { from: dayStr(from), to: dayStr(to), prevFrom: pto >= pfrom ? dayStr(pfrom) : null }, total: [tv, tq, tm], good: [], bad: [], cubeSize: cube.size };
   if (!tv) return out;
   // unpack cube keys once
   const cells = [];
@@ -720,7 +843,7 @@ async function cohorts(q) {
     combos.push([a, b]);
     for (let c = b + 1; c < 8; c++) combos.push([a, b, c]);
   }
-  const minV = Math.max(1000, tv * 0.005);
+  const minV = vinLevel ? Math.max(200, tv * 0.005) : Math.max(1000, tv * 0.005);
   const cand = [];
   for (const cb of combos) {
     if (cb.indexOf(4) >= 0 && (cb.indexOf(5) >= 0 || cb.indexOf(6) >= 0)) continue;   // sub-ROI names its category; angles are exterior only
@@ -943,4 +1066,4 @@ function mount(app, config, deps) {
   app.get(BASE + '/api/status', function (req, res) { res.set('Cache-Control', 'no-store').json(Object.assign(status(), { rssMB: Math.round(process.memoryUsage().rss / 1e6) })); });
 }
 
-module.exports = { BASE, matches, mount, _test: { cohorts, aggregate, options, status, ensureFresh, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_MONTHS, D, look } };
+module.exports = { BASE, matches, mount, _test: { packChunk, unpackChunk, cohorts, aggregate, options, status, ensureFresh, vinRows, chunks, vinType, mapBody, collapseReady, HISTORY_MONTHS, D, look } };
