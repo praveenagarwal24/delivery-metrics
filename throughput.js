@@ -526,8 +526,9 @@ async function materialize(db, dates, st, who) {
       const r = await db.query(
         'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source) ' +
         'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (work_date, emp_id) DO UPDATE SET name = $3, email = $4, team = $5, shift = $6, shift_time = $7, ' +
-        "shift_start = $8, tl_email = $9, roster_id = $10, window_from = $11, window_to = $12, tl_source = $13 WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
-        'AND (throughput.daily.tl_email IS DISTINCT FROM $9 OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11) ' +
+        "shift_start = $8, tl_email = CASE WHEN throughput.daily.tl_source = 'manual' THEN throughput.daily.tl_email ELSE $9 END, roster_id = $10, window_from = $11, window_to = $12, " +
+        "tl_source = CASE WHEN throughput.daily.tl_source = 'manual' THEN 'manual' ELSE $13 END WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
+        "AND ((throughput.daily.tl_source IS DISTINCT FROM 'manual' AND throughput.daily.tl_email IS DISTINCT FROM $9) OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11) " +
         'RETURNING (xmax = 0) AS inserted', v);
       if (r.rows[0]) { if (r.rows[0].inserted) made++; else moved++; }
     }
@@ -564,7 +565,9 @@ async function syncDate(config, live, client, date, st, only, who) {
       const old = existing.get(a.emp_id);
       if (old && old.source === 'sheet') continue;   // the old sheet's rows stay as they were
       if (old && (old.approved || old.l2)) continue;   // approved (or sent to L2): keeps what is in RDS
-      const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source];
+      // a Shift TL picked by hand on the page stays; everything else follows the roster
+      const manualTl = old && old.tl_source === 'manual';
+      const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, manualTl ? old.tl_email : a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), manualTl ? 'manual' : a.tl_source];
       if (!old) {
         await client.query(
           'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source, ' +
@@ -766,7 +769,7 @@ function mount(app, config, deps) {
       else if (k === 'extra_mins') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
       else if (k === 'ot_override' || k === 'actual_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
       else if (k === 'remarks') v = String(v || '').slice(0, 500);
-      else if (k === 'tl_email') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = String(v || '').trim().toLowerCase(); if (!ROLES.has(v)) return bad.push(k); }
+      else if (k === 'tl_email') { v = String(v || '').trim().toLowerCase(); if (!ROLES.has(v)) return bad.push(k); }
       else if (COUNT_FIELDS.indexOf(k) >= 0) { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = (v === '' || v == null) ? null : Math.round(Number(v)); if (v != null && (!isFinite(v) || v < 0 || v > 1e6)) return bad.push(k); }
       else return bad.push(k);
       sets[k] = v;
@@ -778,6 +781,9 @@ function mount(app, config, deps) {
       await client.query('BEGIN');
       const cur = (await client.query('SELECT * FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [b.date, b.emp_id])).rows[0];
       if (!cur || (!isMgr(ctx.role) && !ownTeam(ctx, cur))) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Row not found.' }); }
+      // Shift TL: managers, or the row's own Shift TL handing it to another TL
+      if ('tl_email' in sets && !isMgr(ctx.role) && !shiftTl(ctx, cur)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'Only this row\'s Shift TL or a manager can change the Shift TL.' }); }
+      if ('tl_email' in sets) sets.tl_source = 'manual';
       if (!mayEdit(ctx, cur)) {
         await client.query('ROLLBACK');
         return res.status(403).json({ error: cur.source === 'sheet' ? 'Rows from the old sheet cannot be changed.' : cur.l2 ? 'This day is with the manager (L2). Only a manager can change it now.' : 'This day is approved. Only a manager can change it now.' });
