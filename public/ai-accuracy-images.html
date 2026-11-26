@@ -220,6 +220,18 @@
   .pagetabs button { padding: 7px 14px; font-size: 13px; font-weight: 600; }
   .multi { display: none; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
   .multi input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  .bbctl { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 4px 16px 10px; }
+  .bbgrp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bbl { font-size: 12px; color: var(--muted); }
+  .bbwrap { position: relative; padding: 0 12px; }
+  #bubble { width: 100%; display: block; font-size: 11px; }
+  #bubble text { fill: var(--muted); }
+  #bubble circle.b { cursor: pointer; stroke-width: 1.2; }
+  #bubble circle.b:hover { stroke-width: 2.5; }
+  #bubble text.bl { fill: var(--ink-2); font-weight: 600; pointer-events: none; }
+  .bblegend { display: flex; flex-wrap: wrap; gap: 14px; padding: 6px 16px 2px; font-size: 12px; color: var(--ink-2); }
+  .bblegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  #bbTip { min-width: 220px; }
   .cohorts { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 14px 16px 16px; }
   .coh { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
   .coh.good { border-left: 4px solid #1f9d55; } .coh.bad { border-left: 4px solid #d93a33; }
@@ -334,19 +346,18 @@
 
   <div id="paneAnalytics" hidden>
     <div class="card" style="margin-bottom:16px">
-      <div class="ch"><h2>Cohorts that already reach 95%+ AI accuracy</h2><span class="hint" id="cgHint"></span>
-        <div class="sp"><button class="btn sm" id="csvC">Download CSV</button></div></div>
-      <div class="cohorts" id="cohGood"><div class="empty">Loading…</div></div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <div class="ch"><h2>Cohorts pulling accuracy down</h2><span class="hint" id="cbHint"></span></div>
-      <div class="cohorts" id="cohBad"><div class="empty">Loading…</div></div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <div class="foot">How it works: every combination of 2 or 3 criteria — source, region, segment, ARR band, image category, sub-ROI, angle and vehicle type — is scored for the date range and filters above
-        (Live and Onboarding accounts only). A cohort needs at least 1,000 images (or 0.5% of the view). The best ones are picked by images × accuracy above the average, the worst by how many points of
-        overall accuracy they cost, without repeating a parent / child cohort or the same value more than twice. <b>Use the good cohorts as the target recipe</b> (what is different about how they are shot, sourced or processed),
-        and the bad ones as the first places to fix. Click <b>Show in overview</b> to filter the dashboard to a cohort.</div>
+      <div class="ch"><h2>AI accuracy map</h2><span class="hint" id="bbHint"></span>
+        <div class="sp"><button class="btn sm" id="csvB">Download CSV</button></div></div>
+      <div class="bbctl">
+        <div class="bbgrp"><span class="bbl">Each bubble</span><div class="seg" id="bbDim"></div></div>
+        <div class="bbgrp"><span class="bbl">Y axis</span><div class="seg" id="bbY"></div></div>
+        <div class="bbgrp"><span class="bbl">Bubble size</span><div class="seg" id="bbS"></div></div>
+        <div class="bbgrp"><span class="bbl">Min <span id="bbMinU">images</span></span><div class="seg" id="bbMin"></div></div>
+      </div>
+      <div class="bbwrap"><svg id="bubble" height="520"></svg><div class="tip" id="bbTip"></div></div>
+      <div class="bblegend" id="bbLegend"></div>
+      <div class="foot">X axis is always AI accuracy (no fix needed) — VIN pass rate in the VIN view. Dashed lines: the average of this view and the 95% target.
+        Colour = change against the previous period. Follows the date range and every filter above. Click a bubble to filter the Overview to it.</div>
     </div>
   </div>
 
@@ -497,7 +508,7 @@
     $('cmpLbl').textContent = (R.from === R.to ? fmtD(R.from, true) : fmtD(R.from) + ' – ' + fmtD(R.to, true)) + (R.prevFrom ? '  ·  vs ' + (R.prevFrom === R.prevTo ? fmtD(R.prevFrom) : fmtD(R.prevFrom) + ' – ' + fmtD(R.prevTo)) : '');
     applyLevelUi();
     renderChips(); renderKpis(); renderTrend(); renderWheel(); renderMovers(); renderTable(); renderReasons(); renderActions(); renderSeq();
-    if (st.page === 'analytics') loadCohorts();
+    if (st.page === 'analytics') renderBubble();
     var vs = data.vtSource, tv = vs.online + vs.db + vs.none + vs.pending;
     $('vtNote').textContent = tv ? 'In this view ' + pct(vs.online / tv, 0) + ' of images got their vehicle type from the Internet, ' + pct(vs.db / tv, 0) + ' from Spyne' + (vs.pending ? ', ' + pct(vs.pending / tv, 0) + ' are still being looked up' : '') + ' and ' + pct(vs.none / tv, 0) + ' are unknown (Other).' : '';
     writeHash();
@@ -971,76 +982,158 @@
     if (vin && IMG_ONLY_CHIPS[st.tab]) st.tab = 'ent';
     var k0 = $('kpis'); if (k0) k0.dataset.level = st.level;
   }
-  $('multiChk').onchange = function () { st.multi = this.checked; cohData = null; reload(); };
+  $('multiChk').onchange = function () { st.multi = this.checked; reload(); };
   $('levelSw').onclick = function (e) {
     var l = e.target.dataset.l; if (!l || l === st.level) return;
     st.level = l;
     if (l === 'vin') Object.keys(IMG_ONLY_CHIPS).forEach(function (k) { delete st.f[k]; delete st.fname[k]; });   // not per VIN
-    cohData = null; reload();
+    reload();
   };
 
   /* ---------- page tabs: Overview / Analytics ---------- */
   st.page = 'overview';
-  var cohData = null, cohKey = '', cohLoading = false;
   function showPage(p) {
     st.page = p === 'analytics' ? 'analytics' : 'overview';
     each('button', $('pageTabs'), function (b) { b.classList.toggle('on', b.dataset.p === st.page); });
     $('paneOverview').hidden = st.page !== 'overview';
     $('paneAnalytics').hidden = st.page !== 'analytics';
-    if (st.page === 'analytics') loadCohorts();
+    if (st.page === 'analytics') renderBubble();
     writeHash();
   }
   $('pageTabs').onclick = function (e) { var p = e.target.dataset.p; if (p) showPage(p); };
-  function loadCohorts() {
-    var key = qs();
-    if (cohData && cohKey === key) return renderCohorts();
-    if (cohLoading) return;
-    cohLoading = true;
-    $('cohGood').innerHTML = $('cohBad').innerHTML = '<div class="empty">Scoring every combination of criteria…</div>';
-    fetch(BASE + '/api/cohorts?' + key, { credentials: 'same-origin' }).then(function (r) {
-      if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('The server is busy — try again in a few seconds.');
-      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; });
-    }).then(function (j) { cohData = j; cohKey = key; renderCohorts(); })
-      .catch(function (e) { $('cohGood').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; $('cohBad').innerHTML = ''; })
-      .then(function () { cohLoading = false; if (st.page === 'analytics' && cohKey !== qs()) loadCohorts(); });
+  /* ---------- Analytics: bubble chart (X = AI accuracy; Y, size and bubble type chosen on the page) ---------- */
+  var BB = { dim: 'ent', y: 'vol', s: 'vol', min: 100 };
+  var BB_DIMS = [['ent', 'Enterprise'], ['team', 'Rooftop'], ['src', 'Source'], ['cat', 'Category'], ['tag', 'Sub-ROI'], ['ab', 'Angle'], ['vt', 'Vehicle type'], ['region', 'Region'], ['seg', 'Segment'], ['arr', 'ARR band']];
+  function bbHasArr() { return BB.dim === 'ent' || BB.dim === 'team'; }
+  function bbY() {
+    return [['vol', UNC() + " QC'd", 'log'], ['qc', st.level === 'vin' ? 'Failed – QC tool %' : 'Fixed in QC tool %', 'pct'], ['man', st.level === 'vin' ? 'Failed – manual %' : 'Manual re-edit %', 'pct'],
+      ['chg', 'Change vs previous (pp)', 'pp'], ['arr', 'ARR ($)', 'log']].filter(function (o) { return o[0] !== 'arr' || bbHasArr(); });
   }
-  function cohCard(c, kind, A) {
-    var crit = c.crit.map(function (x) { return '<span><i>' + esc(x.label) + '</i>' + esc(x.value) + '</span>'; }).join('');
-    var d = c.prevAcc == null ? '' : deltaHtml(c.acc, c.prevAcc, true);
-    var gap = (c.acc - A) * 100;
-    var top = c.top.length ? 'Top fixes: ' + c.top.map(function (t) { return esc(t.reason) + ' (' + fmtN(t.n) + ')'; }).join(', ') : 'No fixes needed';
-    var why = kind === 'good'
-      ? (gap >= 0 ? '+' : '') + gap.toFixed(1) + ' pp above the average · ' + pct(c.share, 1) + ' of all ' + UN()
-      : (gap).toFixed(1) + ' pp below the average · fixing it to average adds <b>+' + (c.gain * 100).toFixed(2) + ' pp</b> overall';
-    return '<div class="coh ' + kind + '"><div class="crit">' + crit + '</div>'
-      + '<div class="big"><b>' + pct(c.acc, 1) + '</b><span class="muted">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + '</span> ' + d + '</div>'
-      + '<div class="meta">' + (st.level === 'vin' ? fmtN(c.v) + ' VINs · ' + fmtN(c.q) + ' failed (QC tool only) · ' + fmtN(c.m) + ' failed (manual re-edit)<br>' : fmtN(c.v) + ' images · ' + fmtN(c.q) + ' fixed in QC tool · ' + fmtN(c.m) + ' manual re-edit<br>') + why + '</div>'
-      + '<div class="why">' + top + '</div>'
-      + '<button class="btn sm go" data-c="' + esc(JSON.stringify(c.crit.map(function (x) { return [x.dim, x.id, x.value]; }))) + '">Show in overview →</button></div>';
+  function bbS() {
+    return [['vol', UNC() + " QC'd"], ['man', 'Manual re-edits'], ['qc', 'QC tool fixes'], ['arr', 'ARR']].filter(function (o) { return o[0] !== 'arr' || bbHasArr(); });
   }
-  function renderCohorts() {
-    var c = cohData;
-    if (!c || !c.total[0]) { $('cohGood').innerHTML = '<div class="empty">No images QC\'d in this selection.</div>'; $('cohBad').innerHTML = ''; return; }
-    var A = c.avg;
-    $('cgHint').textContent = c.goodThreshold ? c.good.length + ' cohorts at 95%+' + (st.level === 'vin' ? ' VIN pass rate' : '') + ' · average of this view ' + pct(A) + ' · ' + fmtN(c.candidates) + ' combinations scored'
-      : 'Nothing reaches 95% in this view — the best cohorts instead · average ' + pct(A);
-    $('cbHint').textContent = c.bad.length + ' cohorts at least 3 pp below the average, biggest cost first';
-    $('cohGood').innerHTML = c.good.length ? c.good.map(function (x) { return cohCard(x, 'good', A); }).join('') : '<div class="empty">No cohort with enough images above the average.</div>';
-    $('cohBad').innerHTML = c.bad.length ? c.bad.map(function (x) { return cohCard(x, 'bad', A); }).join('') : '<div class="empty">No cohort is 3 pp or more below the average.</div>';
-    each('.coh .go', document, function (b) {
-      b.onclick = function () {
-        var cr = JSON.parse(b.dataset.c);
-        cr.forEach(function (x) { st.f[x[0]] = [x[1]]; st.fname[x[0]] = x[2]; });
+  var BB_MIN = [0, 20, 100, 500, 2000];
+  function bbVal(k, r) {
+    var p = r.p, v = p[0], q = p[1], m = p[2];
+    if (k === 'vol') return v;
+    if (k === 'qc') return v ? q / v : null;
+    if (k === 'man') return v ? m / v : null;
+    if (k === 'arr') return r.arr > 0 ? r.arr : null;
+    if (k === 'chg') { var a = acc(v, q, m), b = acc(p[3], p[4], p[5]); return a == null || b == null || p[3] < 20 ? null : (a - b) * 100; }
+    return null;
+  }
+  function bbColor(r) {
+    var c = bbVal('chg', r);
+    if (c == null) return ['var(--muted)', 'new / no previous'];
+    if (c >= 1) return ['var(--good)', 'up 1 pp or more'];
+    if (c <= -1) return ['var(--bad)', 'down 1 pp or more'];
+    return ['var(--s1)', 'within ±1 pp'];
+  }
+  function segBtns(id, list, cur, on) {
+    $(id).innerHTML = list.map(function (o) { return '<button data-k="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' class="on"' : '') + '>' + esc(o[1]) + '</button>'; }).join('');
+    $(id).onclick = function (e) { var b = e.target.closest('button'); if (b) on(b.dataset.k); };
+  }
+  function niceStep(span, n) { var raw = span / (n || 6), mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag; }
+  function shortN(n) { return n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n)); }
+  var bbRows = [];
+  function renderBubble() {
+    if (!data) return;
+    if (!bbY().some(function (o) { return o[0] === BB.y; })) BB.y = 'vol';
+    if (!bbS().some(function (o) { return o[0] === BB.s; })) BB.s = 'vol';
+    segBtns('bbDim', BB_DIMS, BB.dim, function (k) { BB.dim = k; renderBubble(); });
+    segBtns('bbY', bbY(), BB.y, function (k) { BB.y = k; renderBubble(); });
+    segBtns('bbS', bbS(), BB.s, function (k) { BB.s = k; renderBubble(); });
+    segBtns('bbMin', BB_MIN.map(function (n) { return [n, n ? fmtN(n) + '+' : 'Any']; }), BB.min, function (k) { BB.min = +k; renderBubble(); });
+    $('bbMinU').textContent = UN();
+    var yDef = bbY().filter(function (o) { return o[0] === BB.y; })[0], ylog = yDef[2] === 'log';
+    var all = (data.dims[BB.dim] || []).filter(function (r) { return r.p[0] > 0; });
+    var rows = all.filter(function (r) { return r.p[0] >= BB.min && bbVal(BB.y, r) != null && (BB.s !== 'arr' || r.arr > 0); })
+      .sort(function (a, b) { return b.p[0] - a.p[0]; });
+    var capped = rows.length > 400; if (capped) rows = rows.slice(0, 400);
+    bbRows = rows;
+    var T = data.tot, avg = acc(T[0], T[1], T[2]);
+    var dimName = BB_DIMS.filter(function (d) { return d[0] === BB.dim; })[0][1];
+    $('bbHint').textContent = fmtN(rows.length) + ' of ' + fmtN(all.length) + ' shown' + (capped ? ' (biggest 400)' : '') + ' · each bubble = ' + dimName.toLowerCase() + ' · average ' + pct(avg);
+    var svg = $('bubble'), W = svg.clientWidth || 1000, H = 520, padL = 64, padR = 24, padT = 16, padB = 44;
+    if (!rows.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">Nothing to plot — lower the minimum or widen the filters</text>'; $('bbLegend').innerHTML = ''; return; }
+    var xs = rows.map(function (r) { return acc(r.p[0], r.p[1], r.p[2]); }), ys = rows.map(function (r) { return bbVal(BB.y, r); });
+    var xlo = Math.min.apply(null, xs.concat([avg])), xhi = Math.max.apply(null, xs.concat([avg]));
+    var xstep = niceStep(Math.max(0.02, xhi - xlo), 8);
+    xlo = Math.max(0, Math.floor(xlo / xstep) * xstep); xhi = Math.min(1, Math.ceil(xhi / xstep) * xstep); if (xhi <= xlo) xhi = Math.min(1, xlo + xstep);
+    var ylo, yhi, ystep = 1, yf;
+    if (ylog) {
+      ylo = Math.floor(Math.log10(Math.min.apply(null, ys))); yhi = Math.ceil(Math.log10(Math.max.apply(null, ys)) + 1e-9); if (yhi === ylo) yhi++;
+      yf = function (v) { return Math.log10(v); };
+    } else {
+      ylo = Math.min.apply(null, ys); yhi = Math.max.apply(null, ys);
+      if (BB.y === 'chg') { ylo = Math.min(ylo, 0); yhi = Math.max(yhi, 0); } else ylo = Math.min(ylo, 0);
+      ystep = niceStep(Math.max(yhi - ylo, BB.y === 'chg' ? 1 : 0.01), 6); ylo = Math.floor(ylo / ystep) * ystep; yhi = Math.ceil(yhi / ystep) * ystep; if (yhi === ylo) yhi = ylo + ystep;
+      yf = function (v) { return v; };
+    }
+    var X = function (v) { return padL + (v - xlo) / (xhi - xlo) * (W - padL - padR); };
+    var Y = function (v) { return padT + (1 - (yf(v) - ylo) / (yhi - ylo)) * (H - padT - padB); };
+    var yFmt = function (v) { return yDef[2] === 'pct' ? (v * 100).toFixed(ystep < 0.01 ? 1 : 0) + '%' : yDef[2] === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(ystep < 1 ? 1 : 0) : (BB.y === 'arr' ? '$' : '') + shortN(v); };
+    var g = '';
+    for (var xv = xlo; xv <= xhi + 1e-9; xv += xstep) g += '<line x1="' + X(xv) + '" x2="' + X(xv) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--line-2)"/><text x="' + X(xv) + '" y="' + (H - padB + 16) + '" text-anchor="middle">' + (xv * 100).toFixed(xstep < 0.01 ? 1 : 0) + '%</text>';
+    if (ylog) { for (var e = ylo; e <= yhi; e++) { var yv = Math.pow(10, e); g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + Y(yv) + '" y2="' + Y(yv) + '" stroke="var(--line-2)"/><text x="' + (padL - 8) + '" y="' + (Y(yv) + 4) + '" text-anchor="end">' + yFmt(yv) + '</text>'; } }
+    else for (var yv2 = ylo; yv2 <= yhi + 1e-9; yv2 += ystep) g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + Y(yv2) + '" y2="' + Y(yv2) + '" stroke="' + (BB.y === 'chg' && Math.abs(yv2) < 1e-9 ? 'var(--muted)' : 'var(--line-2)') + '"/><text x="' + (padL - 8) + '" y="' + (Y(yv2) + 4) + '" text-anchor="end">' + yFmt(yv2) + '</text>';
+    g += '<text x="' + ((padL + W - padR) / 2) + '" y="' + (H - 6) + '" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' →</text>';
+    g += '<text transform="translate(14,' + ((padT + H - padB) / 2) + ') rotate(-90)" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">' + esc(yDef[1]) + (ylog ? ' (log)' : '') + '</text>';
+    var ref = function (v, lbl) { if (v < xlo || v > xhi) return ''; return '<line x1="' + X(v) + '" x2="' + X(v) + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="var(--ink-2)" stroke-dasharray="4 4" opacity=".55"/><text x="' + (X(v) + 5) + '" y="' + (padT + 11) + '" style="fill:var(--ink-2)">' + lbl + '</text>'; };
+    g += ref(avg, 'avg ' + pct(avg)) + (Math.abs(avg - 0.95) > 0.004 ? ref(0.95, '95% target') : '');
+    var sv = rows.map(function (r) { return BB.s === 'arr' ? r.arr : BB.s === 'man' ? r.p[2] : BB.s === 'qc' ? r.p[1] : r.p[0]; });
+    var smax = Math.max.apply(null, sv) || 1, rMax = Math.max(14, Math.min(34, W / 32));
+    var R = function (v) { return Math.max(3, Math.sqrt(v / smax) * rMax); };
+    var order = rows.map(function (r, i) { return i; }).sort(function (a, b) { return sv[b] - sv[a]; });   // big ones underneath
+    var seen = {};
+    order.forEach(function (i) {
+      var c = bbColor(rows[i]); seen[c[1]] = c[0];
+      g += '<circle class="b" data-i="' + i + '" cx="' + X(xs[i]).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="' + R(sv[i]).toFixed(1) + '" fill="' + c[0] + '" fill-opacity=".45" stroke="' + c[0] + '"/>';
+    });
+    var boxes = [], named = 0;   // name the biggest bubbles; skip a name that would overlap another, flip it left near the right edge
+    order.forEach(function (i) {
+      if (named >= 8) return;
+      var nm = rows[i].name; if (nm.length > 22) nm = nm.slice(0, 21) + '…';
+      var w = nm.length * 6.2, h = 13, cx = X(xs[i]), cy = Y(ys[i]), rr = R(sv[i]);
+      var left = cx + rr + 3 + w > W - padR, bx = left ? cx - rr - 3 - w : cx + rr + 3, by = cy - 9;
+      if (bx < padL || boxes.some(function (b) { return bx < b[0] + b[2] && bx + w > b[0] && by < b[1] + b[3] && by + h > b[1]; })) return;
+      boxes.push([bx, by, w, h]); named++;
+      g += '<text class="bl" x="' + bx.toFixed(1) + '" y="' + (cy + 4).toFixed(1) + '">' + esc(nm) + '</text>';
+    });
+    svg.innerHTML = g;
+    var LEG = ['up 1 pp or more', 'within ±1 pp', 'down 1 pp or more', 'new / no previous'];
+    $('bbLegend').innerHTML = LEG.filter(function (k) { return seen[k]; }).map(function (k) { return '<span><i style="background:' + seen[k] + '"></i>' + k + '</span>'; }).join('') +
+      '<span class="muted">colour = AI accuracy change vs previous period · size = ' + esc(bbS().filter(function (o) { return o[0] === BB.s; })[0][1]) + '</span>';
+    var tip = $('bbTip');
+    each('circle.b', svg, function (el) {
+      var i = +el.dataset.i, r = rows[i], p = r.p, ch = bbVal('chg', r);
+      el.onmousemove = function (ev) {
+        var box = svg.getBoundingClientRect();
+        tip.style.display = 'block';
+        tip.innerHTML = '<b>' + esc(r.name) + '</b>' + (r.sub ? '<br><span class="muted">' + esc(r.sub) + '</span>' : '') +
+          '<br>' + (st.level === 'vin' ? 'VIN pass rate' : 'AI accuracy') + ' <b>' + pct(xs[i]) + '</b>' + (ch == null ? '' : ' <span class="muted">(' + (ch >= 0 ? '+' : '') + ch.toFixed(1) + ' pp)</span>') +
+          '<br><span class="muted">' + fmtN(p[0]) + ' ' + UN() + ' · ' + fmtN(p[1]) + ' QC tool · ' + fmtN(p[2]) + ' manual' + (r.arr ? ' · ARR $' + fmtN(r.arr) : '') + '</span>' +
+          '<br><span class="muted">Click to filter the Overview</span>';
+        var lx = ev.clientX - box.left + 16, ly = ev.clientY - box.top + 10;
+        if (lx + 260 > W) lx = ev.clientX - box.left - 270;
+        tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+      };
+      el.onmouseleave = function () { tip.style.display = 'none'; };
+      el.onclick = function () {
+        tip.style.display = 'none';
+        if (BB.dim === 'tag' && r.sub) { st.f.cat = [r.sub]; st.fname.cat = r.sub; }
+        st.f[BB.dim] = [r.id]; st.fname[BB.dim] = r.name;
         showPage('overview'); reload();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       };
     });
   }
-  $('csvC').onclick = function () {
-    if (!cohData) return;
-    var R = cohData.range, rows = [];
-    ['good', 'bad'].forEach(function (k) { cohData[k].forEach(function (c) { rows.push([k === 'good' ? 'reaches target' : 'pulls down', c.crit.map(function (x) { return x.label + ': ' + x.value; }).join(' + '), c.v, c.q, c.m, (c.acc * 100).toFixed(2), c.prevAcc == null ? '' : (c.prevAcc * 100).toFixed(2), (c.share * 100).toFixed(2), c.top.map(function (t) { return t.reason + ' (' + t.n + ')'; }).join('; ')]); }); });
-    csv('ai-accuracy-cohorts-' + R.from + '_' + R.to + '.csv', ['Type', 'Cohort', "Images QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'Previous period %', '% of images', 'Top fixes'], rows);
+  window.addEventListener('resize', function () { if (st.page === 'analytics') renderBubble(); });
+  $('csvB').onclick = function () {
+    if (!data || !bbRows.length) return;
+    var R = data.range, dn = BB_DIMS.filter(function (d) { return d[0] === BB.dim; })[0][1];
+    csv('ai-accuracy-map-' + BB.dim + '-' + R.from + '_' + R.to + '.csv', [dn, 'Detail', UNC() + " QC'd", 'Fixed in QC tool', 'Manual re-edit', 'AI accuracy %', 'Previous period %', 'ARR'],
+      bbRows.map(function (r) { var p = r.p, b = acc(p[3], p[4], p[5]); return [r.name, r.sub || '', p[0], p[1], p[2], (acc(p[0], p[1], p[2]) * 100).toFixed(2), b == null ? '' : (b * 100).toFixed(2), r.arr || '']; }));
   };
 
   /* ---------- What to fix next (decision helper) ---------- */
