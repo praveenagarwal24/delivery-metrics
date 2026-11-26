@@ -816,7 +816,8 @@ vinassignTokens.ensureTable(config).then(function () {
   });
 }).catch(function (e) { console.warn('[vinassign-tokens] ensureTable: ' + e.message); });
 
-// Sidebar custom links (JSON file, no database). Read the access list from config.json.
+// Sidebar custom links (RDS vinassign.sidebar_links). Runs after vinassign_tokens
+// creates the schema, so the table creation succeeds.
 (function () {
   let sbAccess = [];
   try {
@@ -824,8 +825,10 @@ vinassignTokens.ensureTable(config).then(function () {
     sbAccess = (cj.sidebarAccess || []).map(function (e) { return String(e).trim().toLowerCase(); });
   } catch (e) { /* no config.json */ }
   if (sbAccess.length) {
-    sidebarLinks.mount(app, sbAccess);
-    console.log('[sidebar-links] mounted (JSON file)');
+    sidebarLinks.ensureTable(config)
+      .then(function () { console.log('[sidebar-links] table ready'); })
+      .catch(function (e) { console.warn('[sidebar-links] ensureTable: ' + e.message); });
+    sidebarLinks.mount(app, config, sbAccess);
   }
 })();
 

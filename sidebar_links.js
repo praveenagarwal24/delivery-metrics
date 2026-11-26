@@ -1,63 +1,88 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+const { Pool } = require('pg');
 const express = require('express');
 
-const FILE = path.join(__dirname, 'public', 'sidebar-custom.json');
-let nextId = 1;
+let pool = null;
+function getPool(config) {
+  if (pool) return pool;
+  const host = config.PG_HOST || config.PGHOST || config.DB_HOST;
+  if (!host) return null;
+  pool = new Pool({
+    host: host,
+    port: Number(config.PG_PORT || config.PGPORT || config.DB_PORT || 5432),
+    database: config.PG_DATABASE || config.PGDATABASE || config.DB_NAME || 'delivery',
+    user: config.PG_USER || config.PGUSER || config.DB_USER,
+    password: config.PG_PASSWORD || config.PGPASSWORD || config.DB_PASSWORD,
+    ssl: String(config.PG_SSL) === 'false' ? false : { rejectUnauthorized: false },
+    max: 2, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000
+  });
+  pool.on('error', function (e) { console.warn('[sidebar-links] pool error: ' + e.message); });
+  return pool;
+}
 
-function load() {
-  try {
-    const items = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    if (Array.isArray(items)) {
-      items.forEach(function (it) { if (it.id >= nextId) nextId = it.id + 1; });
-      return items;
+async function ensureTable(config) {
+  const p = getPool(config);
+  if (!p) return;
+  await p.query(
+    'CREATE TABLE IF NOT EXISTS vinassign.sidebar_links (' +
+    ' id serial PRIMARY KEY,' +
+    ' title text NOT NULL,' +
+    ' href text NOT NULL,' +
+    ' grp text NOT NULL,' +
+    ' hidden boolean NOT NULL DEFAULT false,' +
+    ' created_by text NOT NULL,' +
+    ' created_at timestamptz DEFAULT now())'
+  );
+}
+
+function mount(app, config, sidebarAccess) {
+  app.get('/api/sidebar/links', async function (req, res) {
+    try {
+      const p = getPool(config);
+      if (!p) return res.json([]);
+      const r = await p.query('SELECT id, title, href, grp, created_by, created_at FROM vinassign.sidebar_links WHERE hidden = false ORDER BY grp, id');
+      res.json(r.rows);
+    } catch (e) {
+      console.error('[sidebar-links] list: ' + e.message);
+      res.json([]);
     }
-  } catch (e) { /* missing or corrupt — start fresh */ }
-  return [];
-}
-
-function save(items) {
-  fs.writeFileSync(FILE, JSON.stringify(items, null, 2) + '\n');
-}
-
-function mount(app, sidebarAccess) {
-  // ensure file exists
-  if (!fs.existsSync(FILE)) save([]);
-  else load(); // set nextId
-
-  app.get('/api/sidebar/links', function (req, res) {
-    var items = load().filter(function (it) { return !it.hidden; });
-    res.json(items);
   });
 
-  app.post('/api/sidebar/links', express.json({ limit: '8kb' }), function (req, res) {
+  app.post('/api/sidebar/links', express.json({ limit: '8kb' }), async function (req, res) {
     var email = req.session && req.session.user && req.session.user.email;
     if (!email || sidebarAccess.indexOf(email) < 0) return res.status(403).json({ error: 'Not authorized' });
     var b = req.body || {};
-    var title = b.title, href = b.href, group = b.group;
-    if (!title || !href || !group) return res.status(400).json({ error: 'title, href, group required' });
-    var items = load();
-    var row = { id: nextId++, title: String(title).trim(), href: String(href).trim(), grp: String(group).trim().toLowerCase(), created_by: email };
-    items.push(row);
-    save(items);
-    console.log('[sidebar-links] added "' + row.title + '" (' + row.grp + ') by ' + email);
-    res.json(row);
+    if (!b.title || !b.href || !b.group) return res.status(400).json({ error: 'title, href, group required' });
+    try {
+      const p = getPool(config);
+      if (!p) return res.status(500).json({ error: 'Database not configured' });
+      const r = await p.query(
+        'INSERT INTO vinassign.sidebar_links (title, href, grp, created_by) VALUES ($1, $2, $3, $4) RETURNING id, title, href, grp, created_by, created_at',
+        [String(b.title).trim(), String(b.href).trim(), String(b.group).trim().toLowerCase(), email]
+      );
+      console.log('[sidebar-links] added "' + r.rows[0].title + '" (' + r.rows[0].grp + ') by ' + email);
+      res.json(r.rows[0]);
+    } catch (e) {
+      console.error('[sidebar-links] add: ' + e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
-  app.delete('/api/sidebar/links/:id', function (req, res) {
+  app.delete('/api/sidebar/links/:id', async function (req, res) {
     var email = req.session && req.session.user && req.session.user.email;
     if (!email || sidebarAccess.indexOf(email) < 0) return res.status(403).json({ error: 'Not authorized' });
-    var id = Number(req.params.id);
-    var items = load();
-    var found = false;
-    items.forEach(function (it) { if (it.id === id) { it.hidden = true; found = true; } });
-    if (!found) return res.status(404).json({ error: 'Not found' });
-    save(items);
-    console.log('[sidebar-links] hidden #' + id + ' by ' + email);
-    res.json({ ok: true });
+    try {
+      const p = getPool(config);
+      if (!p) return res.status(500).json({ error: 'Database not configured' });
+      await p.query('UPDATE vinassign.sidebar_links SET hidden = true WHERE id = $1', [Number(req.params.id)]);
+      console.log('[sidebar-links] hidden #' + req.params.id + ' by ' + email);
+      res.json({ ok: true });
+    } catch (e) {
+      console.error('[sidebar-links] delete: ' + e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 }
 
-module.exports = { mount };
+module.exports = { ensureTable, mount };
