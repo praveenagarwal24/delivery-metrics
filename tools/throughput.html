@@ -93,6 +93,20 @@ tr.live td:first-child{box-shadow:inset 3px 0 0 var(--a)}
 .s-absent{background:var(--rbg);color:var(--r)}.s-holiday{background:var(--pbg);color:var(--p)}.s-weekoff{background:var(--nbg);color:var(--n)}
 .t-img{background:var(--t-img-bg);color:var(--t-img)}.t-360{background:var(--t-360-bg);color:var(--t-360)}.t-ap{background:var(--t-ap-bg);color:var(--t-ap)}.t-vid{background:var(--t-vid-bg);color:var(--t-vid)}
 .tag{font-size:11px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.tag.add{color:var(--a);border-color:color-mix(in srgb,var(--a) 40%,transparent);background:var(--abg)}
+.tag.dt{color:var(--b);border-color:color-mix(in srgb,var(--b) 40%,transparent);background:var(--bbg)}
+.tedit{border:0;background:transparent;color:var(--acc);font:inherit;font-size:11.5px;padding:0 2px;min-height:0;cursor:pointer;text-decoration:underline}
+.sun{border:1px solid color-mix(in srgb,var(--a) 35%,var(--line));border-radius:12px;background:var(--card);overflow:hidden}
+.sun>header{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:9px 12px;background:var(--abg);border-bottom:1px solid var(--line)}
+.sun>header b{color:var(--a)}
+.sdays{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;border-bottom:1px solid var(--line)}
+.sday{flex:0 0 auto;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 11px;font:inherit;color:var(--ink);cursor:pointer;min-width:112px;font-weight:400}
+.sday b{display:block;font-size:13.5px}.sday span{font-size:12px;color:var(--mut)}
+.sday.on{outline:2px solid var(--a);background:var(--abg)}
+.sbody{padding:12px;display:flex;flex-direction:column;gap:12px}
+.sbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.sbar .acts{display:flex;flex-wrap:wrap;gap:6px}
+.chgt{font-size:11px;color:var(--a);font-weight:600}
 .tag.chg{color:var(--r);border-color:color-mix(in srgb,var(--r) 40%,transparent);background:var(--rbg)}
 .cell-in{width:72px;min-height:30px;padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums}
 .cell-sel{min-height:30px;padding:2px 6px}
@@ -254,6 +268,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
         </div>
       </div>
       <button class="ghost" id="syncBtn" type="button" title="Read these dates again from Metabase now">&#8635; Sync</button>
+      <button class="ghost" id="addRowBtn" type="button" title="Add a row for someone who has no row that day, e.g. called in on an off day">+ Add row</button>
       <span class="sp"></span>
       <span class="upd" id="syncInfo"></span>
     </div>
@@ -270,7 +285,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
 
-    <div class="kpis" id="kpis"></div>
+    <div class="kpis" id="kpis" hidden></div>
 
     <div class="bar">
       <span id="count"></span>
@@ -417,7 +432,7 @@ function derive(r) {
   if (r.actual_metabase == null) r.actual_metabase = r.actual_mins;
   r.actual_mins = r.actual_override != null ? r.actual_override : r.actual_metabase;
   var total = (r.actual_mins || 0) + (r.extra_mins || 0);
-  var auto = r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
+  var auto = r.planned_off ? 'Week Off' : r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   var status = r.status_override || auto;
   var off = status === 'Holiday' || status === 'Week Off';
   var wo = off ? 0 : Math.min(total, st.day_mins);
@@ -573,16 +588,17 @@ function render() {
     h += '<tr class="' + cls + '" data-key="' + esc(key) + '">'
       + '<td class="fz">' + (waitsForMe(r) ? '<input type="checkbox" class="sel" aria-label="Select" ' + (S.sel.has(key) ? 'checked' : '') + '>' : '') + '</td>'
       + '<td class="fz">' + fmtDate(r.date) + ' <span class="mut">' + dow(r.date) + '</span></td>'
-      + '<td class="fz">' + esc(shiftLabel(r)) + '</td>'
+      + '<td class="fz">' + esc(shiftLabel(r)) + (r.source !== 'sheet' && canEdit(r) && !r.approved && !r.l2 ? ' <button type="button" class="tedit" data-act="daytime" title="Change the shift time for this day only">Edit</button>' : '') + '</td>'
       + '<td class="fz">' + (tm.label ? '<span class="pill ' + tm.cls + '">' + esc(tm.label) + '</span>' : '') + '</td>'
       + '<td class="fz">' + (canEdit(r) ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : r.tl_source === 'manual' ? '<div class="mut" style="font-size:11px" title="Shift TL picked on this page; the roster does not change it">changed by hand</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
-      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
+      + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '')
+      + (r.manual_add ? ' <span class="tag add" title="Added on the Daily log, not from the roster">Added by hand</span>' : r.day_start ? ' <span class="tag dt" title="Shift time changed for this day only">Time for this day</span>' : '')
+      + (r.planned_off ? ' <span class="tag" title="Not on this day\u2019s plan in the roster (e.g. a Sunday): Week Off, any work counts as OT">Off day</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck class="n'); }).join('') + '<td data-wdx>⋯</td>';
     function cnt1(k) { return [k].map(function (k) {
-          var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
-          if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
-          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (ov ? r[k] : '') + '" placeholder="' + (n0(mb) || '0').replace(/,/g, '') + '" aria-label="' + k + '" title="Metabase: ' + (n0(mb) || 0) + '. Type to correct; clear to go back to Metabase.">'
-            + (ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div>' : '') + '</td>';
+          // the count itself in the box (a manager's correction, else Metabase's); clearing it goes back to Metabase
+          if (!isMgr()) return num(r[k]);
+          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (Number(r[k]) || 0) + '" aria-label="' + k + '" title="Type to correct; clear to go back to the Metabase number."></td>';
         }).join(''); }
     h += ''
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
@@ -760,8 +776,126 @@ function renderRosters() {
     });
     h += '</div></div>';
   });
+  h += sundaysHtml(r, can);
   h += '<p class="note">Each day\u2019s Shift TL comes from the TL roster: the TL on duty when the person\u2019s shift ends. Closing a roster writes a row for every person and day in it; numbers fill in as each shift is read. People who work outside their shift time plus the buffer are not counted for that day, so keep the roster up to date when someone changes shift.</p>';
   $('rmain').innerHTML = h;
+}
+/* ----- Sundays (or any low-staff day) inside a roster: own shift times and the people working; the rest are off ----- */
+function planDays(r) {
+  var out = {}, d = r.from;
+  while (d <= r.to) { if (new Date(d + 'T00:00:00Z').getUTCDay() === 0) out[d] = 1; d = addDays(d, 1); }
+  Object.keys(r.sundays || {}).forEach(function (k) { out[k] = 1; });
+  return Object.keys(out).sort();
+}
+function planCount(pl) { return pl ? (pl.people || []).length : 0; }
+function sundaysHtml(r, can) {
+  var days = planDays(r); if (!days.length) return '';
+  if (!S.sunSel || S.sunSel.r !== r.id || days.indexOf(S.sunSel.d) < 0) S.sunSel = { r: r.id, d: days.find(function (x) { return x >= S.me.today; }) || days[0] };
+  var cur = S.sunSel.d, pl = (r.sundays || {})[cur], ed = can && (isMgr() || cur >= S.me.today);
+  var h = '<section class="sun"><header><b>Sundays</b><span class="mut" style="font-size:12.5px">On a day with its own plan only the people on it work, at its times; everyone else in the roster is Week Off (any work they do counts as OT). A day without a plan follows the normal roster.</span></header>'
+    + '<div class="sdays" role="tablist" aria-label="Days with their own plan">' + days.map(function (d) {
+      var p = (r.sundays || {})[d];
+      return '<button type="button" role="tab" aria-selected="' + (d === cur) + '" class="sday' + (d === cur ? ' on' : '') + '" data-sday="' + d + '"><b>' + dow(d) + ' ' + fmtDate(d) + '</b><span>' + (p ? planCount(p) + ' working' : 'Normal roster') + '</span></button>';
+    }).join('') + '</div><div class="sbody">';
+  var prev = days.filter(function (d) { return d < cur && (r.sundays || {})[d]; }).pop();
+  if (!pl) {
+    h += '<div class="note">No plan for ' + dow(cur) + ' ' + fmtDate(cur) + ': everyone works their normal roster shift.</div>'
+      + (ed ? '<div class="sbar"><div class="acts"><button type="button" data-sact="setup">Set up this day</button>' + (prev ? '<button class="ghost" type="button" data-sact="copyprev">Copy from ' + fmtDate(prev) + '</button>' : '') + '</div></div>' : '');
+    return h + '</div></section>';
+  }
+  var n = planCount(pl);
+  h += '<div class="sbar"><div><b>' + dow(cur) + ' ' + fmtDate(cur) + ' ' + cur.slice(0, 4) + '</b> <span class="mut">· ' + n + ' working, ' + Math.max(0, r.people.length - n) + ' Week Off</span></div>'
+    + (ed ? '<div class="acts"><button class="ghost sm" type="button" data-sact="date">Change date</button>' + (prev ? '<button class="ghost sm" type="button" data-sact="copyprev">Copy from ' + fmtDate(prev) + '</button>' : '')
+      + '<button class="ghost sm" type="button" data-sact="copyall">Use for all Sundays</button><button class="ghost sm" type="button" data-sact="normal" style="color:var(--r)">Back to normal roster</button></div>' : '') + '</div>';
+  var name = {}; (S.people || []).forEach(function (x) { name[x.emp_id] = x.name; }); r.people.forEach(function (x) { if (x.name) name[x.emp_id] = x.name; });
+  TEAM_ORDER.forEach(function (tk) {
+    var sh = pl.shifts[tk] || {}, keys = Object.keys(sh).sort(function (a, b) { return sh[a][0].localeCompare(sh[b][0]); });
+    var ppl = pl.people.filter(function (p) { return p.team === tk; });
+    if (!keys.length && !ed) return;
+    h += '<div class="team"><header><span><span class="pill ' + TEAMS[tk].cls + '">' + TEAMS[tk].label + '</span></span><span class="mut" style="font-weight:500">' + ppl.length + '</span></header><div class="shifts">';
+    keys.forEach(function (k) {
+      var t = sh[k], w = (r.shifts[tk] || {})[k], diff = !w || w[0] !== t[0] || w[1] !== t[1];
+      h += '<div class="sh"><div class="st">' + t12(t[0]) + ' – ' + t12(t[1]) + (ed ? ' <button class="ghost sm" type="button" data-sact="time" data-team="' + tk + '" data-shift="' + esc(k) + '">Edit</button>' : '')
+        + (diff ? '<div class="chgt">' + (w ? 'Sunday time · normal ' + t12(w[0]) + ' – ' + t12(w[1]) : 'Only on this day') + '</div>' : '') + '</div><div class="ppl">'
+        + ppl.filter(function (p) { return p.shift === k; }).map(function (p) { return '<button type="button" class="chip" data-spid="' + esc(p.emp_id) + '"' + (ed ? ' title="Click to change"' : ' disabled') + '><span>' + esc(name[p.emp_id] || p.emp_id) + '</span></button>'; }).join('')
+        + (ed ? '<button type="button" class="add" data-sact="add" data-team="' + tk + '" data-shift="' + esc(k) + '">+ Add person</button>' : '') + '</div></div>';
+    });
+    if (ed) h += '<div class="sh empty"><div class="st"><button class="ghost sm" type="button" data-sact="newshift" data-team="' + tk + '">+ Add shift</button></div></div>';
+    h += '</div></div>';
+  });
+  return h + '</div></section>';
+}
+function saveDay(r, date, plan, fromDate, msg) {
+  return api('/api/rosters/' + r.id + '/day', { method: 'PUT', body: { date: date, plan: plan, from_date: fromDate || null } })
+    .then(function () { toast(msg || 'Saved'); S.sunSel = { r: r.id, d: date }; if (r.status === 'closed') loadRows(); return loadRosters(); })
+    .catch(function (e) { toast(e.message); return loadRosters(); });
+}
+function freshPlan(r) { return { shifts: JSON.parse(JSON.stringify(r.shifts || {})), people: [] }; }
+function curPlan(r) { return JSON.parse(JSON.stringify((r.sundays || {})[S.sunSel.d])); }
+function dayPersonDialog(r, emp, team, shift) {
+  var pl = curPlan(r), d = S.sunSel.d, p = emp ? pl.people.find(function (x) { return x.emp_id === emp; }) : null;
+  var taken = {}; pl.people.forEach(function (x) { if (!p || x.emp_id !== p.emp_id) taken[x.emp_id] = 1; });
+  var opts = (S.people || []).filter(function (x) { return !taken[x.emp_id]; }).map(function (x) { return '<option value="' + esc(x.emp_id) + '"' + (p && x.emp_id === p.emp_id ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('');
+  var cur = p ? p.team + '|' + p.shift : team + '|' + shift, slots = '';
+  TEAM_ORDER.forEach(function (tk) { var sh = pl.shifts[tk] || {}; Object.keys(sh).forEach(function (k) { var v = tk + '|' + k; slots += '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + TEAMS[tk].label + ' · ' + t12(sh[k][0]) + ' – ' + t12(sh[k][1]) + '</option>'; }); });
+  dialog('<h3>' + (p ? 'Change person' : 'Add person') + ' · ' + dow(d) + ' ' + fmtDate(d) + '</h3>'
+    + '<div class="f"><label for="sP">Name</label><select id="sP">' + opts + '</select></div>'
+    + '<div class="f"><label for="sS">Shift on this day</label><select id="sS">' + slots + '</select></div>'
+    + '<div class="acts">' + (p ? '<button class="ghost" data-dact="del" type="button" style="color:var(--r);margin-right:auto">Remove from this day</button>' : '') + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save' && act !== 'del') return;
+    pl.people = pl.people.filter(function (x) { return !p || x.emp_id !== p.emp_id; });
+    if (act === 'save') { var ts = box.querySelector('#sS').value.split('|'); pl.people.push({ emp_id: box.querySelector('#sP').value, team: ts[0], shift: ts.slice(1).join('|') }); }
+    return saveDay(r, d, pl, null, act === 'del' ? 'Removed from ' + fmtDate(d) : 'Saved for ' + fmtDate(d));
+  });
+}
+function dayTimeShiftDialog(r, team, shift) {
+  var pl = curPlan(r), d = S.sunSel.d, isNew = !shift, t = isNew ? ['10:00', '19:00'] : pl.shifts[team][shift], w = isNew ? null : (r.shifts[team] || {})[shift];
+  var used = !isNew && pl.people.some(function (p) { return p.team === team && p.shift === shift; });
+  dialog('<h3>' + TEAMS[team].label + (isNew ? ': new shift' : ' shift time') + ' · ' + dow(d) + ' ' + fmtDate(d) + '</h3>'
+    + '<div class="row2"><div class="f"><label for="xA">Start</label><input id="xA" type="time" value="' + t[0] + '"></div><div class="f"><label for="xB">End</label><input id="xB" type="time" value="' + t[1] + '"></div></div>'
+    + '<p class="note" style="margin:0">For ' + fmtDate(d) + ' only.' + (w ? ' Normal time: ' + t12(w[0]) + ' – ' + t12(w[1]) + '.' : '') + '</p>'
+    + '<div class="acts">' + (w ? '<button class="ghost" data-dact="reset" type="button" style="margin-right:auto">Use normal time</button>' : (!isNew && !used ? '<button class="ghost" data-dact="del" type="button" style="color:var(--r);margin-right:auto">Remove shift</button>' : ''))
+    + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">' + (isNew ? 'Add shift' : 'Save') + '</button></div>',
+  function (act, box) {
+    if (act === 'del') { delete pl.shifts[team][shift]; return saveDay(r, d, pl, null, 'Shift removed'); }
+    if (act === 'reset') { pl.shifts[team][shift] = w.slice(); return saveDay(r, d, pl, null, 'Normal time back'); }
+    if (act !== 'save') return;
+    var a = box.querySelector('#xA').value, b = box.querySelector('#xB').value;
+    if (!a || !b || a === b) { toast('Pick a start and an end time that differ.'); return false; }
+    pl.shifts[team] = pl.shifts[team] || {};
+    var k = shift; if (isNew) { var n = 1; while (pl.shifts[team]['Day ' + n]) n++; k = 'Day ' + n; }
+    pl.shifts[team][k] = [a, b];
+    return saveDay(r, d, pl, null, 'Time saved for ' + fmtDate(d));
+  });
+}
+function dayDateDialog(r) {
+  var d = S.sunSel.d;
+  dialog('<h3>Change date</h3><div class="f"><label for="xD">Date</label><input id="xD" type="date" min="' + r.from + '" max="' + r.to + '" value="' + d + '"></div>'
+    + '<p class="note" style="margin:0">Use this when the low-staff day moves, e.g. to a holiday. The new date gets this plan; ' + fmtDate(d) + ' goes back to the normal roster.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var nd = box.querySelector('#xD').value; if (!nd || nd === d) return;
+    return saveDay(r, nd, curPlan(r), d, 'Moved to ' + fmtDate(nd));
+  });
+}
+function dayAction(r, a, b) {
+  var d = S.sunSel.d, days = planDays(r);
+  var prev = days.filter(function (x) { return x < d && (r.sundays || {})[x]; }).pop();
+  if (a === 'setup') return saveDay(r, d, freshPlan(r), null, fmtDate(d) + ' set up. Add the people who work.');
+  if (a === 'copyprev' && prev) return saveDay(r, d, JSON.parse(JSON.stringify(r.sundays[prev])), null, 'Copied from ' + fmtDate(prev));
+  if (a === 'date') return dayDateDialog(r);
+  if (a === 'normal') return saveDay(r, d, null, null, fmtDate(d) + ' follows the normal roster');
+  if (a === 'add') return dayPersonDialog(r, null, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'time') return dayTimeShiftDialog(r, b.getAttribute('data-team'), b.getAttribute('data-shift'));
+  if (a === 'newshift') return dayTimeShiftDialog(r, b.getAttribute('data-team'), null);
+  if (a === 'copyall') {
+    var pl = curPlan(r), todo = days.filter(function (x) { return x !== d && new Date(x + 'T00:00:00Z').getUTCDay() === 0 && (isMgr() || x >= S.me.today); });
+    return todo.reduce(function (p, x) { return p.then(function () { return api('/api/rosters/' + r.id + '/day', { method: 'PUT', body: { date: x, plan: pl } }); }); }, Promise.resolve())
+      .then(function () { toast('Used for ' + todo.length + ' more Sunday' + (todo.length === 1 ? '' : 's')); if (r.status === 'closed') loadRows(); return loadRosters(); })
+      .catch(function (e) { toast(e.message); return loadRosters(); });
+  }
 }
 function deleteRosterDialog(r) {
   var draft = r.status === 'draft';
@@ -1266,7 +1400,54 @@ $('tw').addEventListener('click', function (e) {
   var act = b.getAttribute('data-act');
   if (act === 'approve' || act === 'unapprove') approve([{ date: r.date, emp_id: r.emp_id }], act === 'approve');
   if (act === 'hist') showHist(key);
+  if (act === 'daytime') dayTimeDialog(r);
 });
+// after a row is added or its time changes the server reads it: show the rows again once its queue is empty
+function afterRead(msg) {
+  toast(msg); loadRows();
+  var n = 0, poll = function () {
+    api('/api/me').then(function (me) { var sy = me.sync || {}; if (!sy.running && !sy.queued) return loadRows(); if (++n < 60) setTimeout(poll, 5000); }).catch(function () {});
+  };
+  setTimeout(poll, 4000);
+}
+function tlOptions(sel) { return Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === sel ? ' selected' : '') + '>' + esc(TL_NAMES[e]) + '</option>'; }).join(''); }
+function addRowDialog() {
+  var d = S.range && S.range.to && S.range.to <= S.me.today ? S.range.to : S.me.today;
+  var ppl = (S.people || []).map(function (x) { return '<option value="' + esc(x.emp_id) + '">' + esc(x.name) + ' · ' + esc(x.emp_id) + '</option>'; }).join('');
+  dialog('<h3>Add a row</h3><p class="note" style="margin:0">For someone with no row that day, e.g. called in on an off day. If the person already has a row, use Edit next to its shift time instead.</p>'
+    + '<div class="f"><label for="aD">Date</label><input id="aD" type="date" value="' + d + '" max="' + addDays(S.me.today, 1) + '"></div>'
+    + '<div class="f"><label for="aE">Person</label><select id="aE">' + ppl + '</select></div>'
+    + '<div class="row2"><div class="f"><label for="aT">Team</label><select id="aT">' + TEAM_ORDER.map(function (k) { return '<option value="' + k + '">' + TEAMS[k].label + '</option>'; }).join('') + '</select></div>'
+    + '<div class="f"><label for="aL">Shift TL</label><select id="aL">' + tlOptions(S.me.role === 'tl' ? S.me.email : '') + '</select></div></div>'
+    + '<div class="row2"><div class="f"><label for="aS">Start</label><input id="aS" type="time" value="10:00"></div><div class="f"><label for="aF">End</label><input id="aF" type="time" value="19:00"></div></div>'
+    + '<div class="f"><label for="aX">Status</label><select id="aX"><option value="">Automatic (from minutes)</option><option>Week Off</option><option>Holiday</option><option>Full Day</option><option>Half Day</option></select></div>'
+    + '<p class="note" style="margin:0">Week Off or Holiday: every minute worked counts as OT. Work is counted ' + S.me.settings.buffer_before + ' h before the start to ' + S.me.settings.buffer_after + ' h after the end.</p>'
+    + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Add and read</button></div>',
+  function (act, box) {
+    if (act !== 'save') return;
+    var body = { date: box.querySelector('#aD').value, emp_id: box.querySelector('#aE').value, team: box.querySelector('#aT').value, tl_email: box.querySelector('#aL').value,
+      start: box.querySelector('#aS').value, end: box.querySelector('#aF').value, status: box.querySelector('#aX').value || null };
+    if (!body.date || !body.emp_id || !body.start || !body.end || body.start === body.end) { toast('Pick a date, a person and a start and end time that differ.'); return false; }
+    api('/api/row/add', { method: 'POST', body: body }).then(function () { afterRead('Row added. Reading its numbers from Metabase…'); }).catch(function (e) { toast(e.message); });
+  });
+}
+function dayTimeDialog(r) {
+  var p = String(r.shift_time || '').split(' – '), to24 = function (x) { var m = /^(\d+):(\d+) (AM|PM)$/.exec(x || ''); if (!m) return ''; var h = Number(m[1]) % 12 + (m[3] === 'PM' ? 12 : 0); return String(h).padStart(2, '0') + ':' + m[2]; };
+  var a = r.day_start || to24(p[0]), b = r.day_end || to24(p[1]);
+  dialog('<h3>Shift time for ' + fmtDate(r.date) + ' · ' + esc(r.name) + '</h3>'
+    + '<div class="row2"><div class="f"><label for="tA">Start</label><input id="tA" type="time" value="' + a + '"></div><div class="f"><label for="tB">End</label><input id="tB" type="time" value="' + b + '"></div></div>'
+    + '<p class="note" style="margin:0">Only this day changes; the roster stays as it is. The numbers are read again for the new time.</p>'
+    + '<div class="acts">' + (r.manual_add ? '<button class="ghost" data-dact="remove" type="button" style="color:var(--r);margin-right:auto">Remove this row</button>' : r.day_start ? '<button class="ghost" data-dact="reset" type="button" style="margin-right:auto">Back to roster time</button>' : '')
+    + '<button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Save and read</button></div>',
+  function (act, box) {
+    if (act === 'remove') return api('/api/row/remove', { method: 'POST', body: { date: r.date, emp_id: r.emp_id } }).then(function () { toast('Row removed'); loadRows(); }).catch(function (e) { toast(e.message); });
+    if (act !== 'save' && act !== 'reset') return;
+    var body = { date: r.date, emp_id: r.emp_id, start: act === 'reset' ? null : box.querySelector('#tA').value, end: act === 'reset' ? null : box.querySelector('#tB').value };
+    if (act === 'save' && (!body.start || !body.end || body.start === body.end)) { toast('Pick a start and an end time that differ.'); return false; }
+    api('/api/row/day-time', { method: 'POST', body: body }).then(function () { afterRead(act === 'reset' ? 'Back to the roster time. Reading again…' : 'Time saved for this day. Reading again…'); }).catch(function (e) { toast(e.message); });
+  });
+}
+$('addRowBtn').addEventListener('click', function () { if (!S.people || !S.people.length) return loadRosters().then(addRowDialog); addRowDialog(); });
 $('apprSel').addEventListener('click', function () { approve(Array.from(S.sel).map(function (k) { var p = k.split('|'); return { date: p[0], emp_id: p[1] }; }), true); });
 $('syncBtn').addEventListener('click', function () {
   var b = $('syncBtn'), label = '&#8635; Sync';
@@ -1291,6 +1472,9 @@ $('rlist').addEventListener('click', function (e) { var b = e.target.closest('[d
 $('newRoster').addEventListener('click', function () { var r = curRoster(); if (r) datesDialog(r, true); else datesDialog({ from: S.me.today, to: addDays(S.me.today, 27), shifts: {}, people: [] }, true); });
 $('rmain').addEventListener('click', function (e) {
   var r = curRoster(); if (!r) return;
+  var sd = e.target.closest('[data-sday]'); if (sd) { S.sunSel = { r: r.id, d: sd.getAttribute('data-sday') }; return renderRosters(); }
+  var sc = e.target.closest('[data-spid]'); if (sc) { var sp = ((r.sundays || {})[S.sunSel.d] || { people: [] }).people.find(function (x) { return x.emp_id === sc.getAttribute('data-spid'); }); return sp && dayPersonDialog(r, sp.emp_id); }
+  var sa = e.target.closest('[data-sact]'); if (sa) return dayAction(r, sa.getAttribute('data-sact'), sa);
   var chip = e.target.closest('[data-pid]');
   if (chip) { var p = r.people.find(function (x) { return x.emp_id === chip.getAttribute('data-pid'); }); return personDialog(r, p, p.team); }
   var b = e.target.closest('[data-ract]'); if (!b) return;

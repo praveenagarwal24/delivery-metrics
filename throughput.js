@@ -262,6 +262,11 @@ ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS week jsonb;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS overrides jsonb;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS bulk_qc integer NOT NULL DEFAULT 0;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS mins_bulk_qc numeric NOT NULL DEFAULT 0;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS planned_off boolean NOT NULL DEFAULT false;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS day_start text;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS day_end text;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS manual_add boolean NOT NULL DEFAULT false;
+ALTER TABLE throughput.rosters ADD COLUMN IF NOT EXISTS sundays jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -512,28 +517,47 @@ function tlAt(duty, ms) {
 }
 
 // [{ emp_id, name, email, team, shift, start, end, tl_email, roster_id, from, to, label }] for one date, from closed rosters.
+// A roster's day plan (sundays[date]): its own shift times and the people working that day; everyone else in the
+// roster is off that day (planned_off: their row shows Week Off, and any work they still do counts as OT).
+// A row's own time for one day (day_start / day_end, or a row added by hand) beats both.
 async function assignments(db, date, st) {
   const duty = await tlDuty(db, date);
-  const rs = (await db.query("SELECT id, from_date::text AS from_date, to_date::text AS to_date, shifts, team_ranges, people FROM throughput.rosters WHERE status = 'closed' ORDER BY closed_at DESC")).rows;
+  const rs = (await db.query("SELECT id, from_date::text AS from_date, to_date::text AS to_date, shifts, team_ranges, people, sundays FROM throughput.rosters WHERE status = 'closed' ORDER BY closed_at DESC")).rows;
   const people = new Map((await db.query('SELECT emp_id, name, email FROM throughput.people')).rows.map(function (x) { return [x.emp_id, x]; }));
   const out = new Map();
+  function put(r, emp, team, shift, t, tlEmail, extra) {
+    const who = people.get(emp);
+    if (!t || !who) return;
+    const s = toH(t[0]); let e = toH(t[1]); if (e <= s) e += 24;
+    const onDuty = tlAt(duty, istMs(date, e));
+    out.set(emp, Object.assign({
+      emp_id: emp, name: who.name, email: who.email, team: team, shift: shift, roster_id: r ? r.id : null,
+      tl_email: onDuty || tlEmail, tl_source: onDuty ? 'tl-roster' : 'team-roster', planned_off: false,
+      start: s, end: e, label: t12(t[0]) + ' – ' + t12(t[1]),
+      from: istMs(date, s - st.buffer_before), to: istMs(date, e + st.buffer_after), shiftEnd: istMs(date, e)
+    }, extra || {}));
+  }
   rs.forEach(function (r) {
+    const plan = (r.sundays || {})[date];
+    if (plan && date >= r.from_date && date <= r.to_date) {
+      (plan.people || []).forEach(function (p) {
+        if (out.has(p.emp_id)) return;
+        const base = (r.people || []).find(function (x) { return x.emp_id === p.emp_id; });
+        put(r, p.emp_id, p.team, p.shift, ((plan.shifts || {})[p.team] || {})[p.shift], base ? base.tl_email : '', null);
+      });
+    }
     (r.people || []).forEach(function (p) {
       if (out.has(p.emp_id)) return;
       const rg = teamRange(r, p.team);
       if (date < rg[0] || date > rg[1]) return;
-      const t = (r.shifts[p.team] || {})[p.shift];
-      const who = people.get(p.emp_id);
-      if (!t || !who) return;
-      const s = toH(t[0]); let e = toH(t[1]); if (e <= s) e += 24;
-      const onDuty = tlAt(duty, istMs(date, e));
-      out.set(p.emp_id, {
-        emp_id: p.emp_id, name: who.name, email: who.email, team: p.team, shift: p.shift, roster_id: r.id,
-        tl_email: onDuty || p.tl_email, tl_source: onDuty ? 'tl-roster' : 'team-roster',
-        start: s, end: e, label: t12(t[0]) + ' – ' + t12(t[1]),
-        from: istMs(date, s - st.buffer_before), to: istMs(date, e + st.buffer_after), shiftEnd: istMs(date, e)
-      });
+      put(r, p.emp_id, p.team, p.shift, (r.shifts[p.team] || {})[p.shift], p.tl_email, plan ? { planned_off: true } : null);
     });
+  });
+  const own = (await db.query('SELECT emp_id, team, shift, tl_email, day_start, day_end, manual_add, roster_id FROM throughput.daily WHERE work_date = $1 AND day_start IS NOT NULL AND day_end IS NOT NULL', [date])).rows;
+  own.forEach(function (d) {
+    const base = out.get(d.emp_id);
+    put(base ? { id: base.roster_id } : (d.roster_id ? { id: d.roster_id } : null), d.emp_id, d.team || (base && base.team) || 'images', base ? base.shift : (d.shift || 'Added'),
+      [d.day_start, d.day_end], d.tl_email, { tl_email: d.tl_email, tl_source: 'manual', planned_off: base ? base.planned_off : false, day_time: true });
   });
   return Array.from(out.values());
 }
@@ -571,13 +595,13 @@ async function materialize(db, dates, st, who) {
     const asg = await assignments(db, date, st);
     const ids = asg.map(function (a) { return a.emp_id; });
     for (const a of asg) {
-      const v = [date, a.emp_id, a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source];
+      const v = [date, a.emp_id, a.name, a.email, a.team, a.shift, a.label, a.start, a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), a.tl_source, !!a.planned_off];
       const r = await db.query(
-        'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source) ' +
-        'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (work_date, emp_id) DO UPDATE SET name = $3, email = $4, team = $5, shift = $6, shift_time = $7, ' +
+        'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source, planned_off) ' +
+        'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (work_date, emp_id) DO UPDATE SET name = $3, email = $4, team = $5, shift = $6, shift_time = $7, ' +
         "shift_start = $8, tl_email = CASE WHEN throughput.daily.tl_source = 'manual' THEN throughput.daily.tl_email ELSE $9 END, roster_id = $10, window_from = $11, window_to = $12, " +
-        "tl_source = CASE WHEN throughput.daily.tl_source = 'manual' THEN 'manual' ELSE $13 END WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
-        "AND ((throughput.daily.tl_source IS DISTINCT FROM 'manual' AND throughput.daily.tl_email IS DISTINCT FROM $9) OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11) " +
+        "tl_source = CASE WHEN throughput.daily.tl_source = 'manual' THEN 'manual' ELSE $13 END, planned_off = $14 WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
+        "AND ((throughput.daily.tl_source IS DISTINCT FROM 'manual' AND throughput.daily.tl_email IS DISTINCT FROM $9) OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11 OR throughput.daily.planned_off IS DISTINCT FROM $14) " +
         'RETURNING (xmax = 0) AS inserted', v);
       if (r.rows[0]) { if (r.rows[0].inserted) made++; else moved++; }
     }
@@ -718,7 +742,8 @@ async function tick(config, live) {
 function derive(r, st) {
   const actual = r.actual_override != null ? Number(r.actual_override) : (Number(r.actual_mins) || 0), extra = Number(r.extra_mins) || 0;
   const total = actual + extra;
-  const autoStatus = total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
+  // off by the roster's day plan (e.g. a Sunday they are not on): Week Off, so any work that day is OT
+  const autoStatus = r.planned_off ? 'Week Off' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   const status = r.status_override || autoStatus;
   const off = OFF_DAYS.indexOf(status) >= 0;
   const wo = off ? 0 : Math.min(total, st.day_mins);
@@ -735,7 +760,8 @@ function rowOut(r, st) {
     status_override: r.status_override, remarks: r.remarks || '', approved: r.approved, approved_by: r.approved_by, approved_at: r.approved_at,
     l2: !!r.l2, l1_by: r.l1_by, l1_at: r.l1_at, tl_source: r.tl_source, read: r.source === 'sheet' || !!r.synced_at,
     data_changed: r.data_changed, synced_at: r.synced_at, updated_by: r.updated_by, updated_at: r.updated_at,
-    in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now()
+    in_progress: r.source !== 'sheet' && r.window_to && new Date(r.window_to).getTime() > Date.now(),
+    planned_off: !!r.planned_off, manual_add: !!r.manual_add, day_start: r.day_start || null, day_end: r.day_end || null
   };
   const co = r.count_override || {};
   o.count_metabase = {};
@@ -865,6 +891,85 @@ function mount(app, config, deps) {
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'edit')(e); } finally { client.release(); }
   });
 
+  // Read one row's window now (after a row is added or its time changes), when the window has started.
+  async function readRowNow(ctx, date, emp) {
+    const st = await getSettings(ctx.p);
+    await materialize(ctx.p, [date], st, ctx.email);
+    const a = (await assignments(ctx.p, date, st)).find(function (x) { return x.emp_id === emp; });
+    if (a && live.configured(config) && a.from <= Date.now()) enqueue(config, live, { dates: [date], only: new Set([a.from + '-' + a.to]), who: ctx.email, why: 'row time' });
+  }
+
+  // Add a row for someone with no row that day (e.g. called in on an off day): person, team, time, Shift TL, status.
+  app.post(BASE + '/api/row/add', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    const b = req.body || {};
+    const date = String(b.date || ''), emp = String(b.emp_id || '').trim(), team = String(b.team || ''), tl = String(b.tl_email || '').trim().toLowerCase();
+    if (!DATE_RE.test(date) || !emp) return res.status(400).json({ error: 'Pick a date and a person.' });
+    if (TEAMS.indexOf(team) < 0) return res.status(400).json({ error: 'Pick a team.' });
+    if (!TIME_RE.test(String(b.start || '')) || !TIME_RE.test(String(b.end || '')) || b.start === b.end) return res.status(400).json({ error: 'Start and end must be HH:MM and different.' });
+    if (!ROLES.has(tl)) return res.status(400).json({ error: 'Pick a Shift TL.' });
+    const status = b.status ? String(b.status) : null;
+    if (status && STATUSES.indexOf(status) < 0) return res.status(400).json({ error: 'Unknown status ' + status });
+    try {
+      const st = await getSettings(ctx.p);
+      if (date < st.auto_from) return res.status(400).json({ error: 'Days before ' + st.auto_from + ' come from the old sheet.' });
+      if (date > addDays(todayIst(), 1)) return res.status(400).json({ error: 'Add rows up to tomorrow only.' });
+      const who = (await ctx.p.query('SELECT emp_id, name, email FROM throughput.people WHERE emp_id = $1', [emp])).rows[0];
+      if (!who) return res.status(404).json({ error: 'Person ' + emp + ' not found.' });
+      const s = toH(b.start); let e = toH(b.end); if (e <= s) e += 24;
+      const r = await ctx.p.query(
+        "INSERT INTO throughput.daily (work_date, emp_id, source, name, email, team, shift, shift_time, shift_start, tl_email, tl_source, window_from, window_to, day_start, day_end, manual_add, status_override, updated_by, updated_at) " +
+        "VALUES ($1,$2,'auto',$3,$4,$5,'Added',$6,$7,$8,'manual',$9,$10,$11,$12,true,$13,$14,now()) ON CONFLICT (work_date, emp_id) DO NOTHING",
+        [date, emp, who.name, who.email, team, t12(b.start) + ' – ' + t12(b.end), s, tl, new Date(istMs(date, s - st.buffer_before)), new Date(istMs(date, e + st.buffer_after)), b.start, b.end, status, ctx.email]);
+      if (!r.rowCount) return res.status(409).json({ error: who.name + ' already has a row on ' + date + '. Change that row\u2019s shift time for the day instead.' });
+      await audit(ctx.p, ctx.email, date, emp, 'row added', { team: team, start: b.start, end: b.end, tl: tl, status: status });
+      await readRowNow(ctx, date, emp);
+      const row = (await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp])).rows[0];
+      res.json({ ok: true, row: rowOut(row, st) });
+    } catch (e) { fail(res, 'row add')(e); }
+  });
+
+  // One row's shift time for that day only (the roster stays); start/end null goes back to the roster's time.
+  app.post(BASE + '/api/row/day-time', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    const b = req.body || {};
+    const date = String(b.date || ''), emp = String(b.emp_id || '').trim();
+    const reset = b.start == null && b.end == null;
+    if (!DATE_RE.test(date) || !emp) return res.status(400).json({ error: 'date and emp_id are required.' });
+    if (!reset && (!TIME_RE.test(String(b.start || '')) || !TIME_RE.test(String(b.end || '')) || b.start === b.end)) return res.status(400).json({ error: 'Start and end must be HH:MM and different.' });
+    try {
+      const cur = (await ctx.p.query('SELECT * FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp])).rows[0];
+      if (!cur) return res.status(404).json({ error: 'Row not found.' });
+      if (cur.source === 'sheet') return res.status(400).json({ error: 'Rows from the old sheet have no shift window.' });
+      if (cur.approved || cur.l2) return res.status(403).json({ error: 'This day is approved or with the manager. Take the approval back first.' });
+      if (!mayEdit(ctx, cur)) return res.status(403).json({ error: 'You cannot change this row.' });
+      if (reset && cur.manual_add) return res.status(400).json({ error: 'This row was added by hand and has no roster time. Remove the row instead.' });
+      await ctx.p.query('UPDATE throughput.daily SET day_start = $3, day_end = $4, updated_by = $5, updated_at = now() WHERE work_date = $1 AND emp_id = $2',
+        [date, emp, reset ? null : b.start, reset ? null : b.end, ctx.email]);
+      // back to the roster: let the roster set the TL again
+      if (reset && cur.tl_source === 'manual' && cur.day_start) await ctx.p.query("UPDATE throughput.daily SET tl_source = NULL WHERE work_date = $1 AND emp_id = $2", [date, emp]);
+      await audit(ctx.p, ctx.email, date, emp, reset ? 'day time removed' : 'day time', { from: cur.day_start ? [cur.day_start, cur.day_end] : cur.shift_time, to: reset ? null : [b.start, b.end] });
+      await readRowNow(ctx, date, emp);
+      const st = await getSettings(ctx.p);
+      const row = (await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [date, emp])).rows[0];
+      res.json({ ok: true, row: rowOut(row, st) });
+    } catch (e) { fail(res, 'day time')(e); }
+  });
+
+  // Remove a row that was added by hand (not approved yet).
+  app.post(BASE + '/api/row/remove', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    const b = req.body || {};
+    try {
+      const cur = (await ctx.p.query('SELECT * FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [String(b.date || ''), String(b.emp_id || '')])).rows[0];
+      if (!cur || !cur.manual_add) return res.status(404).json({ error: 'Only rows added by hand can be removed.' });
+      if ((cur.approved || cur.l2) && !isMgr(ctx.role)) return res.status(403).json({ error: 'This day is approved. Only a manager can remove it.' });
+      await ctx.p.query('DELETE FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 AND manual_add', [b.date, b.emp_id]);
+      await audit(ctx.p, ctx.email, b.date, b.emp_id, 'row removed', { team: cur.team, time: cur.shift_time });
+      res.json({ ok: true });
+    } catch (e) { fail(res, 'row remove')(e); }
+  });
+
   // Approve rows [{date, emp_id}] (TL: own team; manager: anyone). A TL's approval of a row whose remarks tag
   // someone goes to L2 for a manager. Taking an approval (or L2) back: managers only.
   app.post(BASE + '/api/approve', json, async function (req, res) {
@@ -970,7 +1075,7 @@ function mount(app, config, deps) {
   function rosterOut(r, ctx) {
     const x = rosterRow(r);
     // Everyone with access sees the whole roster: the Shift TL of a day comes from the TL roster, not from this list.
-    return { id: String(x.id), from: x.from_date, to: x.to_date, status: x.status, shifts: x.shifts || {}, team_ranges: x.team_ranges, people: x.people || [],
+    return { id: String(x.id), from: x.from_date, to: x.to_date, status: x.status, shifts: x.shifts || {}, team_ranges: x.team_ranges, people: x.people || [], sundays: x.sundays || {},
       closed_by: x.closed_by, closed_at: x.closed_at, updated_by: x.updated_by, updated_at: x.updated_at };
   }
 
@@ -1041,8 +1146,12 @@ function mount(app, config, deps) {
           if (clash) { await client.query('ROLLBACK'); return res.status(409).json({ error: clash }); }
           await client.query('UPDATE throughput.rosters SET to_date = $2, team_ranges = $3, updated_by = $4, updated_at = now() WHERE id = $1',
             [old.id, addDays(from, -1), JSON.stringify(clipRanges(old.team_ranges, oldFrom, addDays(from, -1))), ctx.email]);
-          const ins = await client.query("INSERT INTO throughput.rosters (from_date, to_date, status, shifts, team_ranges, people, created_by, updated_by, closed_by, closed_at) VALUES ($1,$2,'closed',$3,$4,$5,$6,$6,$6, now()) RETURNING id",
-            [from, b.to, JSON.stringify(shifts), JSON.stringify(next.team_ranges), JSON.stringify(people), ctx.email]);
+          // day plans (Sundays) on or after the split go with the new roster
+          const plans = old.sundays || {}, keep = {}, moveOn = {};
+          Object.keys(plans).forEach(function (d) { if (d >= from) moveOn[d] = plans[d]; else keep[d] = plans[d]; });
+          await client.query('UPDATE throughput.rosters SET sundays = $2 WHERE id = $1', [old.id, JSON.stringify(keep)]);
+          const ins = await client.query("INSERT INTO throughput.rosters (from_date, to_date, status, shifts, team_ranges, people, sundays, created_by, updated_by, closed_by, closed_at) VALUES ($1,$2,'closed',$3,$4,$5,$7,$6,$6,$6, now()) RETURNING id",
+            [from, b.to, JSON.stringify(shifts), JSON.stringify(next.team_ranges), JSON.stringify(people), ctx.email, JSON.stringify(moveOn)]);
           await audit(client, ctx.email, null, null, 'roster change from ' + from, { old: old.id, new: ins.rows[0].id, to: b.to, people: people.length });
           await client.query('COMMIT');
           const st = await getSettings(ctx.p);
@@ -1070,6 +1179,67 @@ function mount(app, config, deps) {
       await client.query('COMMIT');
       res.json({ ok: true });
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'roster put')(e); } finally { client.release(); }
+  });
+
+  // A roster's day plan (Sundays, or another low-staff day): its own shift times and who works; everyone else in the
+  // roster is off that day. Body { date, plan: { shifts, people } | null (back to the normal roster), from_date (move) }.
+  // TLs change today on; managers/admin any day.
+  app.put(BASE + '/api/rosters/:id/day', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    const b = req.body || {};
+    const date = String(b.date || ''), moveFrom = b.from_date ? String(b.from_date) : null;
+    if (!DATE_RE.test(date) || (moveFrom && !DATE_RE.test(moveFrom))) return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
+    const t = todayIst();
+    if (!isMgr(ctx.role) && (date < t || (moveFrom && moveFrom < t))) return res.status(403).json({ error: 'Only a manager or admin can change a day before today.' });
+    let plan = null;
+    if (b.plan) {
+      const shifts = {};
+      for (const tm of Object.keys(b.plan.shifts || {})) {
+        if (TEAMS.indexOf(tm) < 0) return res.status(400).json({ error: 'Unknown team ' + tm });
+        shifts[tm] = {};
+        for (const sk of Object.keys(b.plan.shifts[tm] || {})) {
+          const v = b.plan.shifts[tm][sk];
+          if (!Array.isArray(v) || !TIME_RE.test(v[0]) || !TIME_RE.test(v[1]) || v[0] === v[1]) return res.status(400).json({ error: 'Shift times must be HH:MM, start and end different.' });
+          shifts[tm][String(sk).slice(0, 20)] = [v[0], v[1]];
+        }
+      }
+      const seen = new Set(), ppl = [];
+      for (const p of (Array.isArray(b.plan.people) ? b.plan.people : [])) {
+        const e = { emp_id: String(p.emp_id || '').trim(), team: String(p.team || ''), shift: String(p.shift || '') };
+        if (!(shifts[e.team] || {})[e.shift]) return res.status(400).json({ error: e.emp_id + ': pick a shift of that team.' });
+        if (seen.has(e.emp_id)) return res.status(400).json({ error: e.emp_id + ' is on this day twice.' });
+        seen.add(e.emp_id); ppl.push(e);
+      }
+      plan = { shifts: shifts, people: ppl };
+    }
+    const client = await ctx.p.connect();
+    try {
+      await client.query('BEGIN');
+      const r = (await client.query('SELECT id, status, from_date::text AS f, to_date::text AS t, sundays FROM throughput.rosters WHERE id = $1 FOR UPDATE', [Number(req.params.id)])).rows[0];
+      if (!r) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Roster not found.' }); }
+      if (date < r.f || date > r.t) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Pick a date inside this roster (' + r.f + ' – ' + r.t + ').' }); }
+      const plans = Object.assign({}, r.sundays || {});
+      if (plan) {
+        const known = new Set((await client.query('SELECT emp_id FROM throughput.people')).rows.map(function (x) { return x.emp_id; }));
+        const bad = plan.people.filter(function (p) { return !known.has(p.emp_id); });
+        if (bad.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Unknown person ' + bad[0].emp_id }); }
+      }
+      if (moveFrom && moveFrom !== date) {
+        if (plans[date]) { await client.query('ROLLBACK'); return res.status(409).json({ error: date + ' already has its own plan. Change that day instead.' }); }
+        delete plans[moveFrom];
+      }
+      if (plan) plans[date] = plan; else delete plans[date];
+      await client.query('UPDATE throughput.rosters SET sundays = $2, updated_by = $3, updated_at = now() WHERE id = $1', [r.id, JSON.stringify(plans), ctx.email]);
+      await audit(client, ctx.email, date, null, plan ? 'day plan' : 'day plan removed', { roster: r.id, from_date: moveFrom, people: plan ? plan.people.length : null });
+      await client.query('COMMIT');
+      let rows = null;
+      if (r.status === 'closed') {
+        const st = await getSettings(ctx.p);
+        rows = await materialize(ctx.p, moveFrom && moveFrom !== date ? [moveFrom, date] : [date], st, ctx.email);
+        if (live.configured(config) && date <= t) enqueue(config, live, { dates: [date], who: ctx.email, why: 'day plan' });
+      }
+      res.json({ ok: true, rows: rows });
+    } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'day plan')(e); } finally { client.release(); }
   });
 
   // Close (TL / manager): from then on its days are read with it. Two closed rosters may not cover one team's day twice.
