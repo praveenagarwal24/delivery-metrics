@@ -690,16 +690,21 @@ function csv() {
 // A day shows here from the day after it, until every row of it in your team is approved.
 function loadPending() {
   api('/api/pending').then(function (j) {
-    S.pend = j.days || []; S.kpend = j.keka || [];
-    var pTot = S.pend.reduce(function (s, d) { return s + d.count; }, 0), kTot = S.kpend.reduce(function (s, d) { return s + d.count; }, 0), tot = pTot + kTot;
+    S.pend = j.days || []; S.kpend = j.keka || []; S.tagged = j.tagged || [];
+    var pTot = S.pend.reduce(function (s, d) { return s + d.count; }, 0), kTot = S.kpend.reduce(function (s, d) { return s + d.count; }, 0), tTot = S.tagged.length, tot = pTot + kTot + tTot;
     $('bellw').hidden = false; $('npanel').hidden = true;
     $('bellN').hidden = !tot; $('bellN').textContent = tot > 99 ? '99+' : tot;
-    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Days not approved yet (all teams)' : 'Days your team has not approved') + '<span class="hc">' + pTot + ' rows</span></h4>'
+    $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Waiting for your approval (L2)' : 'Days your team has not approved') + '<span class="hc">' + pTot + ' rows</span></h4>'
       + (S.pend.length ? S.pend.map(function (d) {
-        return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '') + '</span>'
+        return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + (isMgr() ? d.count + ' at L2' : d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '')) + '</span>'
           + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
-      }).join('') : '<div class="nempty">All caught up. Every finished day is approved.</div>')
-      + '<h4>' + (isMgr() ? 'Status does not match Keka (all)' : 'Your people: status does not match Keka') + '<span class="hc">' + kTot + ' rows</span></h4>'
+      }).join('') : '<div class="nempty">' + (isMgr() ? 'Nothing waiting for a manager.' : 'All caught up. Every finished day is approved.') + '</div>')
+      + '<h4>You are tagged<span class="hc">' + tTot + ' rows</span></h4>'
+      + (S.tagged.length ? S.tagged.map(function (t) {
+        return '<button type="button" class="nitem" data-tg="' + t.date + '" data-tn="' + esc(t.name) + '"><b>' + fmtDate(t.date) + ' ' + dow(t.date) + ' · ' + esc(t.name) + '</b><span class="nc">' + (t.l2 ? 'L2' : 'pending') + ' · Shift TL ' + esc(tlName(t.tl_email)) + '</span>'
+          + '<span class="nt" title="' + esc(t.remarks) + '">' + esc(t.remarks) + '</span></button>';
+      }).join('') : '<div class="nempty">No remarks tag you.</div>')
+      + '<h4>Your people: status does not match Keka<span class="hc">' + kTot + ' rows</span></h4>'
       + (S.kpend.length ? S.kpend.map(function (d) {
         return '<button type="button" class="nitem nk" data-kd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">⚠ ' + d.count + ' not matching</span>'
           + '<span class="nt" title="' + esc(d.names.join(', ')) + '">' + esc(d.names.join(', ')) + (d.count > d.names.length ? ' …' : '') + '</span></button>';
@@ -716,9 +721,16 @@ $('npanel').addEventListener('click', function (e) {
     $('from').value = kd; $('to').value = kd; $('fAppr').value = ''; $('fKeka').value = 'mismatch'; S.kpi = '';
     $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows(); return;
   }
+  var tg = e.target.closest('[data-tg]');
+  if (tg) {
+    var td = tg.getAttribute('data-tg');
+    $('from').value = td; $('to').value = td; $('fAppr').value = ''; $('fKeka').value = ''; S.kpi = '';
+    $('q').value = tg.getAttribute('data-tn'); S.q = $('q').value;
+    $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows(); return;
+  }
   var b = e.target.closest('[data-pd]'); if (!b) return;
   var d = b.getAttribute('data-pd');
-  $('from').value = d; $('to').value = d; $('fAppr').value = 'pending'; S.kpi = '';
+  $('from').value = d; $('to').value = d; $('fAppr').value = isMgr() ? 'l2' : 'pending'; S.kpi = '';
   $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows();
 });
 

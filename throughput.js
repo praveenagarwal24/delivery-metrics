@@ -1013,20 +1013,27 @@ function mount(app, config, deps) {
   // Days with rows not approved yet, shown from the day after (the bell). TL: own team, L2 rows included
   // (a day stays pending for the TL until the manager approves it).
   // Also: days in the last 14 whose status does not match Keka, for the person's reporting manager (or, with no
-  // manager set, the day's Shift TL); managers/admin see all.
+  // manager set, the day's Shift TL).
   app.get(BASE + '/api/pending', async function (req, res) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
     const today = todayIst();
+    // Each person gets only what is theirs to act on. Manager: days at L2 (waiting for a manager's approval).
+    // TL: their own Shift TL days not approved yet. Both: rows not approved yet whose remarks tag them (@first.last),
+    // and Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
     const args = [today];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
-    if (!isMgr(ctx.role)) { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
+    if (isMgr(ctx.role)) where += ' AND l2';
+    else { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
+    const tagRe = '(^|[[:space:](,])@' + ctx.email.split('@')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9_.-]|[.]($|[^A-Za-z0-9_-]))';   // a full stop after the name still counts
     try {
       const r = await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
         ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args);
+      const tagged = (await ctx.p.query("SELECT work_date::text AS date, emp_id, name, tl_email, remarks, l2, updated_by FROM throughput.daily WHERE source = 'auto' AND NOT approved AND work_date >= $1::date AND remarks ~* $2 ORDER BY work_date DESC, name LIMIT 100",
+        [addDays(today, -30), tagRe])).rows;
       const st = await getSettings(ctx.p), from = addDays(today, -13);
       const rows = (await ctx.p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND synced_at IS NOT NULL AND work_date BETWEEN $1::date AND $2::date", [from, today])).rows
-        .filter(function (x) { const m = MANAGERS.get(x.emp_id); return isMgr(ctx.role) || m === ctx.email || (!m && String(x.tl_email || '').toLowerCase() === ctx.email); });
+        .filter(function (x) { const m = MANAGERS.get(x.emp_id); return m === ctx.email || (!m && String(x.tl_email || '').toLowerCase() === ctx.email); });
       const kk = await kekaCodes(config, from, today, Array.from(new Set(rows.map(function (x) { return x.emp_id; }))));
       const kd = {};
       rows.forEach(function (x) {
@@ -1037,6 +1044,7 @@ function mount(app, config, deps) {
       });
       res.json({
         days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }),
+        tagged: tagged.map(function (x) { return { date: x.date, emp_id: x.emp_id, name: x.name, tl_email: x.tl_email, remarks: x.remarks, l2: x.l2, by: x.updated_by }; }),
         keka: Object.keys(kd).sort().reverse().map(function (k) { return kd[k]; })
       });
     } catch (e) { fail(res, 'pending')(e); }
