@@ -297,7 +297,7 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       var status;
       if (rec.dayType === 1) {
         // Non-working day: holiday or weekly off
-        if (hasIn) status = isHol ? 'HOH' : 'WOW';
+        if (hasIn) status = isHol ? 'WOH' : 'WOW';
         else if (leaveCode) status = leaveCode;
         else status = isHol ? 'H' : 'WO';
       } else {
