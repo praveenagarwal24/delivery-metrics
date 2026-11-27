@@ -25,6 +25,7 @@ COPY --from=builder /app/keka_ingest.js ./keka_ingest.js
 COPY --from=builder /app/live.js ./live.js
 COPY --from=builder /app/dm360.js ./dm360.js
 COPY --from=builder /app/efficiency.js ./efficiency.js
+COPY --from=builder /app/efficiency_targets.js ./efficiency_targets.js
 COPY --from=builder /app/images_detail.js ./images_detail.js
 COPY --from=builder /app/production.js ./production.js
 COPY --from=builder /app/throughput.js ./throughput.js

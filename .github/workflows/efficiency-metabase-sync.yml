@@ -1,0 +1,40 @@
+# Copies the Efficiency targets (set by admins on delivery-metrics.spyne.ai/production-efficiency-userwise -> Targets)
+# into Metabase cards 6480 / 6457 / 6450 / 6454 / 9258, so TLs on Metabase see the same numbers as the dashboard.
+# See tools/sync_efficiency_metabase.js. Secrets (repo Settings -> Secrets and variables -> Actions):
+#   MB_USER, MB_PASSWORD     Metabase login allowed to edit those cards (a service account, not a person)
+#   EFFICIENCY_SYNC_TOKEN    same value as APP_SECRETS.EFFICIENCY_SYNC_TOKEN in the app
+#   SLACK_WEBHOOK_URL        optional: where "copied" / "needs a person" lines are posted
+name: efficiency-metabase-sync
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report only, change nothing'
+        type: boolean
+        default: false
+concurrency:
+  group: efficiency-metabase-sync
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: aws-prod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Sync targets into Metabase
+        env:
+          MB_USER: ${{ secrets.MB_USER }}
+          MB_PASSWORD: ${{ secrets.MB_PASSWORD }}
+          SYNC_TOKEN: ${{ secrets.EFFICIENCY_SYNC_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: node tools/sync_efficiency_metabase.js

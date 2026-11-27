@@ -401,6 +401,8 @@ guidelines.mountPublic(app, config);
 
 // Keka attendance ingest (POST /api/keka-ingest): bearer-token check of its own, no session (keka_ingest.js)
 kekaIngest.mountPublic(app, config);
+// Efficiency targets for the Metabase sync job (GET /production-efficiency-userwise/api/targets-sync, X-Sync-Token)
+efficiency.mountPublic(app, config);
 
 // VIN Migration (/vin-migration): anyone with a Spyne console login, via Google; its own sign-in (vinmig.js)
 vinmig.mount(app, config);

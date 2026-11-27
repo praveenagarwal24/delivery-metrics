@@ -10,9 +10,15 @@
 // sql/production/cards.json) for ALL users over the last 3 UTC days, with final = 1 like Metabase, ONE card at a time,
 // at most once per 30 min and only when someone opens the page. Each user then gets their own rows (exact email match
 // on each card's person column). Measured: ~14.7 GB read / ~2.5 s per refresh in total, every card < 10 GB.
+//
+// Targets (since 2026-11-28): the target numbers in the SQL are slots filled from the admin "Targets" panel on this page
+// (efficiency_targets.js, RDS throughput.efficiency_targets, each change effective from a date). The same numbers are
+// copied into the Metabase cards by tools/sync_efficiency_metabase.js (GitHub Action, every 15 min), so the dashboard is
+// the master copy: change targets here, not in Metabase.
 const path = require('path');
 const fs = require('fs');
 const live = require('./live');
+const targets = require('./efficiency_targets');
 
 const BASE = '/production-efficiency-userwise';
 const PAGE = path.join(__dirname, 'public', 'production-efficiency-userwise', 'index.html');
@@ -43,15 +49,19 @@ function istIso(v) {
   return m ? m[1] + 'T' + m[2] + '+05:30' : v;
 }
 
-let cache = { at: 0, byCard: null, errors: null, inflight: null };
+let cache = { at: 0, byCard: null, errors: null, inflight: null, ver: null };
 
+// Target numbers in the SQL are slots filled from the admin targets (efficiency_targets.js); a saved change makes
+// the next page view re-run the cards, without waiting for the 30-min refresh.
 async function refresh(config) {
+  const t = await targets.load(config);
+  const ver = targets.versionOf(t.rows);
   const now = new Date();
   const start = new Date(now.getTime() - 2 * 86400000);           // last 3 UTC days (covers 48 h)
   const end = new Date(now.getTime() + 86400000);                  // exclusive
   const byCard = {}, errors = {};
   for (const c of CARDS) {                                          // one at a time (ClickHouse rules)
-    const sql = SQL[c.key].split('1999-01-01 00:00:00.000').join(ymd(start) + ' 00:00:00.000')
+    const sql = targets.render(SQL[c.key], t.rows).split('1999-01-01 00:00:00.000').join(ymd(start) + ' 00:00:00.000')
                           .split('1999-01-03 00:00:00.000').join(ymd(end) + ' 00:00:00.000');
     const by = {};
     try {
@@ -72,11 +82,12 @@ async function refresh(config) {
     }
     byCard[c.key] = by;
   }
-  cache = { at: Date.now(), byCard: byCard, errors: errors, inflight: null };
+  cache = { at: Date.now(), byCard: byCard, errors: errors, inflight: null, ver: ver };
 }
 
 async function dataFor(config, email) {
-  if (!cache.byCard || Date.now() - cache.at > REFRESH_MS) {
+  const t = await targets.load(config);
+  if (!cache.byCard || Date.now() - cache.at > REFRESH_MS || cache.ver !== targets.versionOf(t.rows)) {
     if (!cache.inflight) cache.inflight = refresh(config).catch(function (e) { cache.inflight = null; throw e; });
     await cache.inflight;
   }
@@ -110,6 +121,29 @@ function mountPrivate(app, config) {
     res.set('Cache-Control', 'no-store').json({ email: u.email || '', picture: u.picture || '', isAdmin: isAdmin(u.email) });
   });
 
+  // Targets (admins): read all entries + the catalog, add an entry (a new value from a date), undo an entry.
+  app.get(BASE + '/api/targets', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const email = req.session && req.session.user && req.session.user.email;
+    if (!isAdmin(email)) return res.status(403).json({ error: 'Only admins can see targets.' });
+    const t = await targets.load(config, true);
+    res.json({ catalog: targets.CATALOG, rows: t.rows, stored: t.stored, error: t.error, version: targets.versionOf(t.rows) });
+  });
+  app.post(BASE + '/api/targets', require('express').json(), async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const email = req.session && req.session.user && req.session.user.email;
+    if (!isAdmin(email)) return res.status(403).json({ error: 'Only admins can change targets.' });
+    try { res.json({ ok: true, id: await targets.add(config, req.body || {}, email) }); }
+    catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the target.' }); if (!e.status) console.error('[efficiency-targets] save failed:', e.message); }
+  });
+  app.delete(BASE + '/api/targets/:id', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const email = req.session && req.session.user && req.session.user.email;
+    if (!isAdmin(email)) return res.status(403).json({ error: 'Only admins can change targets.' });
+    try { await targets.remove(config, req.params.id, email); res.json({ ok: true }); }
+    catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not remove the entry.' }); }
+  });
+
   app.get(BASE + '/api/data', async function (req, res) {
     res.set('Cache-Control', 'no-store');
     const email = req.session && req.session.user && req.session.user.email;
@@ -133,4 +167,20 @@ function mountPrivate(app, config) {
   });
 }
 
-module.exports = { BASE, matches, mountPrivate };
+// Token route for the Metabase sync job (tools/sync_efficiency_metabase.js, GitHub Action): no session, mounted
+// before the sign-in gate. Header X-Sync-Token must equal APP_SECRETS.EFFICIENCY_SYNC_TOKEN (unset = route off).
+function mountPublic(app, config) {
+  app.get(BASE + '/api/targets-sync', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const want = String(config.EFFICIENCY_SYNC_TOKEN || '');
+    const got = String(req.get('x-sync-token') || '');
+    if (!want || want.length < 20 || got.length !== want.length || !require('crypto').timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    const t = await targets.load(config, true);
+    if (!t.stored) return res.status(503).json({ error: 'targets store not available: ' + t.error });
+    res.json({ version: targets.versionOf(t.rows), rows: t.rows.map(function (r) { return { id: r.id, key: r.key, scope: r.scope, value: r.value, effective_from: r.effective_from }; }) });
+  });
+}
+
+module.exports = { BASE, matches, mountPrivate, mountPublic };
