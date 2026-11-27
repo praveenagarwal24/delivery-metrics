@@ -51,7 +51,7 @@ button[disabled]{opacity:.5;cursor:not-allowed}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .toolbar .sp{flex:1}
 .toolbar .upd{font-size:12.5px;color:var(--mut)}
-.drw{position:relative}
+.drw{position:relative;z-index:46}   /* its pop-up opens over the filters bar (z 40) */
 .drbtn{display:inline-flex;align-items:center;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;padding:8px 12px;min-height:40px}
 .drbtn svg{width:17px;height:17px;color:var(--acc)}
 .drbtn .drsub{color:var(--mut);font-weight:500;font-size:13px}
