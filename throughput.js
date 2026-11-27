@@ -56,7 +56,6 @@ const { Pool } = require('pg');
 
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
-const OFF_DAYS = ['Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
 const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10 };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
@@ -518,7 +517,7 @@ function tlAt(duty, ms) {
 
 // [{ emp_id, name, email, team, shift, start, end, tl_email, roster_id, from, to, label }] for one date, from closed rosters.
 // A roster's day plan (sundays[date]): its own shift times and the people working that day; everyone else in the
-// roster is off that day (planned_off: their row shows Week Off, and any work they still do counts as OT).
+// roster is off that day (planned_off: their row shows Week Off).
 // A row's own time for one day (day_start / day_end, or a row added by hand) beats both.
 async function assignments(db, date, st) {
   const duty = await tlDuty(db, date);
@@ -742,12 +741,12 @@ async function tick(config, live) {
 function derive(r, st) {
   const actual = r.actual_override != null ? Number(r.actual_override) : (Number(r.actual_mins) || 0), extra = Number(r.extra_mins) || 0;
   const total = actual + extra;
-  // off by the roster's day plan (e.g. a Sunday they are not on): Week Off, so any work that day is OT
+  // off by the roster's day plan (e.g. a Sunday they are not on): Week Off
   const autoStatus = r.planned_off ? 'Week Off' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   const status = r.status_override || autoStatus;
-  const off = OFF_DAYS.indexOf(status) >= 0;
-  const wo = off ? 0 : Math.min(total, st.day_mins);
-  const ot = r.ot_override != null ? Number(r.ot_override) : (off ? total : Math.max(0, total - st.day_mins));
+  // OT is typed in by hand only (ot_override); every minute worked stays in Total w/o OT
+  const wo = total;
+  const ot = r.ot_override != null ? Number(r.ot_override) : 0;
   return { status_auto: autoStatus, status: status, wo_ot_mins: r1(wo), ot_mins: r1(ot), ot_days: Math.round(ot / st.day_mins * 10) / 10, final_mins: r1(wo + ot) };
 }
 

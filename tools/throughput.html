@@ -337,7 +337,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
         <div class="f"><label for="sHalf">Half Day from (minutes)</label><input id="sHalf" type="number" min="0"></div>
       </div>
       <div class="row2">
-        <div class="f"><label for="sDay">Working day (minutes, OT starts after)</label><input id="sDay" type="number" min="0"></div>
+        <div class="f"><label for="sDay">Working day (minutes; OT in days = OT minutes ÷ this)</label><input id="sDay" type="number" min="0"></div>
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
@@ -434,9 +434,9 @@ function derive(r) {
   var total = (r.actual_mins || 0) + (r.extra_mins || 0);
   var auto = r.planned_off ? 'Week Off' : r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   var status = r.status_override || auto;
-  var off = status === 'Holiday' || status === 'Week Off';
-  var wo = off ? 0 : Math.min(total, st.day_mins);
-  var ot = r.ot_override != null ? r.ot_override : (off ? total : Math.max(0, total - st.day_mins));
+  // OT is typed in by hand only; every minute worked stays in Total w/o OT (500 worked = 500, not 480 + 20 OT)
+  var wo = total;
+  var ot = r.ot_override != null ? r.ot_override : 0;
   r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
   return r;
 }
@@ -593,7 +593,7 @@ function render() {
       + '<td class="fz">' + (canEdit(r) ? '<select class="cell-sel" style="font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--bg)" data-f="tl_email" aria-label="Shift TL">' + Object.keys(TL_NAMES).map(function (e) { return '<option value="' + e + '"' + (e === r.tl_email ? ' selected' : '') + '>' + TL_NAMES[e] + '</option>'; }).join('') + (TL_NAMES[r.tl_email] ? '' : '<option selected>' + esc(r.tl_email || '') + '</option>') + '</select>' : esc(tlName(r.tl_email))) + (r.tl_source === 'team-roster' ? '<div class="mut" style="font-size:11px" title="No TL on duty in the TL roster when this shift ends">no TL on duty</div>' : r.tl_source === 'manual' ? '<div class="mut" style="font-size:11px" title="Shift TL picked on this page; the roster does not change it">changed by hand</div>' : '') + '</td><td class="fz last k"' + (r.manager_email ? ' title="Reports to ' + esc(tlName(r.manager_email)) + '"' : '') + '>' + esc(r.name)
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '')
       + (r.manual_add ? ' <span class="tag add" title="Added on the Daily log, not from the roster">Added by hand</span>' : r.day_start ? ' <span class="tag dt" title="Shift time changed for this day only">Time for this day</span>' : '')
-      + (r.planned_off ? ' <span class="tag" title="Not on this day\u2019s plan in the roster (e.g. a Sunday): Week Off, any work counts as OT">Off day</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
+      + (r.planned_off ? ' <span class="tag" title="Not on this day\u2019s plan in the roster (e.g. a Sunday): Week Off">Off day</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck class="n'); }).join('') + '<td data-wdx>⋯</td>';
     function cnt1(k) { return [k].map(function (k) {
           // the count itself in the box (a manager's correction, else Metabase's); clearing it goes back to Metabase
@@ -606,7 +606,7 @@ function render() {
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
       + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
-      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + n1(r.ot_mins) + '" aria-label="OT minutes" title="Leave empty to use the automatic OT (total above ' + S.me.settings.day_mins + ' min)"></td>' : num(r.ot_mins, 1))
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="0" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = no OT."></td>' : num(r.ot_mins, 1))
       + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
       + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
@@ -792,7 +792,7 @@ function sundaysHtml(r, can) {
   var days = planDays(r); if (!days.length) return '';
   if (!S.sunSel || S.sunSel.r !== r.id || days.indexOf(S.sunSel.d) < 0) S.sunSel = { r: r.id, d: days.find(function (x) { return x >= S.me.today; }) || days[0] };
   var cur = S.sunSel.d, pl = (r.sundays || {})[cur], ed = can && (isMgr() || cur >= S.me.today);
-  var h = '<section class="sun"><header><b>Sundays</b><span class="mut" style="font-size:12.5px">On a day with its own plan only the people on it work, at its times; everyone else in the roster is Week Off (any work they do counts as OT). A day without a plan follows the normal roster.</span></header>'
+  var h = '<section class="sun"><header><b>Sundays</b><span class="mut" style="font-size:12.5px">On a day with its own plan only the people on it work, at its times; everyone else in the roster is Week Off. A day without a plan follows the normal roster.</span></header>'
     + '<div class="sdays" role="tablist" aria-label="Days with their own plan">' + days.map(function (d) {
       var p = (r.sundays || {})[d];
       return '<button type="button" role="tab" aria-selected="' + (d === cur) + '" class="sday' + (d === cur ? ' on' : '') + '" data-sday="' + d + '"><b>' + dow(d) + ' ' + fmtDate(d) + '</b><span>' + (p ? planCount(p) + ' working' : 'Normal roster') + '</span></button>';
@@ -1421,7 +1421,7 @@ function addRowDialog() {
     + '<div class="f"><label for="aL">Shift TL</label><select id="aL">' + tlOptions(S.me.role === 'tl' ? S.me.email : '') + '</select></div></div>'
     + '<div class="row2"><div class="f"><label for="aS">Start</label><input id="aS" type="time" value="10:00"></div><div class="f"><label for="aF">End</label><input id="aF" type="time" value="19:00"></div></div>'
     + '<div class="f"><label for="aX">Status</label><select id="aX"><option value="">Automatic (from minutes)</option><option>Week Off</option><option>Holiday</option><option>Full Day</option><option>Half Day</option></select></div>'
-    + '<p class="note" style="margin:0">Week Off or Holiday: every minute worked counts as OT. Work is counted ' + S.me.settings.buffer_before + ' h before the start to ' + S.me.settings.buffer_after + ' h after the end.</p>'
+    + '<p class="note" style="margin:0">OT is typed in by hand on the row. Work is counted ' + S.me.settings.buffer_before + ' h before the start to ' + S.me.settings.buffer_after + ' h after the end.</p>'
     + '<div class="acts"><button class="ghost" data-close type="button">Cancel</button><button data-dact="save" type="button">Add and read</button></div>',
   function (act, box) {
     if (act !== 'save') return;
