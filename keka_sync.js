@@ -153,7 +153,7 @@ const LEAVE_MAP = {
   'bereavement leave': 'BL', 'unpaid leave': 'UL', 'leave': 'L',
 };
 
-// dayType from API: 0 = working day, 1 = non-working day
+// dayType from API: 0 = working day, 1 = holiday, 2 = weekly off
 
 // ── fetch company holidays from calendar ──────────────────────
 
@@ -283,23 +283,27 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       const attDate = (rec.attendanceDate || '').slice(0, 10);
       if (!empNo || !attDate) continue;
 
-      // Derive status from dayType + holidays + leaves + WFH + punch
+      // Derive status from dayType + leaves + WFH + punch
       var firstIn = rec.firstInOfTheDay || {};
       var hasIn = !!(typeof firstIn === 'object' && firstIn.timestamp);
       var premRaw = typeof firstIn === 'object' ? (firstIn.premiseName || firstIn.premise || '') : '';
       var premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
       var isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
 
-      var isHol = holidays && holidays.has(attDate);
       var leaveCode = leaves && leaves.get(empNo + '|' + attDate);
       var isWfh = (wfhDays && wfhDays.has(empNo + '|' + attDate)) || isWfhPrem;
 
       var status;
       if (rec.dayType === 1) {
-        // Non-working day: holiday or weekly off
-        if (hasIn) status = isHol ? 'WOH' : 'WOW';
+        // Holiday
+        if (hasIn) status = 'WOH';
         else if (leaveCode) status = leaveCode;
-        else status = isHol ? 'H' : 'WO';
+        else status = 'H';
+      } else if (rec.dayType === 2) {
+        // Weekly off
+        if (hasIn) status = 'WOW';
+        else if (leaveCode) status = leaveCode;
+        else status = 'WO';
       } else {
         // Working day
         if (leaveCode) status = leaveCode;
