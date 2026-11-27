@@ -307,7 +307,8 @@ async function run(config) {
   const t0 = Date.now();
   try {
     const domain = config.KEKA_DOMAIN || 'spyneai.keka.com';
-    const skip = new Set((config.KEKA_SYNC_SKIP || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean));
+    const DEFAULT_SKIP = 'E005,E112,E154,E155,E253,E488,E6206,E708,E725';
+    const skip = new Set((config.KEKA_SYNC_SKIP || DEFAULT_SKIP).split(',').map(function (s) { return s.trim(); }).filter(Boolean));
 
     console.log(TAG, 'starting sync...');
     const token = await getToken(config);
