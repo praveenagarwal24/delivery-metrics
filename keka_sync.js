@@ -286,18 +286,21 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       if (rec.isHoliday) status = 'H';
       if (rec.isWeeklyOff || rec.isWeekOff) status = 'WO';
 
-      // Derive from dayType + punch + holidays calendar + approved leaves
+      // Derive from dayType + punch + holidays calendar + approved leaves + premise
       const firstIn = rec.firstInOfTheDay || {};
       const hasIn = !!(typeof firstIn === 'object' && firstIn.timestamp);
+      const premRaw = typeof firstIn === 'object' ? (firstIn.premiseName || firstIn.premise || '') : '';
+      const premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
+      const isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
       if (!status) {
         const isHol = holidays && holidays.has(attDate);
         if (rec.dayType === 1) {
-          if (hasIn) status = isHol ? 'WOH' : 'P';
+          if (hasIn) status = isHol ? 'WOH' : (isWfhPrem ? 'WFH' : 'P');
           else status = isHol ? 'H' : 'WO';
         } else {
           const leaveCode = leaves && leaves.get(empNo + '|' + attDate);
           if (leaveCode) status = leaveCode;
-          else if (hasIn) status = 'P';
+          else if (hasIn) status = isWfhPrem ? 'WFH' : 'P';
           else status = 'A';
         }
       }
