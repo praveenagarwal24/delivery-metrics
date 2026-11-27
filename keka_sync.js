@@ -409,16 +409,17 @@ async function run(config) {
     const afterSkip = Object.keys(employees).length;
     if (afterSkip < empCount) console.log(TAG, 'skipped', empCount - afterSkip, 'employees');
 
-    // Rolling 20-day window: today - 20 days → today
+    // Rolling 20-day window: yesterday - 19 days → yesterday (skip today — shifts not over yet)
     const tod = today();
+    const yest = new Date(new Date(tod + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
     const start20 = new Date(new Date(tod + 'T00:00:00Z').getTime() - 20 * 86400000).toISOString().slice(0, 10);
-    const ranges = [[start20, tod]];
+    const ranges = [[start20, yest]];
 
     const empIds = Object.values(employees).map(function (e) { return e.id; }).filter(Boolean);
 
-    const holidays = await fetchHolidays(token, domain, start20, tod);
-    const leaves = await fetchLeaves(token, domain, start20, tod);
-    const wfhDays = await fetchWfh(token, domain, start20, tod);
+    const holidays = await fetchHolidays(token, domain, start20, yest);
+    const leaves = await fetchLeaves(token, domain, start20, yest);
+    const wfhDays = await fetchWfh(token, domain, start20, yest);
 
     let allRows = [];
     for (const [start, end] of ranges) {
