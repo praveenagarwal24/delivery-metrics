@@ -12,7 +12,8 @@
  * read-only on ClickHouse for that window:
  *   QC / Filteration  card 6480 Images              Autopix Editing   card 6450 image_count_done
  *   Auto/Ecom Editing card 6457 Images              360 QC / Editing  card 9258 QC_Done / edited_image_count
- *   Video             card 6454 qc_done             Actual Working Mins = the sum of every card's target minutes
+ *   Video             card 6454 qc_done             Bulk QC           question 13015 Assigned_Images (Efficiency_Minutes)
+ *   Actual Working Mins = the sum of every card's target minutes
  * Work numbers are read update_before_end minutes before each shift ends, again 5 minutes after the window ends
  * (buffer_after hours after the shift), and when someone presses Sync on the page (a date range). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
  *
@@ -70,10 +71,55 @@ const CARDS = [
   { id: '6450', email: 'editor_name', fields: { autopix: 'image_count_done' }, mins: 'Duration', minsField: 'mins_autopix' },
   { id: '6457', email: 'Editor', fields: { auto_edit: 'Images' }, mins: 'Sum_Target', minsField: 'mins_edit' },
   { id: '9258', email: 'QC', fields: { qc360: 'QC_Done', edit360: 'edited_image_count' }, mins: 'Total_Target_Minutes', minsField: 'mins_360' },
-  { id: '6454', email: 'qc', fields: { video: 'qc_done' }, mins: 'Sum_Target', minsField: 'mins_video' }
+  { id: '6454', email: 'qc', fields: { video: 'qc_done' }, mins: 'Sum_Target', minsField: 'mins_video' },
+  { id: '13015', email: 'QC', fields: { bulk_qc: 'Assigned_Images' }, mins: 'Efficiency_Minutes', minsField: 'mins_bulk_qc' }
 ];
-const COUNT_FIELDS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];
-const MIN_FIELDS = ['mins_qc', 'mins_autopix', 'mins_edit', 'mins_360', 'mins_video'];
+// Cards that are not on dashboard 1093 (so not in sql/production/cards.json): Metabase question 13015 "Bulk QC efficiency".
+const EXTRA_CARDS = {
+  '13015': { dateTag: 'closed_at', col: 'quality_check.bulk_qc_assignment.closed_at', sql: `SELECT
+    CASE
+        WHEN Closed_Date IS NULL THEN 'Total'
+        ELSE toString(Closed_Date)
+    END AS Closed_Date,
+    user_id,
+    QC,
+    SUM(Assigned_Images) AS Assigned_Images,
+    SUM(Efficiency_Minutes) AS Efficiency_Minutes
+FROM
+(
+    SELECT
+        toDate(bulk_qc_assignment.closed_at) AS Closed_Date,
+        bulk_qc_assignment.assigned_to AS user_id,
+        user_details.email_id AS QC,
+
+        SUM(bulk_qc_assignment.assigned_images) AS Assigned_Images,
+
+        (SUM(bulk_qc_assignment.assigned_images) * 0.32) / 60 AS Efficiency_Minutes
+
+    FROM quality_check.bulk_qc_assignment
+    LEFT JOIN eventila.user_details
+        ON bulk_qc_assignment.assigned_to = user_details.user_id
+    WHERE
+        bulk_qc_assignment.status = 'SUCCESS'
+        AND {{closed_at}}
+        [[AND {{email_id}}]]
+    GROUP BY
+        Closed_Date,
+        user_id,
+        QC
+) AS subquery
+GROUP BY
+    GROUPING SETS
+    (
+        (Closed_Date, user_id, QC),
+        ()
+    )
+ORDER BY
+    Closed_Date ASC NULLS LAST;` }
+};
+const COUNT_FIELDS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video', 'bulk_qc'];
+const SHEET_COUNTS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];   // the old sheet's columns G..L
+const MIN_FIELDS = ['mins_qc', 'mins_autopix', 'mins_edit', 'mins_360', 'mins_video', 'mins_bulk_qc'];
 const METRICS = COUNT_FIELDS.concat(MIN_FIELDS, ['actual_mins']);
 const TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2
 
@@ -214,6 +260,8 @@ ALTER TABLE throughput.people ADD COLUMN IF NOT EXISTS manager_email text;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS slots jsonb;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS week jsonb;
 ALTER TABLE throughput.tl_rosters ADD COLUMN IF NOT EXISTS overrides jsonb;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS bulk_qc integer NOT NULL DEFAULT 0;
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS mins_bulk_qc numeric NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
@@ -316,15 +364,15 @@ async function importSheet(config, who) {
       if (!status) { const t = (wo != null ? wo : (m || 0) + extra); status = t >= st.full_from ? 'Full Day' : t >= st.half_from ? 'Half Day' : 'Leave'; }
       const sheet = { actual: m != null ? m : mRaw, wo_ot: wo, ot: ot, ot_days: otd, final: fin, status: status, shift: String(x[2] || '').trim(), tl: String(x[3] || '').trim() };
       const res = await client.query(
-        'INSERT INTO throughput.daily (work_date, emp_id, source, name, email, team, shift, shift_time, tl_email, ' + COUNT_FIELDS.join(', ') +
+        'INSERT INTO throughput.daily (work_date, emp_id, source, name, email, team, shift, shift_time, tl_email, ' + SHEET_COUNTS.join(', ') +
         ", actual_mins, extra_mins, remarks, sheet, approved, approved_by, approved_at, synced_at) VALUES ($1,$2,'sheet',$3,$4,$5,$6,$6,$7," +
-        COUNT_FIELDS.map(function (_, i) { return '$' + (i + 8); }).join(',') + ',$14,$15,$16,$17, true, $18, now(), now()) ' +
+        SHEET_COUNTS.map(function (_, i) { return '$' + (i + 8); }).join(',') + ',$14,$15,$16,$17, true, $18, now(), now()) ' +
         'ON CONFLICT (work_date, emp_id) DO UPDATE SET name = EXCLUDED.name, team = EXCLUDED.team, shift = EXCLUDED.shift, shift_time = EXCLUDED.shift_time, tl_email = EXCLUDED.tl_email, ' +
-        COUNT_FIELDS.map(function (k) { return k + ' = EXCLUDED.' + k; }).join(', ') +
+        SHEET_COUNTS.map(function (k) { return k + ' = EXCLUDED.' + k; }).join(', ') +
         ', actual_mins = EXCLUDED.actual_mins, extra_mins = EXCLUDED.extra_mins, remarks = EXCLUDED.remarks, sheet = EXCLUDED.sheet, synced_at = now() ' +
         "WHERE throughput.daily.source = 'sheet' AND NOT throughput.daily.sheet_edited",
         [date, emp, name, people.get(emp) || null, team, sheet.shift, SHEET_TL[sheet.tl.toLowerCase()] || sheet.tl.toLowerCase()].concat(
-          COUNT_FIELDS.map(function (k) { return Math.round(counts[k]); }), [m || 0, extra, String(x[18] || '').trim(), JSON.stringify(sheet), 'google-sheet']));
+          SHEET_COUNTS.map(function (k) { return Math.round(counts[k]); }), [m || 0, extra, String(x[18] || '').trim(), JSON.stringify(sheet), 'google-sheet']));
       n += res.rowCount;
     }
     await client.query('COMMIT');
@@ -346,6 +394,7 @@ function cardSql() {
   try { o = JSON.parse(fs.readFileSync(path.join(dir, 'optimized.json'), 'utf8')); } catch (e) { /* optional */ }
   const out = {};
   CARDS.forEach(function (c) {
+    if (EXTRA_CARDS[c.id]) { out[c.id] = EXTRA_CARDS[c.id]; return; }
     const card = d.cards[c.id];
     if (!card) throw new Error('card ' + c.id + ' missing from sql/production/cards.json');
     let sql = card.sql;
