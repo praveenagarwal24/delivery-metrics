@@ -805,6 +805,7 @@ async function aggregate(q) {
       else { id = D[k].list[key]; name = id || '(none)'; }
       const row = { id: id, name: name, sub: sub };
       if (arr !== undefined) row.arr = arr;
+      if (k === 'team') { const eid = teamEnt[key] >= 0 ? D.ent.list[teamEnt[key]] : look.teamEnt.get(id); if (eid) row.eid = eid; }
       return row;
   };
   const rowsOf = function (k, A) {

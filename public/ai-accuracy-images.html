@@ -187,6 +187,8 @@
   th.nm, td.nm { text-align: left; white-space: normal; min-width: 230px; }
   th.l, td.l { text-align: left; }
   td.nm .s { color: var(--muted); font-size: 11.5px; }
+  td.nm a.cl { margin-left: 5px; color: var(--accent); text-decoration: none; font-size: 12px; opacity: .8; }
+  td.nm a.cl:hover { opacity: 1; }
   tr.click { cursor: pointer; }
   tr.click:hover td { background: var(--accent-soft); }
   td.heat { min-width: 52px; font-size: 12px; }
@@ -804,12 +806,18 @@
   }
 
   /* ---------- breakdown ---------- */
+  function consoleLink(dim, r) {
+    var tid = dim === 'team' ? r.id : '', eid = dim === 'ent' ? r.id : r.eid;
+    if (!eid) return '';
+    var url = 'https://console.spyne.ai/home?team_id=' + encodeURIComponent('[' + (tid || '') + ']') + '&enterprise_id=' + encodeURIComponent(eid);
+    return '<a class="cl" href="' + esc(url) + '" target="_blank" rel="noopener" title="Open in Spyne Console" onclick="event.stopPropagation()">↗</a>';
+  }
   function rowsFor(dim) {
     var NB = data.trendBuckets, minN = +$('minN').value, q = $('q').value.trim().toLowerCase(), hasP = data.tot[3] > 0;
     return (data.dims[dim] || []).map(function (r) {
       var v = r.p[0], qq = r.p[1], m = r.p[2], a = acc(v, qq, m), pa = acc(r.p[3], r.p[4], r.p[5]);
       var tr = []; for (var i = 0; i < NB; i++) tr.push({ v: r.p[6 + i * 3], a: acc(r.p[6 + i * 3], r.p[7 + i * 3], r.p[8 + i * 3]) });
-      return { id: r.id, name: r.name, sub: r.sub, arr: r.arr, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
+      return { id: r.id, name: r.name, sub: r.sub, eid: r.eid, arr: r.arr, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
     }).filter(function (r) { return r.v > 0 && r.v >= minN && (!q || (r.name + ' ' + r.sub + ' ' + r.id).toLowerCase().indexOf(q) >= 0); });
   }
   function sortRows(rows, s) {
@@ -840,7 +848,7 @@
     for (var i = 0; i < NB; i++) { var bk = data.buckets[B - NB + i]; h += '<th title="AI accuracy, ' + esc(bk.from + ' → ' + bk.to) + '">' + esc(bLabel(bk)) + '</th>'; }
     h += '</tr></thead><tbody>';
     rows.slice(0, 1500).forEach(function (r, idx) {
-      h += '<tr class="click" data-i="' + idx + '"><td class="l">' + dotHtml(r.h) + '</td><td class="nm">' + esc(r.name) + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
+      h += '<tr class="click" data-i="' + idx + '"><td class="l">' + dotHtml(r.h) + '</td><td class="nm">' + esc(r.name) + (dim === 'ent' || dim === 'team' ? consoleLink(dim, r) : '') + (hasSub && r.sub ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td>'
         + (hasArr ? '<td>' + (r.arr ? '$' + Math.round(r.arr).toLocaleString('en-US') : '<span class="muted">–</span>') + '</td>' : '')
         + '<td>' + fmtN(r.v) + '<span class="vbar" style="width:' + Math.max(2, Math.round(r.v / maxV * 50)) + 'px"></span></td>'
         + (dim === 'vt' ? (r.id === 'Other' ? '<td class="muted">not found</td><td class="muted">not found</td>' : '<td>' + fmtN(r.web) + ' <span class="muted">' + pct(r.v ? r.web / r.v : null, 0) + '</span></td><td>' + fmtN(r.spy) + ' <span class="muted">' + pct(r.v ? r.spy / r.v : null, 0) + '</span></td>') : '')
