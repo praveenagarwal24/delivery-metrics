@@ -293,7 +293,10 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       const premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
       const isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
       if (!status) {
-        const isHol = holidays && holidays.has(attDate);
+        // Weekday heuristic: dayType=1 on Mon-Fri is a company holiday (weekdays are never regular weekoffs)
+        const dow = new Date(attDate + 'T00:00:00Z').getUTCDay();
+        const isWeekday = dow >= 1 && dow <= 5;
+        const isHol = (holidays && holidays.has(attDate)) || isWeekday;
         if (rec.dayType === 1) {
           if (hasIn) status = isHol ? 'WOH' : (isWfhPrem ? 'WFH' : 'P');
           else status = isHol ? 'H' : 'WO';
