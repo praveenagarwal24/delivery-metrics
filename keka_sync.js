@@ -12,7 +12,8 @@
  *   KEKA_DOMAIN          — default spyneai.keka.com
  *   KEKA_SYNC_INTERVAL   — ms between runs, default 21600000 (6 h)
  *   KEKA_SYNC_SKIP       — comma-separated emp_nos to exclude from the push
- *   KEKA_SYNC_DEPARTMENT — filter employees by groupType=2 name (default: Delivery)
+ *   KEKA_SYNC_DEPARTMENT — filter by groupType=2 name (default: Delivery)
+ *   KEKA_SYNC_BU         — filter by groupType=1 name (default: Studio)
  */
 
 const https = require('https');
@@ -133,7 +134,7 @@ function empGroup(emp, groupType) {
   return '';
 }
 
-async function fetchEmployees(token, domain, department) {
+async function fetchEmployees(token, domain, department, businessUnit) {
   const raw = await apiGet(token, domain, '/api/v1/hris/employees', {});
 
   const map = {};
@@ -141,7 +142,9 @@ async function fetchEmployees(token, domain, department) {
     const no = (emp.employeeNumber || '').trim();
     if (!no) continue;
     const dept = empGroup(emp, 2);
+    const bu = empGroup(emp, 1);
     if (department && dept.toLowerCase() !== department.toLowerCase()) continue;
+    if (businessUnit && bu.toLowerCase() !== businessUnit.toLowerCase()) continue;
     const name = emp.displayName || ((emp.firstName || '') + ' ' + (emp.lastName || '')).trim();
     const email = (emp.email || emp.workEmail || '').trim().toLowerCase();
     map[no] = { emp_no: no, name: name, email: email, department: dept, id: emp.id || '' };
@@ -308,11 +311,12 @@ async function run(config) {
     console.log(TAG, 'starting sync...');
     const token = await getToken(config);
 
-    // Fetch all employees (optionally filtered by department)
+    // Fetch employees filtered by BU + department
     const dept = config.KEKA_SYNC_DEPARTMENT || 'Delivery';
-    const employees = await fetchEmployees(token, domain, dept || undefined);
+    const bu = config.KEKA_SYNC_BU || 'Studio';
+    const employees = await fetchEmployees(token, domain, dept || undefined, bu || undefined);
     const empCount = Object.keys(employees).length;
-    console.log(TAG, empCount, 'employees' + (dept ? ' in ' + dept : ''));
+    console.log(TAG, empCount, 'employees' + (bu ? ' in ' + bu : '') + (dept ? ' > ' + dept : ''));
 
     // Remove skipped employees
     for (const no of skip) delete employees[no];
