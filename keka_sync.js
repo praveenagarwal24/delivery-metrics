@@ -14,6 +14,9 @@
  *   KEKA_SYNC_SKIP       — comma-separated emp_nos to exclude from the push
  *   KEKA_SYNC_DEPARTMENT — filter by groupType=2 name (default: Delivery)
  *   KEKA_SYNC_BU         — filter by groupType=1 name (default: Studio)
+ *   KEKA_SESSION_JWT     — browser session JWT for Keka's internal endpoint
+ *                          (gives correct dayStatusName: H, WO, CL, SL, WFH, etc.)
+ *                          Expires every 24h; falls back to public API if missing/expired.
  */
 
 const https = require('https');
@@ -231,6 +234,60 @@ async function fetchLeaves(token, domain, fromDate, toDate) {
   return leaves;
 }
 
+// ── fetch statuses from Keka's internal web endpoint ──────────
+
+async function fetchInternalStatuses(jwt, domain, fromDate, toDate) {
+  var statuses = new Map();
+  var page = 1;
+
+  while (true) {
+    var qs = querystring.stringify({
+      fromDate: fromDate, toDate: toDate,
+      reportingTreeType: 1, searchKey: ''
+    });
+    var payload = JSON.stringify({
+      pagingOptions: { pageIndex: page, pageSize: 200 },
+      filterOptions: { filters: {}, searchKey: '' },
+      filterOptionsFOH: { filters: {}, searchKey: null },
+      searchableOptions: [],
+      sortingOptions: { orderBy: 'displayName', direction: 'asc' }
+    });
+
+    var url = new URL('https://' + domain + '/k/bulk/api/team/attendance/reports/attendancestatusreport?' + qs);
+    var resp = await httpsJson(url, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + jwt,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+      body: payload,
+    });
+
+    if (!resp || !resp.data) break;
+
+    for (var emp of resp.data) {
+      var empNo = (emp.employeeNumber || '').trim();
+      if (!empNo) continue;
+      var logs = emp.logs || {};
+      for (var dateKey of Object.keys(logs)) {
+        var log = logs[dateKey];
+        var d = (log.date || dateKey).slice(0, 10);
+        if (log.dayStatusName) {
+          statuses.set(empNo + '|' + d, log.dayStatusName);
+        }
+      }
+    }
+
+    if (resp.data.length < 200) break;
+    page++;
+    await sleep(RATE_MS);
+  }
+
+  return statuses;
+}
+
 function parseTs(ts) {
   if (!ts) return null;
   try {
@@ -425,6 +482,28 @@ async function run(config) {
         row.emp_name = emp.name;
         row.email = emp.email;
         allRows.push(row);
+      }
+    }
+
+    // Try to get correct statuses from Keka's internal web endpoint
+    if (config.KEKA_SESSION_JWT) {
+      try {
+        var internalStatuses = await fetchInternalStatuses(config.KEKA_SESSION_JWT, domain, start20, tod);
+        console.log(TAG, internalStatuses.size, 'status entries from internal endpoint');
+        if (internalStatuses.size > 0) {
+          var overridden = 0;
+          for (var row of allRows) {
+            var intStatus = internalStatuses.get(row.emp_no + '|' + row.status_date);
+            if (intStatus) {
+              if (intStatus !== row.status) overridden++;
+              row.status = intStatus;
+            }
+          }
+          if (overridden > 0) console.log(TAG, overridden, 'statuses corrected by internal endpoint');
+        }
+      } catch (e) {
+        var isAuth = e.status === 401 || e.status === 403;
+        console.log(TAG, 'internal endpoint failed' + (isAuth ? ' (JWT expired — update KEKA_SESSION_JWT)' : '') + ':', (e.message || '').slice(0, 200));
       }
     }
 
