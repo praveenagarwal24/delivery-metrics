@@ -165,6 +165,72 @@ const LEAVE_MAP = {
 
 // dayType from API: 0 = working day, 1 = non-working day
 
+// ── fetch company holidays ─────────────────────────────────────
+
+async function fetchHolidays(token, domain, fromDate, toDate) {
+  const holidays = new Set();
+  try {
+    const startYear = parseInt(fromDate.slice(0, 4));
+    const endYear = parseInt(toDate.slice(0, 4));
+    for (let y = startYear; y <= endYear; y++) {
+      const raw = await apiGet(token, domain, '/api/v1/time/holidays', {});
+      for (const h of raw) {
+        const d = (h.date || h.holidayDate || h.fromDate || '').slice(0, 10);
+        if (d >= fromDate && d <= toDate) holidays.add(d);
+      }
+    }
+    console.log(TAG, holidays.size, 'company holidays in range');
+  } catch (e) {
+    console.log(TAG, 'holidays endpoint failed:', e.message);
+  }
+  return holidays;
+}
+
+// ── fetch approved leaves ──────────────────────────────────────
+
+async function fetchLeaves(token, domain, fromDate, toDate) {
+  const leaves = new Map();
+  try {
+    const raw = await apiGet(token, domain, '/api/v1/leave/leave-requests', {
+      fromDate: fromDate, toDate: toDate,
+    });
+    for (const req of raw) {
+      const reqStatus = req.status || req.requestStatus;
+      if (typeof reqStatus === 'string' && reqStatus.toLowerCase() !== 'approved') continue;
+      if (typeof reqStatus === 'number' && reqStatus !== 1) continue;
+
+      let empNo = '';
+      if (req.employeeNumber) empNo = req.employeeNumber.trim();
+      else if (req.employee && req.employee.employeeNumber) empNo = req.employee.employeeNumber.trim();
+      if (!empNo) continue;
+
+      let leaveName = '';
+      if (typeof req.leaveTypeName === 'string') leaveName = req.leaveTypeName;
+      else if (req.leaveType && typeof req.leaveType === 'object') leaveName = req.leaveType.name || '';
+      else if (typeof req.leaveType === 'string') leaveName = req.leaveType;
+
+      const lt = leaveName.trim().toLowerCase();
+      let code = 'L';
+      for (const [full, c] of Object.entries(LEAVE_MAP)) {
+        if (lt.includes(full)) { code = c; break; }
+      }
+
+      const f = new Date((req.fromDate || '').slice(0, 10) + 'T00:00:00Z');
+      const t = new Date((req.toDate || '').slice(0, 10) + 'T00:00:00Z');
+      if (isNaN(f) || isNaN(t)) continue;
+
+      for (let d = new Date(f); d <= t; d.setUTCDate(d.getUTCDate() + 1)) {
+        const ds = d.toISOString().slice(0, 10);
+        if (ds >= fromDate && ds <= toDate) leaves.set(empNo + '|' + ds, code);
+      }
+    }
+    console.log(TAG, leaves.size, 'approved leave-day entries');
+  } catch (e) {
+    console.log(TAG, 'leave-requests endpoint failed:', e.message, '- leaves will show as A');
+  }
+  return leaves;
+}
+
 function parseTs(ts) {
   if (!ts) return null;
   try {
@@ -176,7 +242,7 @@ function parseTs(ts) {
   } catch (_) { return null; }
 }
 
-async function fetchAttendance(token, domain, employeeIds, start, end) {
+async function fetchAttendance(token, domain, employeeIds, start, end, holidays, leaves) {
   const rows = [];
   // Split into 90-day chunks
   let s = new Date(start + 'T00:00:00Z');
@@ -215,18 +281,25 @@ async function fetchAttendance(token, domain, employeeIds, start, end) {
       if (!status && typeof attStatus === 'string' && attStatus.trim()) status = attStatus.trim();
       else if (!status && attStatus && typeof attStatus === 'object' && attStatus.name) status = attStatus.name.trim();
 
-      // Boolean flags
+      // Boolean flags (override when API provides them)
       if (rec.isWorkFromHome || rec.wfh) status = 'WFH';
       if (rec.isHoliday) status = 'H';
       if (rec.isWeeklyOff || rec.isWeekOff) status = 'WO';
 
-      // Derive from dayType + punch
+      // Derive from dayType + punch + holidays calendar + approved leaves
       const firstIn = rec.firstInOfTheDay || {};
       const hasIn = !!(typeof firstIn === 'object' && firstIn.timestamp);
       if (!status) {
-        if (rec.dayType === 1) status = 'WO';
-        else if (hasIn) status = 'P';
-        else status = 'A';
+        const isHol = holidays && holidays.has(attDate);
+        if (rec.dayType === 1) {
+          if (hasIn) status = isHol ? 'WOH' : 'P';
+          else status = isHol ? 'H' : 'WO';
+        } else {
+          const leaveCode = leaves && leaves.get(empNo + '|' + attDate);
+          if (leaveCode) status = leaveCode;
+          else if (hasIn) status = 'P';
+          else status = 'A';
+        }
       }
 
       // In/out times
@@ -333,10 +406,13 @@ async function run(config) {
 
     const empIds = Object.values(employees).map(function (e) { return e.id; }).filter(Boolean);
 
+    const holidays = await fetchHolidays(token, domain, start20, tod);
+    const leaves = await fetchLeaves(token, domain, start20, tod);
+
     let allRows = [];
     for (const [start, end] of ranges) {
       console.log(TAG, 'fetching attendance', start, '→', end, 'for', empIds.length, 'people');
-      const att = await fetchAttendance(token, domain, empIds, start, end);
+      const att = await fetchAttendance(token, domain, empIds, start, end, holidays, leaves);
       console.log(TAG, att.length, 'attendance rows for', start, '→', end);
 
       // Keep only rows for employees in the filtered set, enrich with name + email
