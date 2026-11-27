@@ -141,6 +141,7 @@ async function fetchEmployees(token, domain, department, businessUnit) {
   for (const emp of raw) {
     const no = (emp.employeeNumber || '').trim();
     if (!no) continue;
+    if (emp.employmentStatus !== 0) continue;
     const dept = empGroup(emp, 2);
     const bu = empGroup(emp, 1);
     if (department && dept.toLowerCase() !== department.toLowerCase()) continue;
