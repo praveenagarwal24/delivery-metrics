@@ -13,8 +13,8 @@
  *   QC / Filteration  card 6480 Images              Autopix Editing   card 6450 image_count_done
  *   Auto/Ecom Editing card 6457 Images              360 QC / Editing  card 9258 QC_Done / edited_image_count
  *   Video             card 6454 qc_done             Actual Working Mins = the sum of every card's target minutes
- * Work numbers are read update_before_end minutes before each shift ends, and when someone presses Sync on the
- * page (a date range). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
+ * Work numbers are read update_before_end minutes before each shift ends, again 5 minutes after the window ends
+ * (buffer_after hours after the shift), and when someone presses Sync on the page (a date range). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
  * beside Metabase's number, which the sync never overwrites it with), OT minutes, status and remarks; extra minutes
@@ -650,7 +650,9 @@ async function tick(config, live) {
       const asg = await assignments(p, d, st);
       const due = new Map();
       asg.forEach(function (a) {
-        [['pre-end', a.shiftEnd - st.update_before_end * 60000]].forEach(function (x) {
+        // pre-end: numbers for the TL before the shift ends; final: once the after-shift buffer is over, so work done
+        // in the last minutes of the shift and in the buffer after it is counted too
+        [['pre-end', a.shiftEnd - st.update_before_end * 60000], ['final', a.to + 5 * 60000]].forEach(function (x) {
           const k = d + '|' + a.from + '-' + a.to + '|' + x[0];
           if (now >= x[1] && now < x[1] + 15 * 60000 && !fired.has(k)) { fired.add(k); due.set(a.from + '-' + a.to, x[0]); }
         });
