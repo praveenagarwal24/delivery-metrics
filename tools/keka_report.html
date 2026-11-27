@@ -81,6 +81,7 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
       </div>
     </div>
     <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="name, email, emp no, premise, code"></div>
+    <button id="sync" type="button" title="Fetch latest data from Keka API into RDS">&#9889; Fetch from Keka</button>
     <button id="refresh" class="ghost" type="button" title="Re-read the latest rows from the database">&#8635; Refresh</button>
     <button id="reset" class="ghost" type="button">Reset</button>
     <button id="csv" type="button">Download CSV</button>
@@ -245,6 +246,13 @@ $('quick').addEventListener('click',function(e){
   syncStatusChecks();syncStatusBtn();render();
 });
 $('head').addEventListener('click',function(e){var k=e.target.getAttribute('data-k');if(!k)return;sortDir=(sortKey===k)?-sortDir:1;sortKey=k;render();});
+$('sync').onclick=function(){
+  var btn=$('sync');btn.disabled=true;btn.textContent='⏳ Fetching…';
+  fetch(BASE+'/api/sync',{method:'POST',credentials:'same-origin'})
+  .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j;});})
+  .then(function(j){btn.textContent='✓ Done';setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';},2000);load();})
+  .catch(function(e){btn.textContent='✗ Failed';btn.title=e.message;setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';btn.title='Fetch latest data from Keka API into RDS';},3000);});
+};
 load();
 </script>
 </body>

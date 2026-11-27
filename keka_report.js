@@ -20,6 +20,20 @@ function mount(app, config, getPool) {
     res.type('html').send(fs.readFileSync(path.join(__dirname, 'tools', 'keka_report.html'), 'utf8'));
   });
 
+  app.post(BASE + '/api/sync', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    if (!config.KEKA_CLIENT_ID || !config.KEKA_CLIENT_SECRET || !config.KEKA_API_KEY) {
+      return res.status(503).json({ error: 'Keka API credentials are not configured.' });
+    }
+    try {
+      await kekaSync.run(config);
+      res.json({ ok: true, lastSync: kekaSync.lastSyncAt() });
+    } catch (e) {
+      console.error('[keka-report] sync trigger failed:', e && e.message);
+      res.status(500).json({ error: 'Sync failed: ' + (e && e.message) });
+    }
+  });
+
   app.get(BASE + '/api/rows', async function (req, res) {
     res.set('Cache-Control', 'no-store');
     const pool = getPool();
