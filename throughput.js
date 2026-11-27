@@ -389,6 +389,15 @@ async function importSheet(config, who) {
 
 /* ---------- card SQL (same snapshot as /production-dashboard) ---------- */
 
+// The 5 Efficiency cards' target numbers are kept by admins on /production-efficiency-userwise (efficiency_targets.js,
+// RDS throughput.efficiency_targets) and synced into Metabase: use the same templates + targets as Metabase does.
+const targets = require('./efficiency_targets');
+const TARGET_TPL = {};
+targets.CATALOG.forEach(function (c) {
+  const f = path.join(__dirname, 'sql', 'efficiency', 'metabase', c.card + '.sql');
+  if (fs.existsSync(f)) TARGET_TPL[String(c.card)] = fs.readFileSync(f, 'utf8');
+});
+
 let CARD_SQL = null;
 function cardSql() {
   if (CARD_SQL) return CARD_SQL;
@@ -400,6 +409,12 @@ function cardSql() {
   CARDS.forEach(function (c) {
     if (EXTRA_CARDS[c.id]) { out[c.id] = EXTRA_CARDS[c.id]; return; }
     const card = d.cards[c.id];
+    if (card && TARGET_TPL[c.id]) {   // targets filled in at run time (windowSql)
+      const tags = card.tags || {};
+      const dateTag = Object.keys(tags).find(function (t) { return tags[t].widget === 'date/range'; });
+      out[c.id] = { tpl: TARGET_TPL[c.id], dateTag: dateTag, col: tags[dateTag].col };
+      return;
+    }
     if (!card) throw new Error('card ' + c.id + ' missing from sql/production/cards.json');
     let sql = card.sql;
     const tags = JSON.parse(JSON.stringify(card.tags || {}));
@@ -424,7 +439,7 @@ function windowSql(id, fromMs, toMs) {
   const cond = c.col + " >= parseDateTimeBestEffort('" + utcStamp(fromMs) + "', 'UTC') AND " +
     c.col + " < parseDateTimeBestEffort('" + utcStamp(toMs) + "', 'UTC')";
   const tagRe = new RegExp('\\{\\{\\s*' + c.dateTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\}\\}');
-  let sql = c.sql.replace(/\[\[([\s\S]*?)\]\]/g, function (_, inner) { return tagRe.test(inner) ? inner : ''; });
+  let sql = (c.tpl ? targets.render(c.tpl, targets.current()) : c.sql).replace(/\[\[([\s\S]*?)\]\]/g, function (_, inner) { return tagRe.test(inner) ? inner : ''; });
   sql = sql.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, n) { return n === c.dateTag ? cond : '1 = 1'; });
   return sql.replace(/;\s*$/, '');
 }
@@ -432,6 +447,7 @@ function windowSql(id, fromMs, toMs) {
 // email -> { qc_images, ..., mins_qc, ... } for one window.
 async function windowTotals(live, config, fromMs, toMs, log) {
   const out = new Map();
+  await targets.load(config).catch(function () {});   // the admins' current targets (cached 30 s)
   for (const c of CARDS) {
     if (log) log('card ' + c.id);
     const j = await live.runClickHouse(config, windowSql(c.id, fromMs, toMs) + '\nSETTINGS max_execution_time = 230, final = 1');
