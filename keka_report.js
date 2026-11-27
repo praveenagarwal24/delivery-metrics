@@ -12,6 +12,7 @@ const kekaSync = require('./keka_sync');
 const BASE = '/qc_team_performance/keka-report';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 50000;
+const DEFAULT_SKIP = 'E005,E112,E154,E155,E253,E488,E6206,E708,E725';
 
 function mount(app, config, getPool) {
   app.get([BASE, BASE + '/'], function (req, res) {
@@ -28,13 +29,16 @@ function mount(app, config, getPool) {
       return res.status(400).json({ error: 'from/to must be YYYY-MM-DD.' });
     }
     try {
+      const skip = (config.KEKA_SYNC_SKIP || DEFAULT_SKIP).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      const skipPh = skip.map(function (_, i) { return '$' + (i + 3); });
       const bounds = await pool.query('SELECT min(status_date)::text AS min, max(status_date)::text AS max, count(*)::int AS n FROM keka_daily_status');
       const lo = from || '1900-01-01', hi = to || '2999-12-31';
       const r = await pool.query(
         "SELECT status_date::text AS d, emp_no, emp_name AS name, status, " +
         "to_char(in_time,'HH24:MI') AS tin, premise_in AS prem, to_char(out_time,'HH24:MI') AS tout, email " +
         'FROM keka_daily_status WHERE status_date BETWEEN $1::date AND $2::date ' +
-        'ORDER BY status_date DESC, emp_name, emp_no LIMIT ' + MAX_ROWS, [lo, hi]);
+        'AND emp_no NOT IN (' + skipPh.join(',') + ') ' +
+        'ORDER BY status_date DESC, emp_name, emp_no LIMIT ' + MAX_ROWS, [lo, hi].concat(skip));
       res.json({ rows: r.rows, min: bounds.rows[0].min, max: bounds.rows[0].max, total: bounds.rows[0].n, truncated: r.rows.length >= MAX_ROWS, lastSync: kekaSync.lastSyncAt() });
     } catch (e) {
       console.error('[keka-report] query failed: ' + (e && e.message));
