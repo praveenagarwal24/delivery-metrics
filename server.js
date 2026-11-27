@@ -27,6 +27,7 @@ const { OAuth2Client } = require('google-auth-library');
 const cost = require('./cost');
 const kekaReport = require('./keka_report');
 const kekaIngest = require('./keka_ingest');
+const kekaSync = require('./keka_sync');
 const live = require('./live');
 const imagesDetail = require('./images_detail');
 const dm360 = require('./dm360');
@@ -936,4 +937,5 @@ app.listen(PORT, '0.0.0.0', function () {
   startQcRefresh(config);
   guidelines.start(config);
   throughput.start(config, live);
+  kekaSync.start(config);
 });
