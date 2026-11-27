@@ -270,7 +270,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
 
-    <div class="kpis" id="kpis"></div>
+    <div class="kpis" id="kpis" hidden></div>
 
     <div class="bar">
       <span id="count"></span>
@@ -579,10 +579,9 @@ function render() {
       + (r.source === 'sheet' ? ' <span class="tag" title="Imported from the Google Sheet' + (r.sheet_edited ? ', changed by a manager since' : ', kept as it was') + '">Sheet' + (r.sheet_edited ? ' · edited' : '') + '</span>' : r.data_changed ? ' <span class="tag chg" title="Metabase numbers changed after approval">Changed</span>' : '') + '</td><td class="mut">' + esc(r.emp_id) + '</td>'
       + CK.map(function (c) { return c[0]; }).map(function (k) { return cnt1(k).replace('<td class="n', '<td data-ck class="n'); }).join('') + '<td data-wdx>⋯</td>';
     function cnt1(k) { return [k].map(function (k) {
-          var mb = r.count_metabase ? r.count_metabase[k] : r[k], ov = r.count_override && r.count_override[k] != null;
-          if (!isMgr()) return num(r[k]) .replace('</td>', ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div></td>' : '</td>');
-          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (ov ? r[k] : '') + '" placeholder="' + (n0(mb) || '0').replace(/,/g, '') + '" aria-label="' + k + '" title="Metabase: ' + (n0(mb) || 0) + '. Type to correct; clear to go back to Metabase.">'
-            + (ov ? '<div class="mut" style="font-size:11px">Metabase ' + (n0(mb) || 0) + '</div>' : '') + '</td>';
+          // the count itself in the box (a manager's correction, else Metabase's); clearing it goes back to Metabase
+          if (!isMgr()) return num(r[k]);
+          return '<td class="n"><input class="cell-in" data-f="' + k + '" type="number" min="0" step="1" value="' + (Number(r[k]) || 0) + '" aria-label="' + k + '" title="Type to correct; clear to go back to the Metabase number."></td>';
         }).join(''); }
     h += ''
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
