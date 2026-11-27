@@ -1272,8 +1272,19 @@ $('syncBtn').addEventListener('click', function () {
   var b = $('syncBtn'), label = '&#8635; Sync';
   b.disabled = true; b.textContent = 'Syncing ' + $('drSub').textContent + '…';
   api('/api/sync', { method: 'POST', body: { from: S.range.from, to: S.range.to } }).then(function (j) {
-    toast(j && j.note ? j.note : 'Reading ' + $('drSub').textContent + ' from Metabase. Rows update in a minute or two.');
-    setTimeout(function () { b.disabled = false; b.innerHTML = label; loadRows(); }, DEMO ? 1200 : 60000);
+    toast(j && j.note ? j.note : 'Reading ' + $('drSub').textContent + ' from Metabase. Rows update when it is done (a few minutes per day).');
+    if (DEMO || (j && j.note)) return setTimeout(function () { b.disabled = false; b.innerHTML = label; loadRows(); }, DEMO ? 1200 : 0);
+    // a day takes minutes (every shift time x 5 cards): wait for the server's queue to empty, then show the rows
+    var done = function () { b.disabled = false; b.innerHTML = label; loadRows(); };
+    var poll = function () {
+      api('/api/me').then(function (me) {
+        var sy = me.sync || {};
+        if (!sy.running && !sy.queued) { if (sy.lastError) toast('Sync: ' + sy.lastError); return done(); }
+        b.textContent = 'Syncing… ' + (sy.progress || '');
+        setTimeout(poll, 5000);
+      }).catch(done);
+    };
+    setTimeout(poll, 3000);
   }).catch(function (e) { b.disabled = false; b.innerHTML = label; toast(e.message); });
 });
 $('rlist').addEventListener('click', function (e) { var b = e.target.closest('[data-rid]'); if (!b) return; S.roster = b.getAttribute('data-rid'); renderRosters(); });
