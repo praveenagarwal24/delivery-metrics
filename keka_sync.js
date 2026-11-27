@@ -14,9 +14,6 @@
  *   KEKA_SYNC_SKIP       — comma-separated emp_nos to exclude from the push
  *   KEKA_SYNC_DEPARTMENT — filter by groupType=2 name (default: Delivery)
  *   KEKA_SYNC_BU         — filter by groupType=1 name (default: Studio)
- *   KEKA_SESSION_JWT     — browser session JWT for Keka's internal endpoint
- *                          (gives correct dayStatusName: H, WO, CL, SL, WFH, etc.)
- *                          Expires every 24h; falls back to public API if missing/expired.
  */
 
 const https = require('https');
@@ -63,16 +60,6 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function today() {
   const d = new Date(); d.setMinutes(d.getMinutes() + 330); // IST
   return d.toISOString().slice(0, 10);
-}
-
-function monthStart() {
-  return today().slice(0, 8) + '01';
-}
-
-function prevMonthStart(todayStr) {
-  const d = new Date(todayStr + 'T00:00:00Z');
-  d.setUTCMonth(d.getUTCMonth() - 1);
-  return d.toISOString().slice(0, 8) + '01';
 }
 
 // ── Keka API auth ───────────────────────────────────────────────
@@ -168,21 +155,26 @@ const LEAVE_MAP = {
 
 // dayType from API: 0 = working day, 1 = non-working day
 
-// ── fetch company holidays ─────────────────────────────────────
+// ── fetch company holidays from calendar ──────────────────────
 
 async function fetchHolidays(token, domain, fromDate, toDate) {
   const holidays = new Set();
   try {
-    const startYear = parseInt(fromDate.slice(0, 4));
-    const endYear = parseInt(toDate.slice(0, 4));
-    for (let y = startYear; y <= endYear; y++) {
-      const raw = await apiGet(token, domain, '/api/v1/time/holidays', {});
-      for (const h of raw) {
-        const d = (h.date || h.holidayDate || h.fromDate || '').slice(0, 10);
-        if (d >= fromDate && d <= toDate) holidays.add(d);
+    var calendars = await apiGet(token, domain, '/api/v1/time/holidayscalendar', {});
+    var startYear = parseInt(fromDate.slice(0, 4));
+    var endYear = parseInt(toDate.slice(0, 4));
+    for (var cal of calendars) {
+      var calId = cal.id || cal.identifier;
+      if (!calId) continue;
+      for (var y = startYear; y <= endYear; y++) {
+        var hols = await apiGet(token, domain, '/api/v1/time/holidayscalendar/' + calId + '/holidays', { calendarYear: y });
+        for (var h of hols) {
+          var d = (h.date || '').slice(0, 10);
+          if (d >= fromDate && d <= toDate) holidays.add(d);
+        }
       }
     }
-    console.log(TAG, holidays.size, 'company holidays in range');
+    console.log(TAG, holidays.size, 'company holidays in range (from', calendars.length, 'calendars)');
   } catch (e) {
     console.log(TAG, 'holidays endpoint failed:', e.message);
   }
@@ -192,100 +184,72 @@ async function fetchHolidays(token, domain, fromDate, toDate) {
 // ── fetch approved leaves ──────────────────────────────────────
 
 async function fetchLeaves(token, domain, fromDate, toDate) {
-  const leaves = new Map();
+  var leaves = new Map();
   try {
-    const raw = await apiGet(token, domain, '/api/v1/leave/leave-requests', {
-      fromDate: fromDate, toDate: toDate,
+    var raw = await apiGet(token, domain, '/api/v1/time/leaverequests', {
+      from: fromDate + 'T00:00:00', to: toDate + 'T23:59:59',
     });
-    for (const req of raw) {
-      const reqStatus = req.status || req.requestStatus;
-      if (typeof reqStatus === 'string' && reqStatus.toLowerCase() !== 'approved') continue;
-      if (typeof reqStatus === 'number' && reqStatus !== 1) continue;
+    for (var req of raw) {
+      if (req.status !== 1) continue; // 1 = approved
 
-      let empNo = '';
-      if (req.employeeNumber) empNo = req.employeeNumber.trim();
-      else if (req.employee && req.employee.employeeNumber) empNo = req.employee.employeeNumber.trim();
+      var empNo = (req.employeeNumber || '').trim();
       if (!empNo) continue;
 
-      let leaveName = '';
-      if (typeof req.leaveTypeName === 'string') leaveName = req.leaveTypeName;
-      else if (req.leaveType && typeof req.leaveType === 'object') leaveName = req.leaveType.name || '';
-      else if (typeof req.leaveType === 'string') leaveName = req.leaveType;
-
-      const lt = leaveName.trim().toLowerCase();
-      let code = 'L';
-      for (const [full, c] of Object.entries(LEAVE_MAP)) {
-        if (lt.includes(full)) { code = c; break; }
+      var leaveName = '';
+      if (req.selection && req.selection.length) {
+        leaveName = req.selection[0].leaveTypeName || '';
       }
 
-      const f = new Date((req.fromDate || '').slice(0, 10) + 'T00:00:00Z');
-      const t = new Date((req.toDate || '').slice(0, 10) + 'T00:00:00Z');
+      var lt = leaveName.trim().toLowerCase();
+      var code = 'L';
+      for (var full of Object.keys(LEAVE_MAP)) {
+        if (lt.includes(full)) { code = LEAVE_MAP[full]; break; }
+      }
+
+      var f = new Date((req.fromDate || '').slice(0, 10) + 'T00:00:00Z');
+      var t = new Date((req.toDate || '').slice(0, 10) + 'T00:00:00Z');
       if (isNaN(f) || isNaN(t)) continue;
 
-      for (let d = new Date(f); d <= t; d.setUTCDate(d.getUTCDate() + 1)) {
-        const ds = d.toISOString().slice(0, 10);
+      for (var d = new Date(f); d <= t; d.setUTCDate(d.getUTCDate() + 1)) {
+        var ds = d.toISOString().slice(0, 10);
         if (ds >= fromDate && ds <= toDate) leaves.set(empNo + '|' + ds, code);
       }
     }
-    console.log(TAG, leaves.size, 'approved leave-day entries');
+    console.log(TAG, leaves.size, 'approved leave-day entries (from', raw.length, 'requests)');
   } catch (e) {
     console.log(TAG, 'leave-requests endpoint failed:', e.message, '- leaves will show as A');
   }
   return leaves;
 }
 
-// ── fetch statuses from Keka's internal web endpoint ──────────
+// ── fetch approved WFH requests ───────────────────────────────
 
-async function fetchInternalStatuses(jwt, domain, fromDate, toDate) {
-  var statuses = new Map();
-  var page = 1;
-
-  while (true) {
-    var qs = querystring.stringify({
-      fromDate: fromDate, toDate: toDate,
-      reportingTreeType: 1, searchKey: ''
+async function fetchWfh(token, domain, fromDate, toDate) {
+  var wfhDays = new Set();
+  try {
+    var raw = await apiGet(token, domain, '/api/v1/time/wfh', {
+      from: fromDate + 'T00:00:00', to: toDate + 'T23:59:59',
     });
-    var payload = JSON.stringify({
-      pagingOptions: { pageIndex: page, pageSize: 200 },
-      filterOptions: { filters: {}, searchKey: '' },
-      filterOptionsFOH: { filters: {}, searchKey: null },
-      searchableOptions: [],
-      sortingOptions: { orderBy: 'displayName', direction: 'asc' }
-    });
+    for (var req of raw) {
+      if (req.status !== 2) continue; // 2 = approved
 
-    var url = new URL('https://' + domain + '/k/bulk/api/team/attendance/reports/attendancestatusreport?' + qs);
-    var resp = await httpsJson(url, {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + jwt,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
-      },
-      body: payload,
-    });
-
-    if (!resp || !resp.data) break;
-
-    for (var emp of resp.data) {
-      var empNo = (emp.employeeNumber || '').trim();
+      var empNo = (req.employeeNumber || '').trim();
       if (!empNo) continue;
-      var logs = emp.logs || {};
-      for (var dateKey of Object.keys(logs)) {
-        var log = logs[dateKey];
-        var d = (log.date || dateKey).slice(0, 10);
-        if (log.dayStatusName) {
-          statuses.set(empNo + '|' + d, log.dayStatusName);
-        }
+
+      var f = new Date((req.fromDate || '').slice(0, 10) + 'T00:00:00Z');
+      var t = new Date((req.toDate || '').slice(0, 10) + 'T00:00:00Z');
+      if (isNaN(f) || isNaN(t)) continue;
+
+      for (var d = new Date(f); d <= t; d.setUTCDate(d.getUTCDate() + 1)) {
+        var ds = d.toISOString().slice(0, 10);
+        if (ds >= fromDate && ds <= toDate) wfhDays.add(empNo + '|' + ds);
       }
     }
-
-    if (resp.data.length < 200) break;
-    page++;
-    await sleep(RATE_MS);
+    console.log(TAG, wfhDays.size, 'approved WFH-day entries (from', raw.length, 'requests)');
+  } catch (e) {
+    console.log(TAG, 'WFH endpoint failed:', e.message);
   }
-
-  return statuses;
+  return wfhDays;
 }
 
 function parseTs(ts) {
@@ -299,7 +263,7 @@ function parseTs(ts) {
   } catch (_) { return null; }
 }
 
-async function fetchAttendance(token, domain, employeeIds, start, end, holidays, leaves) {
+async function fetchAttendance(token, domain, employeeIds, start, end, holidays, leaves, wfhDays) {
   const rows = [];
   // Split into 90-day chunks
   let s = new Date(start + 'T00:00:00Z');
@@ -319,47 +283,29 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       const attDate = (rec.attendanceDate || '').slice(0, 10);
       if (!empNo || !attDate) continue;
 
-      // Derive status from available fields
-      let status = null;
+      // Derive status from dayType + holidays + leaves + WFH + punch
+      var firstIn = rec.firstInOfTheDay || {};
+      var hasIn = !!(typeof firstIn === 'object' && firstIn.timestamp);
+      var premRaw = typeof firstIn === 'object' ? (firstIn.premiseName || firstIn.premise || '') : '';
+      var premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
+      var isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
 
-      // Check leave type first
-      let leaveType = rec.leaveType || rec.leaveTypeName;
-      if (leaveType && typeof leaveType === 'object') leaveType = leaveType.name;
-      if (leaveType && typeof leaveType === 'string') {
-        const lt = leaveType.trim().toLowerCase();
-        for (const [full, code] of Object.entries(LEAVE_MAP)) {
-          if (lt.includes(full)) { status = code; break; }
-        }
-        if (!status) status = 'L';
-      }
+      var isHol = holidays && holidays.has(attDate);
+      var leaveCode = leaves && leaves.get(empNo + '|' + attDate);
+      var isWfh = (wfhDays && wfhDays.has(empNo + '|' + attDate)) || isWfhPrem;
 
-      // Check explicit API status if present
-      const attStatus = rec.attendanceStatus || rec.status;
-      if (!status && typeof attStatus === 'string' && attStatus.trim()) status = attStatus.trim();
-      else if (!status && attStatus && typeof attStatus === 'object' && attStatus.name) status = attStatus.name.trim();
-
-      // Boolean flags (override when API provides them)
-      if (rec.isWorkFromHome || rec.wfh) status = 'WFH';
-      if (rec.isHoliday) status = 'H';
-      if (rec.isWeeklyOff || rec.isWeekOff) status = 'WO';
-
-      // Derive from dayType + punch + holidays calendar + approved leaves + premise
-      const firstIn = rec.firstInOfTheDay || {};
-      const hasIn = !!(typeof firstIn === 'object' && firstIn.timestamp);
-      const premRaw = typeof firstIn === 'object' ? (firstIn.premiseName || firstIn.premise || '') : '';
-      const premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
-      const isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
-      if (!status) {
-        const isHol = holidays && holidays.has(attDate);
-        if (rec.dayType === 1) {
-          if (hasIn) status = isHol ? 'WOH' : (isWfhPrem ? 'WFH' : 'P');
-          else status = isHol ? 'H' : 'WO';
-        } else {
-          const leaveCode = leaves && leaves.get(empNo + '|' + attDate);
-          if (leaveCode) status = leaveCode;
-          else if (hasIn) status = isWfhPrem ? 'WFH' : 'P';
-          else status = 'A';
-        }
+      var status;
+      if (rec.dayType === 1) {
+        // Non-working day: holiday or weekly off
+        if (hasIn) status = isHol ? 'HOH' : 'WOW';
+        else if (leaveCode) status = leaveCode;
+        else status = isHol ? 'H' : 'WO';
+      } else {
+        // Working day
+        if (leaveCode) status = leaveCode;
+        else if (hasIn) status = isWfh ? 'WFH' : 'P';
+        else if (isWfh) status = 'WFH';
+        else status = 'A';
       }
 
       // In/out times
@@ -468,11 +414,12 @@ async function run(config) {
 
     const holidays = await fetchHolidays(token, domain, start20, tod);
     const leaves = await fetchLeaves(token, domain, start20, tod);
+    const wfhDays = await fetchWfh(token, domain, start20, tod);
 
     let allRows = [];
     for (const [start, end] of ranges) {
       console.log(TAG, 'fetching attendance', start, '→', end, 'for', empIds.length, 'people');
-      const att = await fetchAttendance(token, domain, empIds, start, end, holidays, leaves);
+      const att = await fetchAttendance(token, domain, empIds, start, end, holidays, leaves, wfhDays);
       console.log(TAG, att.length, 'attendance rows for', start, '→', end);
 
       // Keep only rows for employees in the filtered set, enrich with name + email
@@ -482,28 +429,6 @@ async function run(config) {
         row.emp_name = emp.name;
         row.email = emp.email;
         allRows.push(row);
-      }
-    }
-
-    // Try to get correct statuses from Keka's internal web endpoint
-    if (config.KEKA_SESSION_JWT) {
-      try {
-        var internalStatuses = await fetchInternalStatuses(config.KEKA_SESSION_JWT, domain, start20, tod);
-        console.log(TAG, internalStatuses.size, 'status entries from internal endpoint');
-        if (internalStatuses.size > 0) {
-          var overridden = 0;
-          for (var row of allRows) {
-            var intStatus = internalStatuses.get(row.emp_no + '|' + row.status_date);
-            if (intStatus) {
-              if (intStatus !== row.status) overridden++;
-              row.status = intStatus;
-            }
-          }
-          if (overridden > 0) console.log(TAG, overridden, 'statuses corrected by internal endpoint');
-        }
-      } catch (e) {
-        var isAuth = e.status === 401 || e.status === 403;
-        console.log(TAG, 'internal endpoint failed' + (isAuth ? ' (JWT expired — update KEKA_SESSION_JWT)' : '') + ':', (e.message || '').slice(0, 200));
       }
     }
 
