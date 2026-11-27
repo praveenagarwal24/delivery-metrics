@@ -144,10 +144,12 @@ const IMAGES_VIN_SLICES = [
   "sort_group = 1 AND period = 'M-4'",
   'sort_group = 2',
 ];
-// Tabs that run WITHOUT the per-query memory settings. images_rt: the settings (#98) made it 403 s, past the 240 s
-// timeout, and 2 of 6 refreshes failed; without them it is ~11.8 GB / well inside the timeout, as before #98.
-// Its memory is handled separately (slicing / rewrite, like images_vin).
-const NO_MEMORY_SETTINGS_TABS = ['images_rt', 'images_rt_staging'];
+// Tabs that run WITHOUT the per-query memory settings. For these two the settings (#98) backfired: both explode each
+// SKU into source sets, and with max_threads=8 / small blocks / spill they used far more memory and time.
+//   images_rt:     7.6 GB / 30 s before #98 -> 11.8 GB / 284 s after (5 failures, past the 240 s timeout)
+//   images_region: 7.9 GB / 30 s before #98 -> killed at 15 GB on all 36 runs after
+// Without the settings both are back to ~8 GB, inside the 10 GB per-query cap.
+const NO_MEMORY_SETTINGS_TABS = ['images_rt', 'images_rt_staging', 'images_region', 'images_region_staging'];
 async function runTabSql(config, sql, tab) {
   if (sql.indexOf('{{SLICE}}') < 0) {
     return runClickHouse(config, sql, { noMemorySettings: NO_MEMORY_SETTINGS_TABS.indexOf(tab) >= 0 });
