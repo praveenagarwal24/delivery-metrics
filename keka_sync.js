@@ -325,19 +325,10 @@ async function run(config) {
     const afterSkip = Object.keys(employees).length;
     if (afterSkip < empCount) console.log(TAG, 'skipped', empCount - afterSkip, 'employees');
 
-    // Date range: current month 1st → yesterday, plus previous month during first 7 days
+    // Rolling 20-day window: today - 20 days → today
     const tod = today();
-    const yday = new Date(new Date(tod + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
-    const ms = monthStart();
-    const dayOfMonth = parseInt(tod.slice(8, 10), 10);
-
-    const ranges = [];
-    if (dayOfMonth <= 7) {
-      const pms = prevMonthStart(tod);
-      ranges.push([pms, yday]);
-    } else {
-      ranges.push([ms, yday]);
-    }
+    const start20 = new Date(new Date(tod + 'T00:00:00Z').getTime() - 20 * 86400000).toISOString().slice(0, 10);
+    const ranges = [[start20, tod]];
 
     const empIds = Object.values(employees).map(function (e) { return e.id; }).filter(Boolean);
 
