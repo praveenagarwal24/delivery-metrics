@@ -23,6 +23,12 @@ const PAGE = 'production';
 const ROW_CAP = 2000;
 const CSV_CAP = 200000;
 const MAX_PARALLEL = 3;
+const targets = require('./efficiency_targets');
+const TARGET_TPL = {};
+targets.CATALOG.forEach(function (c) {
+  const f = path.join(__dirname, 'sql', 'efficiency', 'metabase', c.card + '.sql');
+  if (fs.existsSync(f)) TARGET_TPL[c.card] = fs.readFileSync(f, 'utf8');
+});
 
 let DASH = null;
 function dash() {
@@ -102,7 +108,8 @@ function buildSql(dc, values) {
     }
     cond[name] = tag.type === 'dimension' ? tagCondition(tag, ptype, v) : (v == null ? null : sqlStr(v));
   });
-  let sql = card.sql;
+  // The 5 Efficiency cards' target numbers come from the admin targets (efficiency_targets.js), like the Efficiency page.
+  let sql = TARGET_TPL[dc.card_id] ? targets.render(TARGET_TPL[dc.card_id], targets.current()) : card.sql;
   // [[ ... ]] optional blocks: kept only when every tag inside has a value.
   sql = sql.replace(/\[\[([\s\S]*?)\]\]/g, function (_, inner) {
     const names = []; inner.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (m, n) { names.push(n); return m; });
@@ -139,7 +146,7 @@ function shape(card, j, cap) {
   return { cols: cols, rows: rows.slice(0, cap), truncated: rows.length > cap };
 }
 
-function cacheKey(dcId, values) { return dcId + '|' + JSON.stringify(values || {}); }
+function cacheKey(dcId, values) { return dcId + '|' + JSON.stringify(values || {}) + '|' + targets.versionOf(targets.current()); }   // a target change = fresh results
 
 // Only the filter values this dashcard actually uses go into the key (unfiltered cards share one entry).
 function relevantValues(dc, values) {
@@ -149,6 +156,7 @@ function relevantValues(dc, values) {
 }
 
 async function cardResult(live, config, dc, values, refresh) {
+  if (TARGET_TPL[dc.card_id]) await targets.load(config).catch(function () {});   // cached 30 s
   const v = relevantValues(dc, values);
   const key = cacheKey(dc.id, v);
   if (!refresh && cache.has(key)) return cache.get(key);
@@ -183,6 +191,7 @@ function csvCell(v) {
 
 // helpers = { live, isAdmin(email), access: { request, list, decide, grant }, refreshApproved() }
 function mount(app, config, helpers) {
+  targets.load(config).catch(function () {});   // so targets.current() has the saved targets, not only the seed
   const live = helpers.live;
 
   // This URL belongs to the Metabase 1093 replica. Served explicitly (before express.static), so no other

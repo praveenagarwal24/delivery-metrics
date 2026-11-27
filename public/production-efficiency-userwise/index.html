@@ -58,6 +58,29 @@
   #gate p { color: var(--muted); margin: 0 0 8px; max-width: 360px; }
   #gate-error { color: #b3261e; font-size: 13px; display: none; max-width: 360px; }
 
+  /* Admin targets panel */
+  #tg-open { display: none; background: var(--violet); color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  #tg { position: fixed; inset: 0; background: rgba(20, 16, 30, .45); z-index: 50; display: none; overflow-y: auto; }
+  #tg .box { background: #fff; max-width: 980px; margin: 32px auto; border-radius: 14px; padding: 22px 24px 28px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  #tg h2 { margin: 0 0 4px; font-size: 18px; }
+  #tg .lead { color: var(--muted); font-size: 13px; margin: 0 0 14px; line-height: 1.5; }
+  #tg .x { float: right; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  #tg section { border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; }
+  #tg section > h3 { margin: 0; padding: 10px 14px; font-size: 14px; background: #f6f3fb; border-radius: 12px 12px 0 0; }
+  #tg table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #tg td { padding: 8px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+  #tg td.lbl { width: 42%; }
+  #tg td.lbl small { display: block; color: var(--muted); }
+  #tg td.now b { font-size: 15px; }
+  #tg .hist { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.6; }
+  #tg .hist button { border: 0; background: none; color: #b3261e; cursor: pointer; font-size: 11px; padding: 0 2px; }
+  #tg form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #tg input { padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 12px; }
+  #tg input[type=number] { width: 90px; } #tg input.nm { width: 220px; } #tg input.note { width: 160px; }
+  #tg form button { background: var(--violet); color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  #tg .msg { font-size: 12px; margin-top: 4px; } #tg .msg.err { color: #b3261e; } #tg .msg.ok { color: #1b7f3b; }
+  #tg .warn { background: #fff4e5; color: #8a4b00; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 10px; }
+
   main { padding: 28px 32px; display: none; }
   .card {
     background: #fff;
@@ -164,6 +187,7 @@
       <button type="submit" style="font-size:12px">View</button>
       <button type="button" id="view-as-me" style="font-size:12px;display:none" onclick="setViewAs('')">Back to me</button>
     </form>
+    <button id="tg-open" onclick="openTargets()">Targets</button>
     <span id="last-synced"></span>
     <button id="signout" onclick="handleSignOut()">Sign out</button>
   </div>
@@ -174,6 +198,15 @@
   <p>Signed in with your Spyne Google account.</p>
   <div id="gate-error"></div>
 </div>
+
+<div id="tg" onclick="if(event.target===this)closeTargets()"><div class="box">
+  <button class="x" onclick="closeTargets()">Close</button>
+  <h2>Targets</h2>
+  <p class="lead">One place for every target on the 5 Efficiency cards. A change applies from the date you pick (earlier days keep the
+    old target). This page and the Production Dashboard use it within a minute; the Metabase cards are updated by the sync job within
+    about 15 minutes, so TLs see the same numbers. Don't edit target numbers in Metabase: they are overwritten from here.</p>
+  <div id="tg-body">Loading…</div>
+</div></div>
 
 <main id="app">
   <div class="filter-bar">
@@ -205,7 +238,7 @@
   </div>
 
   <div id="cards"></div>
-  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093. Data is updated every 30 minutes. Every card is by IST hour; only the last 48 hours are available.</div>
+  <div class="refresh-note">Same cards and logic as the Efficiency tab of Metabase dashboard 1093; targets are set by admins on this page and copied to Metabase. Data is updated every 30 minutes. Every card is by IST hour; only the last 48 hours are available.</div>
 </main>
 
 <script>
@@ -312,7 +345,7 @@ window.onload = function () {
       document.getElementById('user-avatar').textContent = (String(me.email || '?').trim()[0] || '?').toUpperCase();   // initial badge (no Google photo is stored)
       document.getElementById('user-email').textContent = me.email || '';
       document.getElementById('user-badge').style.display = 'flex';
-      if (me.isAdmin) { document.getElementById('view-as').style.display = 'flex'; fillRecent(); }
+      if (me.isAdmin) { document.getElementById('view-as').style.display = 'flex'; document.getElementById('tg-open').style.display = 'inline-block'; fillRecent(); }
     })
     .catch(function () {});
   loadData();
@@ -532,6 +565,83 @@ function renderCards(data) {
     }
     container.appendChild(card);
   });
+}
+
+// ---------- Admin targets (efficiency_targets.js on the server) ----------
+const TG_URL = '/production-efficiency-userwise/api/targets';
+let tgData = null;
+function tgEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function istToday() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
+function fmtDay(d) { return d <= '2000-01-01' ? 'the start' : new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+function openTargets() { document.getElementById('tg').style.display = 'block'; document.body.style.overflow = 'hidden'; loadTargets(); }
+function closeTargets() { document.getElementById('tg').style.display = 'none'; document.body.style.overflow = ''; }
+function loadTargets() {
+  fetch(TG_URL).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); })
+    .then(function (j) { tgData = j; renderTargets(); })
+    .catch(function (e) { document.getElementById('tg-body').innerHTML = '<div class="warn">' + tgEsc(e.message) + '</div>'; });
+}
+// entries for key+scope, newest effective date first; same date -> latest entry wins
+function tgList(key, scope) {
+  const l = tgData.rows.filter(function (r) { return r.key === key && (r.scope || '') === (scope || ''); })
+    .sort(function (a, b) { return a.effective_from < b.effective_from ? 1 : a.effective_from > b.effective_from ? -1 : b.id - a.id; });
+  const seen = {}; return l.filter(function (r) { if (seen[r.effective_from]) return false; seen[r.effective_from] = 1; return true; });
+}
+function tgNow(list) { const t = istToday(); for (const r of list) if (r.effective_from <= t) return r; return null; }
+function tgHist(list, unit) {
+  return '<div class="hist">' + list.map(function (r) {
+    return (r.value == null ? 'no own target (uses default)' : tgEsc(r.value) + ' ' + tgEsc(unit)) + ' from ' + fmtDay(r.effective_from) +
+      (r.set_by && r.set_by !== 'seed' ? ' · ' + tgEsc(r.set_by.split('@')[0]) + (r.note ? ' · ' + tgEsc(r.note) : '') + ' <button title="Remove this entry" onclick="tgUndo(' + r.id + ')">undo</button>' : ' · from Metabase');
+  }).join('<br>') + '</div>';
+}
+function tgForm(key, scope, isEnt, allowClear) {
+  const id = 'f' + Math.random().toString(36).slice(2, 8);
+  return '<form id="' + id + '" onsubmit="event.preventDefault();tgSave(\'' + id + '\')" data-key="' + tgEsc(key) + '" data-scope="' + tgEsc(scope || '') + '">' +
+    (isEnt ? '<input class="nm" name="scope" placeholder="Enterprise name, exactly as in the data" required>' : '') +
+    '<input type="number" name="value" step="any" min="0" placeholder="New target"' + (allowClear ? '' : ' required') + '>' +
+    '<label style="font-size:12px;color:var(--muted)">from <input type="date" name="from" value="' + istToday() + '" required></label>' +
+    '<input class="note" name="note" placeholder="Reason (optional)">' +
+    '<button type="submit">' + (isEnt ? 'Add enterprise' : 'Save') + '</button>' +
+    (allowClear ? '<span style="font-size:11px;color:var(--muted)">leave the number empty to drop its own target</span>' : '') +
+    '</form><div class="msg" id="' + id + '-msg"></div>';
+}
+function renderTargets() {
+  const d = tgData; let h = '';
+  if (!d.stored) h += '<div class="warn">Targets can\'t be saved right now (' + tgEsc(d.error || 'no database') + '); the values shown are the Metabase values.</div>';
+  d.catalog.forEach(function (c) {
+    h += '<section><h3>' + tgEsc(c.title) + ' <span style="color:var(--muted);font-weight:400">· Metabase card ' + c.card + '</span></h3><table>';
+    c.slots.forEach(function (s) {
+      if (s.type === 'ent') {
+        const scopes = []; d.rows.forEach(function (r) { if (r.key === s.key && scopes.indexOf(r.scope) < 0) scopes.push(r.scope); });
+        scopes.forEach(function (sc) {
+          const list = tgList(s.key, sc), now = tgNow(list);
+          h += '<tr><td class="lbl">' + tgEsc(sc) + '<small>' + tgEsc(s.label) + '</small></td><td class="now"><b>' + (now && now.value != null ? tgEsc(now.value) : '—') + '</b> ' +
+            (now && now.value != null ? tgEsc(s.unit) : 'uses the default') + tgHist(list, s.unit) + tgForm(s.key, sc, false, true) + '</td></tr>';
+        });
+        h += '<tr><td class="lbl">Add an enterprise<small>its own ' + tgEsc(s.unit) + ' instead of the default</small></td><td>' + tgForm(s.key, '', true, false) + '</td></tr>';
+      } else {
+        const list = tgList(s.key, ''), now = tgNow(list);
+        h += '<tr><td class="lbl">' + tgEsc(s.label) + '</td><td class="now"><b>' + (now ? tgEsc(now.value) : '—') + '</b> ' + tgEsc(s.unit) + tgHist(list, s.unit) + tgForm(s.key, '', false, false) + '</td></tr>';
+      }
+    });
+    h += '</table></section>';
+  });
+  document.getElementById('tg-body').innerHTML = h;
+}
+function tgSave(id) {
+  const f = document.getElementById(id), msg = document.getElementById(id + '-msg');
+  const body = { key: f.dataset.key, scope: f.dataset.scope || (f.scope ? f.scope.value : ''), value: f.value.value, effective_from: f.from.value, note: f.note.value };
+  msg.className = 'msg'; msg.textContent = 'Saving…';
+  fetch(TG_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); })
+    .then(function () { loadTargets(); loadData(); })
+    .catch(function (e) { msg.className = 'msg err'; msg.textContent = e.message; });
+}
+function tgUndo(id) {
+  if (!confirm('Remove this entry? The previous target applies again.')) return;
+  fetch(TG_URL + '/' + id, { method: 'DELETE' })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); })
+    .then(function () { loadTargets(); loadData(); })
+    .catch(function (e) { alert(e.message); });
 }
 </script>
 </body>
