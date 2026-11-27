@@ -283,7 +283,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <span><i style="background:var(--a)"></i>Shift day not finished yet, numbers still growing</span>
       <span><b style="color:var(--r)">⚠ Keka</b> flashing: the day's status does not match Keka (hover it for the Keka code and meaning).</span>
       <span>Actual Working can be typed over when someone worked outside the window; the Metabase number stays under it.</span>
-      <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Numbers update 10 min before each shift ends, or with Sync. Approved days (and days at L2) keep their numbers.</span>
+      <span>Work is counted from <b id="lgBuf">2 h</b> before shift start to <b id="lgBuf2">2 h</b> after shift end, filed under the day the shift starts. Numbers update 10 min before each shift ends and again when the after-shift buffer is over, or with Sync. Approved days (and days at L2) keep their numbers.</span>
     </div>
   </section>
 
@@ -447,7 +447,7 @@ function boot() {
     S.range = { from: $('from').value, to: $('to').value }; drShow();
     loadRows(); loadRosters().then(loadAccess); loadTlRosters(); loadPending();
     $('newTlr').hidden = !isMgr();
-    $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends';
+    $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends and after the buffer';
     var st = me.settings;
     $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
     $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
