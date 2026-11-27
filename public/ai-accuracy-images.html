@@ -812,7 +812,7 @@
   function consoleLink(dim, r) {
     var tid = dim === 'team' ? r.id : '', eid = dim === 'ent' ? r.id : r.eid;
     if (!eid) return '';
-    var url = 'https://console.spyne.ai/home?team_id=' + encodeURIComponent('[' + (tid || '') + ']') + '&enterprise_id=' + encodeURIComponent(eid);
+    var url = 'https://console.spyne.ai/inventory/v2/listings?enterprise_id=' + encodeURIComponent(eid) + (tid ? '&team_id=' + encodeURIComponent(tid) : '');
     return '<a class="cl" href="' + esc(url) + '" target="_blank" rel="noopener" title="Open in Spyne Console" onclick="event.stopPropagation()">↗</a>';
   }
   function rowsFor(dim) {
