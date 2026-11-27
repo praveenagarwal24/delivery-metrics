@@ -189,6 +189,7 @@
   td.nm .s { color: var(--muted); font-size: 11.5px; }
   td.nm a.cl { margin-left: 5px; color: var(--accent); text-decoration: none; font-size: 12px; opacity: .8; }
   td.nm a.cl:hover { opacity: 1; }
+  tfoot td { position: sticky; bottom: 0; z-index: 1; background: var(--surface-2); font-weight: 600; border-top: 1px solid var(--line); border-bottom: 0; }
   tr.click { cursor: pointer; }
   tr.click:hover td { background: var(--accent-soft); }
   td.heat { min-width: 52px; font-size: 12px; }
@@ -744,6 +745,8 @@
   /* ---------- angle wheel ---------- */
   function heatFill(a) { if (a == null) return 'var(--surface-3)'; var e = Math.max(0, Math.min(1, (0.97 - a) / 0.25)); return 'rgba(var(--heat),' + (0.08 + e * 0.7).toFixed(3) + ')'; }
   function heat(a) { if (a == null) return ''; var e = Math.max(0, Math.min(1, (0.95 - a) / 0.25)); return 'background:rgba(var(--heat),' + (e * 0.55).toFixed(3) + ')'; }
+  // total rows are sticky: lay the heat tint over an opaque background so rows scrolling underneath don't show through
+  function heatT(a) { var h = heat(a); if (!h) return ''; var c = h.slice(11); return 'background:linear-gradient(' + c + ',' + c + '),var(--surface-2)'; }
   function renderWheel() {
     var rows = {}; (data.dims.ab || []).forEach(function (r) { rows[r.id] = r; });
     var cx = 160, cy = 156, R = 144, r0 = 60, g = '', sel = st.f.ab || [];
@@ -817,7 +820,7 @@
     return (data.dims[dim] || []).map(function (r) {
       var v = r.p[0], qq = r.p[1], m = r.p[2], a = acc(v, qq, m), pa = acc(r.p[3], r.p[4], r.p[5]);
       var tr = []; for (var i = 0; i < NB; i++) tr.push({ v: r.p[6 + i * 3], a: acc(r.p[6 + i * 3], r.p[7 + i * 3], r.p[8 + i * 3]) });
-      return { id: r.id, name: r.name, sub: r.sub, eid: r.eid, arr: r.arr, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr };
+      return { id: r.id, name: r.name, sub: r.sub, eid: r.eid, arr: r.arr, vsrc: r.vsrc, web: r.vsrc ? r.vsrc[0] : 0, spy: r.vsrc ? r.vsrc[1] : 0, v: v, q: qq, m: m, a: a, b: post(v, m), qp: v ? qq / v : null, mp: v ? m / v : null, d: hasP && a != null && pa != null && r.p[3] >= 10 ? a - pa : null, tr: tr, p: r.p };
     }).filter(function (r) { return r.v > 0 && r.v >= minN && (!q || (r.name + ' ' + r.sub + ' ' + r.id).toLowerCase().indexOf(q) >= 0); });
   }
   function sortRows(rows, s) {
@@ -831,7 +834,7 @@
   function renderTable() {
     each('button', $('tabs'), function (b) { b.classList.toggle('on', b.dataset.d === st.tab); });
     if (st.tab === 'vin') return renderVins();
-    var dim = st.tab, rows = sortRows(rowsFor(dim), st.sort), NB = data.trendBuckets, B = data.buckets.length;
+    var dim = st.tab, rows = sortRows(rowsFor(dim), st.sort), NB = data.trendBuckets, B = data.buckets.length, hasPrevT = data.tot[3] > 0;
     var hasSub = dim === 'team' || dim === 'usr' || dim === 'ent' || dim === 'tag', hasArr = dim === 'ent' || dim === 'team';
     var arrow = function (k) { return st.sort.k === k ? (st.sort.dir < 0 ? ' ▼' : ' ▲') : ''; };
     var maxV = rows.reduce(function (a, r) { return Math.max(a, r.v); }, 1);
@@ -857,7 +860,25 @@
         + (st.level === 'vin' ? '' : '<td>' + pct(r.b) + '</td>') + '<td>' + pct(r.qp) + '</td><td>' + pct(r.mp, 2) + '</td>'
         + r.tr.map(function (t) { return '<td class="heat" style="' + heat(t.a) + '" title="' + fmtN(t.v || 0) + ' images">' + (t.a == null ? '<span class="muted">–</span>' : pct(t.a, 0)) + '</td>'; }).join('') + '</tr>';
     });
-    h += '</tbody></table>';
+    h += '</tbody>';
+    if (rows.length) {
+      var T = { v: 0, q: 0, m: 0, pv: 0, pq: 0, pm: 0, arr: 0, web: 0, spy: 0, tv: [], tq: [], tm: [] };
+      for (var j = 0; j < NB; j++) { T.tv.push(0); T.tq.push(0); T.tm.push(0); }
+      rows.forEach(function (r) {
+        T.v += r.v; T.q += r.q; T.m += r.m; T.pv += r.p[3] || 0; T.pq += r.p[4] || 0; T.pm += r.p[5] || 0; T.arr += r.arr || 0; T.web += r.web || 0; T.spy += r.spy || 0;
+        for (var j = 0; j < NB; j++) { T.tv[j] += r.p[6 + j * 3] || 0; T.tq[j] += r.p[7 + j * 3] || 0; T.tm[j] += r.p[8 + j * 3] || 0; }
+      });
+      var tA = acc(T.v, T.q, T.m), tPA = acc(T.pv, T.pq, T.pm), tD = hasPrevT && tA != null && tPA != null && T.pv >= 10 ? tA - tPA : null;
+      h += '<tfoot><tr><td class="l"></td><td class="nm">Total <span class="muted">(' + fmtN(rows.length) + ')</span></td>'
+        + (hasArr ? '<td>' + (T.arr ? '$' + Math.round(T.arr).toLocaleString('en-US') : '<span class="muted">–</span>') + '</td>' : '')
+        + '<td>' + fmtN(T.v) + '</td>'
+        + (dim === 'vt' ? '<td>' + fmtN(T.web) + ' <span class="muted">' + pct(T.v ? T.web / T.v : null, 0) + '</span></td><td>' + fmtN(T.spy) + ' <span class="muted">' + pct(T.v ? T.spy / T.v : null, 0) + '</span></td>' : '')
+        + '<td style="' + heatT(tA) + '"><b>' + pct(tA) + '</b></td>'
+        + '<td>' + (tD == null ? '<span class="muted">–</span>' : deltaHtml(tA, tA - tD, true)) + '</td>'
+        + (st.level === 'vin' ? '' : '<td>' + pct(post(T.v, T.m)) + '</td>') + '<td>' + pct(T.v ? T.q / T.v : null) + '</td><td>' + pct(T.v ? T.m / T.v : null, 2) + '</td>'
+        + T.tv.map(function (tv, j) { var ta = acc(tv, T.tq[j], T.tm[j]); return '<td class="heat" style="' + heatT(ta) + '" title="' + fmtN(tv) + ' images">' + (ta == null ? '<span class="muted">–</span>' : pct(ta, 0)) + '</td>'; }).join('') + '</tr></tfoot>';
+    }
+    h += '</table>';
     if (!rows.length) h = '<div class="empty">No rows for this selection' + (+$('minN').value ? ' — try a lower “Min images”' : '') + '.</div>';
     else if (rows.length > 1500) h += '<div class="empty">Showing 1,500 of ' + fmtN(rows.length) + ' rows — search, raise “Min images”, or download the CSV.</div>';
     $('tbl').innerHTML = h;
@@ -895,7 +916,13 @@
       h += '<tr><td class="l"><b>' + esc(r.vin || r.sku) + '</b></td><td class="l">' + esc(r.entName) + '</td><td class="l">' + esc(r.teamName) + '</td><td class="l">' + esc(r.user) + '</td><td class="l">' + esc(r.src) + '</td><td class="l">' + esc(r.region) + '</td>'
         + '<td class="l"><b>' + esc(r.vt) + '</b></td><td class="l">' + (r.vtWeb ? esc(r.vtWeb) : '<span class="muted">not found</span>') + '</td><td class="l">' + (r.vtSpyne ? esc(r.vtSpyne) : '<span class="muted">–</span>') + '</td><td class="l">' + esc(r.day) + '</td><td>' + fmtN(r.v) + '</td><td>' + fmtN(r.q) + '</td><td>' + fmtN(r.m) + '</td><td style="' + heat(r.a) + '"><b>' + pct(r.a) + '</b></td></tr>';
     });
-    h += '</tbody></table>';
+    h += '</tbody>';
+    if (rows.length) {
+      var tv = 0, tq = 0, tm = 0; rows.forEach(function (r) { tv += r.v; tq += r.q; tm += r.m; });
+      var ta = acc(tv, tq, tm);
+      h += '<tfoot><tr><td class="l">Total <span class="muted">(' + fmtN(rows.length) + ' VINs)</span></td><td class="l" colspan="9"></td><td>' + fmtN(tv) + '</td><td>' + fmtN(tq) + '</td><td>' + fmtN(tm) + '</td><td style="' + heatT(ta) + '"><b>' + pct(ta) + '</b></td></tr></tfoot>';
+    }
+    h += '</table>';
     if (!rows.length) h = '<div class="empty">No VINs for this selection.</div>';
     else if (rows.length > 2000 || vinData.capped) h += '<div class="empty">Showing ' + fmtN(Math.min(2000, rows.length)) + ' of ' + fmtN(rows.length) + (vinData.capped ? ' (the 20,000 VINs with the most fixes)' : '') + ' — search, or download the CSV for all of them.</div>';
     $('tbl').innerHTML = h;
@@ -912,7 +939,7 @@
     var trTot = function (i) { return data.trend[(B - NB + i) * 3]; };
     var rows = data.reasons.map(function (r) {
       var tr = []; for (var i = 0; i < NB; i++) tr.push({ n: r.p[2 + i], s: trTot(i) ? r.p[2 + i] / trTot(i) : null });
-      return { reason: r.reason, act: r.act === 'manual' ? 'Manual re-edit' : 'QC tool', n: r.p[0], s: cur ? r.p[0] / cur : null, d: cur && prev ? r.p[0] / cur - r.p[1] / prev : null, tr: tr };
+      return { reason: r.reason, act: r.act === 'manual' ? 'Manual re-edit' : 'QC tool', pn: r.p[1], n: r.p[0], s: cur ? r.p[0] / cur : null, d: cur && prev ? r.p[0] / cur - r.p[1] / prev : null, tr: tr };
     }).filter(function (r) { return r.n > 0; });
     sortRows(rows, st.rsort);
     var arrow = function (k) { return st.rsort.k === k ? (st.rsort.dir < 0 ? ' ▼' : ' ▲') : ''; };
@@ -926,7 +953,16 @@
         + '<td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.s, r.s - r.d, false)) + '</td>'
         + r.tr.map(function (t) { return '<td title="' + fmtN(t.n) + ' images">' + (t.s == null ? '–' : pct(t.s, 1)) + '</td>'; }).join('') + '</tr>';
     });
-    h += '</tbody></table>';
+    h += '</tbody>';
+    if (rows.length) {
+      var tn = 0, tpn = 0, ttr = []; for (var j = 0; j < NB; j++) ttr.push(0);
+      rows.forEach(function (r) { tn += r.n; tpn += r.pn || 0; r.tr.forEach(function (t, j) { ttr[j] += t.n || 0; }); });
+      var ts = cur ? tn / cur : null, tds = cur && prev ? tn / cur - tpn / prev : null;
+      h += '<tfoot><tr title="An image can have several reasons, so this counts corrections, not unique images"><td class="nm">Total <span class="muted">(' + fmtN(rows.length) + ' reasons)</span></td><td class="l"></td><td>' + fmtN(tn) + '</td><td>' + pct(ts, 2) + '</td>'
+        + '<td>' + (tds == null ? '<span class="muted">–</span>' : deltaHtml(ts, ts - tds, false)) + '</td>'
+        + ttr.map(function (n, j) { var d = trTot(j); return '<td title="' + fmtN(n) + ' images">' + (d ? pct(n / d, 1) : '–') + '</td>'; }).join('') + '</tr></tfoot>';
+    }
+    h += '</table>';
     $('rtbl').innerHTML = rows.length ? h : '<div class="empty">No corrections in this selection.</div>';
     each('th[data-k]', $('rtbl'), function (th) { th.onclick = function () { var k = th.dataset.k; st.rsort = { k: k, dir: st.rsort.k === k ? -st.rsort.dir : (k === 'reason' || k === 'act' ? 1 : -1) }; renderReasons(); }; });
     renderReasons.rows = rows;
@@ -953,7 +989,7 @@
     return (S.dims[k] || []).map(function (r) {
       var n = r.p[0], f = r.p[1], a = n ? (n - f) / n : null, pa = r.p[3] >= 20 ? (r.p[3] - r.p[4]) / r.p[3] : null;
       var h = a == null || n < 30 ? 'grey' : healthOf(n * 1e6, a, pa, avg, 1);   // volume check done here (>= 30 VINs)
-      return { id: r.id, name: r.name, sub: r.sub, n: n, f: f, a: a, d: a != null && pa != null ? a - pa : null, h: h, hs: { red: 0, amber: 1, green: 2, grey: 3 }[h] };
+      return { id: r.id, name: r.name, sub: r.sub, n: n, f: f, a: a, pn: r.p[3], pf: r.p[4], d: a != null && pa != null ? a - pa : null, h: h, hs: { red: 0, amber: 1, green: 2, grey: 3 }[h] };
     }).filter(function (r) { return r.n > 0; });
   }
   function renderSeq() {
@@ -968,7 +1004,13 @@
     rows.slice(0, 500).forEach(function (r, i) {
       h += '<tr class="click" data-i="' + i + '"><td class="l">' + dotHtml(r.h) + '</td><td class="nm">' + esc(r.name) + (r.sub && (k === 'team' || k === 'ent') ? '<div class="s">' + esc(r.sub) + '</div>' : '') + '</td><td>' + fmtN(r.n) + '</td><td>' + (r.f ? '<b>' + fmtN(r.f) + '</b>' : '<span class="muted">0</span>') + '</td><td><b>' + pct(r.a, 2) + '</b></td><td>' + (r.d == null ? '<span class="muted">–</span>' : deltaHtml(r.a, r.a - r.d, true)) + '</td></tr>';
     });
-    h += '</tbody></table>';
+    h += '</tbody>';
+    if (rows.length) {
+      var tn = 0, tf = 0, tpn = 0, tpf = 0; rows.forEach(function (r) { tn += r.n; tf += r.f; tpn += r.pn || 0; tpf += r.pf || 0; });
+      var ta = tn ? (tn - tf) / tn : null, tpa = tpn >= 20 ? (tpn - tpf) / tpn : null;
+      h += '<tfoot><tr><td class="l"></td><td class="nm">Total <span class="muted">(' + fmtN(rows.length) + ')</span></td><td>' + fmtN(tn) + '</td><td>' + (tf ? '<b>' + fmtN(tf) + '</b>' : '<span class="muted">0</span>') + '</td><td><b>' + pct(ta, 2) + '</b></td><td>' + (ta == null || tpa == null ? '<span class="muted">–</span>' : deltaHtml(ta, tpa, true)) + '</td></tr></tfoot>';
+    }
+    h += '</table>';
     $('stbl').innerHTML = rows.length ? h : '<div class="empty">No rows.</div>';
     each('th[data-k]', $('stbl'), function (th) { th.onclick = function () { var x = th.dataset.k; st.sqSort = { k: x, dir: st.sqSort.k === x ? -st.sqSort.dir : (x === 'name' || x === 'hs' ? 1 : -1) }; renderSeq(); }; });
     each('tr.click', $('stbl'), function (tr) { tr.onclick = function () { var r = rows[+tr.dataset.i]; applyDim(k, r.id, r.name); }; });
