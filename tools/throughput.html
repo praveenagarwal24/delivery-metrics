@@ -383,7 +383,7 @@ var NAMES = {};       // everyone with a role (admins too)
 
 var S = { shiftSel: new Set(), teamSel: new Set(), statusSel: new Set(), me: null, rows: [], rosters: [], sel: new Set(), kpi: '', view: 'log', roster: null, shut: new Set(), wdShut: false };
 // Work done columns fold together from their group header (remembered in this browser only)
-var CK = [['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video']];
+var CK = [['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['bulk_qc', 'Bulk QC']];
 try { S.wdShut = localStorage.getItem('tp-wd-shut') === '1'; } catch (e) {}
 var $ = function (id) { return document.getElementById(id); };
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -531,7 +531,7 @@ function render() {
   $('cnt-pend').hidden = !c.pend; $('cnt-pend').textContent = c.pend;
   $('count').textContent = rows.length + ' of ' + base.length + ' rows';
   if (!rows.length) { $('tw').innerHTML = '<div class="msg">No rows for these filters. Change the dates or clear a filter.</div>'; updSel(); return; }
-  var h = '<table id="tbl"' + (S.wdShut ? ' class="wdshut"' : '') + '><thead><tr class="grp"><th colspan="6" class="fz last" style="left:0"></th><th></th><th colspan="' + (S.wdShut ? 1 : 6) + '" class="wgrp wdh" id="wdh" title="Click to ' + (S.wdShut ? 'show' : 'hide') + ' the work done columns"><span class="car" aria-hidden="true">▾</span>Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
+  var h = '<table id="tbl"' + (S.wdShut ? ' class="wdshut"' : '') + '><thead><tr class="grp"><th colspan="6" class="fz last" style="left:0"></th><th></th><th colspan="' + (S.wdShut ? 1 : CK.length) + '" class="wgrp wdh" id="wdh" title="Click to ' + (S.wdShut ? 'show' : 'hide') + ' the work done columns"><span class="car" aria-hidden="true">▾</span>Work done (counts)</th><th colspan="6">Minutes</th><th colspan="3"></th></tr><tr class="cols">'
     + '<th class="fz"><input type="checkbox" id="selAll" aria-label="Select all rows you can approve"></th><th class="fz">Date</th><th class="fz">Shift time</th><th class="fz">Team</th><th class="fz">Shift TL</th><th class="fz last">Name</th><th>EMP ID</th>'
     + '' + CK.map(function (c) { return '<th class="n wgrp" data-ck>' + c[1] + '</th>'; }).join('') + '<th class="wgrp" data-wdx title="Work done columns are folded. Click Work done to show them.">⋯</th>'
     + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
@@ -555,7 +555,7 @@ function render() {
       var g = groups[lastG], shut = S.shut.has(lastG), cnt = {}, tls = {}, mine = g.filter(waitsForMe), np = g.filter(pending).length;
       g.forEach(function (x) { cnt[x.status] = (cnt[x.status] || 0) + 1; if (x.tl_email) tls[tlName(x.tl_email)] = 1; });
       var allSel = mine.length && mine.every(function (x) { return S.sel.has(x.date + '|' + x.emp_id); });
-      h += '<tr class="shg' + (shut ? ' shut' : '') + '" data-grp="' + esc(lastG) + '"><td colspan="' + (S.wdShut ? 17 : 22) + '"><span class="shl">'
+      h += '<tr class="shg' + (shut ? ' shut' : '') + '" data-grp="' + esc(lastG) + '"><td colspan="' + (S.wdShut ? 17 : 16 + CK.length) + '"><span class="shl">'
         + (mine.length ? '<input type="checkbox" class="gsel" aria-label="Select this shift’s rows you can approve"' + (allSel ? ' checked' : '') + '>' : '')
         + '<span class="car" aria-hidden="true">▾</span><b>' + fmtDate(r.date) + ' ' + dow(r.date) + ' · ' + esc(shiftLabel(r) || 'No shift') + '</b>'
         + '<span>' + g.length + (g.length === 1 ? ' person' : ' people') + '</span>'
@@ -633,7 +633,7 @@ function updSel() {
 function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
 function saveField(key, f, v) {
   var r = rowByKey(key); if (!r) return;
-  var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];
+  var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video', 'bulk_qc'];
   var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (numeric.indexOf(f) >= 0 ? (v === '' ? null : Number(v)) : v);
   api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
     var was = r.approved; Object.assign(r, j.row); derive(r); render(); toast(was ? 'Saved. Approval kept, change logged.' : 'Saved');
@@ -662,7 +662,7 @@ function showHist(key) {
   }).catch(function (e) { toast(e.message); });
 }
 function csv() {
-  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['keka_code', 'Keka code'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
+  var cols = [['date', 'Date'], ['shift_time', 'Shift time'], ['team', 'Team'], ['tl_email', 'Shift TL'], ['name', 'Name'], ['emp_id', 'EMP ID'], ['qc_images', 'QC / Filteration'], ['autopix', 'Autopix Editing'], ['auto_edit', 'Auto/Ecom Editing'], ['qc360', '360 QC'], ['edit360', '360 Editing'], ['video', 'Video'], ['bulk_qc', 'Bulk QC'], ['actual_mins', 'Actual Working Mins.'], ['actual_metabase', 'Actual Working Mins. (Metabase)'], ['extra_mins', 'Extra Mins. Added'], ['wo_ot_mins', 'Total working Mins. without OT'], ['ot_mins', 'OT Mins.'], ['ot_days', 'OT'], ['final_mins', 'Actual Mins.'], ['status', 'Status'], ['keka_code', 'Keka code'], ['remarks', 'Remarks'], ['approved', 'Approved'], ['approved_by', 'Approved by'], ['source', 'Source']];
   var lines = [cols.map(function (c) { return c[1]; }).join(',')].concat(filtered().map(function (r) {
     return cols.map(function (c) { var v = c[0] === 'tl_email' ? tlName(r.tl_email) : r[c[0]]; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
   }));
