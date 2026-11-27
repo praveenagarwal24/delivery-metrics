@@ -33,6 +33,7 @@ const imagesDetail = require('./images_detail');
 const dm360 = require('./dm360');
 const guidelines = require('./guidelines');
 const efficiency = require('./efficiency');
+const costing = require('./costing');
 const vinassignTokens = require('./vinassign_tokens');
 const production = require('./production');
 const throughput = require('./throughput');
@@ -403,6 +404,8 @@ guidelines.mountPublic(app, config);
 kekaIngest.mountPublic(app, config);
 // Efficiency targets for the Metabase sync job (GET /production-efficiency-userwise/api/targets-sync, X-Sync-Token)
 efficiency.mountPublic(app, config);
+// Daily Production Costing sheet feed (GET /costing/bulk-qc.csv, X-Costing-Token; costing.js)
+costing.mountPublic(app, config);
 
 // VIN Migration (/vin-migration): anyone with a Spyne console login, via Google; its own sign-in (vinmig.js)
 vinmig.mount(app, config);
