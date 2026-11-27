@@ -96,7 +96,8 @@ function load(){
     }
     window._max=j.max; if(!$('to').value&&j.max)$('to').value=j.max;
     $('refresh').disabled=false;
-    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · refreshed '+new Date().toLocaleTimeString();
+    var syncTxt=j.lastSync?'last fetched '+new Date(j.lastSync).toLocaleString():'last fetched —';
+    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · '+syncTxt+' · refreshed '+new Date().toLocaleTimeString();
     $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
     fillUsers(); render();
   }).catch(function(e){$('refresh').disabled=false;$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});

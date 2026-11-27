@@ -7,6 +7,7 @@
  * Reads only (SELECT); the table is loaded separately by the Keka sync (keka_sync login). */
 const fs = require('fs');
 const path = require('path');
+const kekaSync = require('./keka_sync');
 
 const BASE = '/qc_team_performance/keka-report';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -34,7 +35,7 @@ function mount(app, config, getPool) {
         "to_char(in_time,'HH24:MI') AS tin, premise_in AS prem, to_char(out_time,'HH24:MI') AS tout, email " +
         'FROM keka_daily_status WHERE status_date BETWEEN $1::date AND $2::date ' +
         'ORDER BY status_date DESC, emp_name, emp_no LIMIT ' + MAX_ROWS, [lo, hi]);
-      res.json({ rows: r.rows, min: bounds.rows[0].min, max: bounds.rows[0].max, total: bounds.rows[0].n, truncated: r.rows.length >= MAX_ROWS });
+      res.json({ rows: r.rows, min: bounds.rows[0].min, max: bounds.rows[0].max, total: bounds.rows[0].n, truncated: r.rows.length >= MAX_ROWS, lastSync: kekaSync.lastSyncAt() });
     } catch (e) {
       console.error('[keka-report] query failed: ' + (e && e.message));
       res.status(500).json({ error: 'Query failed: ' + (e && e.message) });

@@ -28,6 +28,7 @@ const RATE_MS = 1500;  // pause between paginated calls (50 req/min limit)
 let pool = null;
 let timer = null;
 let running = false;
+let lastSyncAt = null;
 
 // ── helpers ─────────────────────────────────────────────────────
 
@@ -366,6 +367,7 @@ async function run(config) {
     // Write to RDS
     const result = await writeRows(config, rows);
     const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+    lastSyncAt = new Date().toISOString();
     console.log(TAG, 'done:', rows.length, 'rows written in', elapsed + 's.',
       'Table:', result.total_rows, 'rows, latest', result.max);
   } catch (e) {
@@ -401,4 +403,4 @@ function stop() {
   if (pool) { pool.end().catch(function () {}); pool = null; }
 }
 
-module.exports = { start: start, stop: stop, run: run };
+module.exports = { start: start, stop: stop, run: run, lastSyncAt: function () { return lastSyncAt; } };
