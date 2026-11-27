@@ -263,7 +263,7 @@ function parseTs(ts) {
   } catch (_) { return null; }
 }
 
-async function fetchAttendance(token, domain, employeeIds, start, end, holidays, leaves, wfhDays) {
+async function fetchAttendance(token, domain, employeeIds, start, end, holidays, leaves, wfhDays, todayIST) {
   const rows = [];
   // Split into 90-day chunks
   let s = new Date(start + 'T00:00:00Z');
@@ -309,6 +309,7 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
         if (leaveCode) status = leaveCode;
         else if (hasIn) status = isWfh ? 'WFH' : 'P';
         else if (isWfh) status = 'WFH';
+        else if (todayIST && attDate === todayIST) status = null;
         else status = 'A';
       }
 
@@ -409,22 +410,21 @@ async function run(config) {
     const afterSkip = Object.keys(employees).length;
     if (afterSkip < empCount) console.log(TAG, 'skipped', empCount - afterSkip, 'employees');
 
-    // Rolling 20-day window: yesterday - 19 days → yesterday (skip today — shifts not over yet)
+    // Rolling 20-day window: today - 20 days → today
     const tod = today();
-    const yest = new Date(new Date(tod + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
     const start20 = new Date(new Date(tod + 'T00:00:00Z').getTime() - 20 * 86400000).toISOString().slice(0, 10);
-    const ranges = [[start20, yest]];
+    const ranges = [[start20, tod]];
 
     const empIds = Object.values(employees).map(function (e) { return e.id; }).filter(Boolean);
 
-    const holidays = await fetchHolidays(token, domain, start20, yest);
-    const leaves = await fetchLeaves(token, domain, start20, yest);
-    const wfhDays = await fetchWfh(token, domain, start20, yest);
+    const holidays = await fetchHolidays(token, domain, start20, tod);
+    const leaves = await fetchLeaves(token, domain, start20, tod);
+    const wfhDays = await fetchWfh(token, domain, start20, tod);
 
     let allRows = [];
     for (const [start, end] of ranges) {
       console.log(TAG, 'fetching attendance', start, '→', end, 'for', empIds.length, 'people');
-      const att = await fetchAttendance(token, domain, empIds, start, end, holidays, leaves, wfhDays);
+      const att = await fetchAttendance(token, domain, empIds, start, end, holidays, leaves, wfhDays, tod);
       console.log(TAG, att.length, 'attendance rows for', start, '→', end);
 
       // Keep only rows for employees in the filtered set, enrich with name + email

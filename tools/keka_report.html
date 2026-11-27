@@ -217,7 +217,7 @@ function render(){
   $('head').innerHTML=COLS.map(function(c){return '<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?' ▲':' ▼'):'')+'</th>';}).join('');
   $('body').innerHTML=rows.map(function(r){
     return '<tr><td>'+esc(r.d)+'</td><td>'+esc(r.emp_no)+'</td><td>'+esc(r.name)+'</td><td class="mut">'+esc(r.email)+'</td>'+
-      '<td><b title="'+esc(CODE_NAME[r.status]||'')+'">'+esc(r.status)+'</b></td><td><span class="pill k-'+r.grp+'">'+LABEL[r.grp]+'</span></td>'+
+      '<td><b title="'+esc(CODE_NAME[r.status]||'')+'">'+esc(r.status||'—')+'</b></td><td><span class="pill k-'+r.grp+'">'+LABEL[r.grp]+'</span></td>'+
       '<td>'+esc(r.tin||'—')+'</td><td>'+esc(r.prem||'—')+'</td><td>'+esc(r.tout||'—')+'</td></tr>';}).join('');
   $('empty').hidden=rows.length>0;
 }
