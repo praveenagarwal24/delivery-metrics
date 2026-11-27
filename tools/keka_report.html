@@ -16,7 +16,7 @@ h1{font-size:20px;margin:0 0 2px}.sub{color:var(--mut);font-size:13px;margin-bot
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px}
 .f{display:flex;flex-direction:column;gap:4px;min-width:140px}.f label{font-size:12px;color:var(--mut)}
-.f input,.f select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;min-height:38px}
+.f input{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;min-height:38px}
 .f.grow{flex:1;min-width:180px}
 button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;min-height:38px}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
@@ -38,6 +38,19 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 .note{color:var(--mut);font-size:12px;margin-top:10px}
 .msg{padding:14px;color:var(--mut)}.err{color:var(--r)}
 .mut{color:var(--mut)}
+.msel{position:relative}
+.msel-btn{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;min-height:38px;cursor:pointer}
+.msel-btn::after{content:'▾';margin-left:6px;font-size:11px;color:var(--mut)}
+.msel-drop{position:absolute;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:340px;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.14);overflow:hidden}
+.msel-search{display:block;width:100%;border:0;border-bottom:1px solid var(--line);padding:8px 10px;font:13px/1.4 inherit;background:transparent;color:var(--ink);outline:none}
+.msel-search::placeholder{color:var(--mut)}
+.msel-list{max-height:220px;overflow:auto;padding:4px 0}
+.msel-actions{display:flex;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px}
+.msel-actions a{color:var(--acc);cursor:pointer;text-decoration:none}
+.msel-actions a:hover{text-decoration:underline}
+.msel-opt{display:flex;align-items:center;gap:8px;padding:5px 10px;cursor:pointer;font-size:13px;user-select:none}
+.msel-opt:hover{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.msel-opt input[type=checkbox]{margin:0;accent-color:var(--acc);flex-shrink:0}
 </style>
 </head>
 <body>
@@ -48,10 +61,25 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
   <div class="card filters">
     <div class="f"><label for="from">From</label><input type="date" id="from"></div>
     <div class="f"><label for="to">To</label><input type="date" id="to"></div>
-    <div class="f grow"><label for="user">User</label><select id="user"><option value="">All users</option></select></div>
-    <div class="f"><label for="status">Day status</label>
-      <select id="status"><option value="">All</option><option value="present">Present</option><option value="leave">Leave</option>
-      <option value="absent">Absent</option><option value="holiday">Holiday</option><option value="weekoff">Week-off</option><option value="other">Other / unknown</option></select></div>
+    <div class="f grow"><label>User</label>
+      <div class="msel" id="user-msel">
+        <button type="button" class="msel-btn" id="user-btn">All users</button>
+        <div class="msel-drop" id="user-drop" hidden>
+          <input class="msel-search" id="user-search" placeholder="Search users…">
+          <div class="msel-actions"><a id="user-all">Select all</a><a id="user-none">Clear</a></div>
+          <div class="msel-list" id="user-list"></div>
+        </div>
+      </div>
+    </div>
+    <div class="f"><label>Day status</label>
+      <div class="msel" id="status-msel">
+        <button type="button" class="msel-btn" id="status-btn">All</button>
+        <div class="msel-drop" id="status-drop" hidden>
+          <div class="msel-actions"><a id="status-all">Select all</a><a id="status-none">Clear</a></div>
+          <div class="msel-list" id="status-list"></div>
+        </div>
+      </div>
+    </div>
     <div class="f grow"><label for="q">Search</label><input id="q" type="search" placeholder="name, email, emp no, premise, code"></div>
     <button id="refresh" class="ghost" type="button" title="Re-read the latest rows from the database">&#8635; Refresh</button>
     <button id="reset" class="ghost" type="button">Reset</button>
@@ -65,68 +93,126 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 </div>
 
 <script>
-// Day-status grouping of Keka codes. Unknown codes fall into "other" so they stay visible.
 var GROUP={P:'present','P(MS)':'present','P(NS)':'present','A(R)':'present',WFH:'present',OD:'present',WOH:'present',
  WO:'weekoff',WOW:'weekoff',H:'holiday','H(R)':'holiday',
  L:'leave',SL:'leave',PL:'leave',UL:'leave',FL:'leave',SPL:'leave',ML:'leave',PT:'leave',BL:'leave',CL:'leave',CO:'leave',PTO:'leave','CL:WFH':'leave',
  A:'absent','WFH:A':'absent'};
-// Keka's own legend, shown as a tooltip on the Status cell
 var CODE_NAME={P:'Present','P(MS)':'Present - Missing Swipe','P(NS)':'Present - No Show Penalty','A(R)':'Attendance Regularized (worked, punch missing)',
  WFH:'Work From Home',OD:'On Duty',WOH:'Worked On Holiday',WO:'Weekly Off',WOW:'Weekly Off',H:'Holiday','H(R)':'Holiday (Regularized)',
  A:'Absent',L:'Leave',SL:'Sick Leave',PL:'Paid Leave',UL:'Unpaid Leave',FL:'Floater Leave',SPL:'Special Leave',ML:'Maternity Leave',
  PT:'Paternity Leave',BL:'Bereavement Leave',CL:'Casual Leave',CO:'Comp Offs',PTO:'Paid Time Off',NA:'Not Available','CL:WFH':'Half Casual Leave + Half WFH','WFH:A':'Half WFH + Half Absent'};
 var LABEL={present:'Present',leave:'Leave',absent:'Absent',holiday:'Holiday',weekoff:'Week-off',other:'Other'};
+var STATUS_KEYS=['present','leave','absent','holiday','weekoff','other'];
 var COLS=[['d','Date'],['emp_no','Emp no'],['name','Name'],['email','Email'],['status','Status'],['grp','Day type'],['tin','In'],['prem','Premise (in)'],['tout','Out']];
 var ALL=[],sortKey='d',sortDir=-1,BASE=location.pathname.replace(/\/$/,'');
+var selUsers=new Set(),selStatuses=new Set(),userMap={};
 
 function g(r){return GROUP[r.status]||'other';}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function $(id){return document.getElementById(id);}
 
+// ── multi-select dropdowns ──────────────────────────────────────
+function toggleDrop(id,other){$(other).hidden=true;$(id).hidden=!$(id).hidden;if(!$(id).hidden){var s=$(id).querySelector('.msel-search');if(s)s.focus();}}
+document.addEventListener('click',function(e){
+  if(!e.target.closest('#user-msel'))$('user-drop').hidden=true;
+  if(!e.target.closest('#status-msel'))$('status-drop').hidden=true;
+});
+$('user-btn').onclick=function(e){e.stopPropagation();toggleDrop('user-drop','status-drop');};
+$('status-btn').onclick=function(e){e.stopPropagation();toggleDrop('status-drop','user-drop');};
+
+// ── status multi-select ─────────────────────────────────────────
+(function(){
+  $('status-list').innerHTML=STATUS_KEYS.map(function(k){
+    return '<label class="msel-opt"><input type="checkbox" value="'+k+'"> '+esc(LABEL[k])+'</label>';
+  }).join('');
+})();
+$('status-list').addEventListener('change',function(e){
+  if(e.target.type!=='checkbox')return;
+  if(e.target.checked)selStatuses.add(e.target.value);else selStatuses.delete(e.target.value);
+  syncStatusBtn();render();
+});
+$('status-all').onclick=function(){STATUS_KEYS.forEach(function(k){selStatuses.add(k);});syncStatusChecks();syncStatusBtn();render();};
+$('status-none').onclick=function(){selStatuses.clear();syncStatusChecks();syncStatusBtn();render();};
+function syncStatusChecks(){[].forEach.call($('status-list').querySelectorAll('input'),function(cb){cb.checked=selStatuses.has(cb.value);});}
+function syncStatusBtn(){var n=selStatuses.size;$('status-btn').textContent=n===0?'All':n===STATUS_KEYS.length?'All ('+n+')':n+' selected';}
+
+// ── user multi-select ───────────────────────────────────────────
+function sortedUserIds(){return Object.keys(userMap).sort(function(a,b){return(userMap[a]||'').toLowerCase()<(userMap[b]||'').toLowerCase()?-1:1;});}
+
+function fillUsers(){
+  userMap={};
+  ALL.forEach(function(r){userMap[r.emp_no]=r.name||r.emp_no;});
+  selUsers.forEach(function(u){if(!userMap[u])selUsers.delete(u);});
+  renderUserList();syncUserBtn();
+}
+
+function renderUserList(){
+  var q=($('user-search').value||'').trim().toLowerCase();
+  var ids=sortedUserIds();
+  var shown=q?ids.filter(function(i){return(userMap[i]||'').toLowerCase().indexOf(q)>=0||i.toLowerCase().indexOf(q)>=0;}):ids;
+  $('user-list').innerHTML=shown.length?shown.map(function(i){
+    return '<label class="msel-opt"><input type="checkbox" value="'+esc(i)+'"'+(selUsers.has(i)?' checked':'')+'> '+esc(userMap[i])+' <span style="color:var(--mut);font-size:11px">('+esc(i)+')</span></label>';
+  }).join(''):'<div style="padding:8px 10px;color:var(--mut);font-size:13px">No matches</div>';
+}
+
+$('user-search').addEventListener('input',renderUserList);
+$('user-list').addEventListener('change',function(e){
+  if(e.target.type!=='checkbox')return;
+  if(e.target.checked)selUsers.add(e.target.value);else selUsers.delete(e.target.value);
+  syncUserBtn();render();
+});
+$('user-all').onclick=function(){
+  [].forEach.call($('user-list').querySelectorAll('input'),function(cb){selUsers.add(cb.value);cb.checked=true;});
+  syncUserBtn();render();
+};
+$('user-none').onclick=function(){
+  selUsers.clear();
+  [].forEach.call($('user-list').querySelectorAll('input'),function(cb){cb.checked=false;});
+  syncUserBtn();render();
+};
+function syncUserBtn(){var n=selUsers.size,t=Object.keys(userMap).length;$('user-btn').textContent=n===0?'All users ('+t+')':n+' selected';}
+
+// ── data loading ────────────────────────────────────────────────
 function load(){
-  $('sub').textContent='Loading…'; $('refresh').disabled=true;
+  $('sub').textContent='Loading…';$('refresh').disabled=true;
   var qs='?from='+encodeURIComponent($('from').value||'')+'&to='+encodeURIComponent($('to').value||'');
   fetch(BASE+'/api/rows'+qs,{credentials:'same-origin'}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j;});})
   .then(function(j){
     ALL=j.rows.map(function(r){r.grp=g(r);return r;});
-    if(!$('from').value&&j.min&&!window._init){ // first load: default to the most recent 30 days available
-      window._init=1; var mx=j.max, d=new Date(mx+'T00:00:00'); d.setDate(d.getDate()-29);
-      var lo=d.toISOString().slice(0,10); if(lo<j.min)lo=j.min;
-      $('from').value=lo; $('to').value=mx; return load();
+    if(!$('from').value&&j.min&&!window._init){
+      window._init=1;var mx=j.max,d=new Date(mx+'T00:00:00');d.setDate(d.getDate()-29);
+      var lo=d.toISOString().slice(0,10);if(lo<j.min)lo=j.min;
+      $('from').value=lo;$('to').value=mx;return load();
     }
-    window._max=j.max; if(!$('to').value&&j.max)$('to').value=j.max;
+    window._max=j.max;if(!$('to').value&&j.max)$('to').value=j.max;
     $('refresh').disabled=false;
     var syncTxt=j.lastSync?'last fetched '+new Date(j.lastSync).toLocaleString():'last fetched —';
     $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · '+syncTxt+' · refreshed '+new Date().toLocaleTimeString();
     $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
-    fillUsers(); render();
+    fillUsers();render();
   }).catch(function(e){$('refresh').disabled=false;$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
 }
 
-function fillUsers(){
-  var sel=$('user'),cur=sel.value,m={};
-  ALL.forEach(function(r){m[r.emp_no]=r.name||r.emp_no;});
-  var ids=Object.keys(m).sort(function(a,b){return m[a].toLowerCase()<m[b].toLowerCase()?-1:1;});
-  sel.innerHTML='<option value="">All users ('+ids.length+')</option>'+ids.map(function(i){return '<option value="'+esc(i)+'">'+esc(m[i])+' ('+esc(i)+')</option>';}).join('');
-  if(m[cur])sel.value=cur;
-}
-
+// ── filter + render ─────────────────────────────────────────────
 function filtered(){
-  var u=$('user').value,s=$('status').value,q=$('q').value.trim().toLowerCase();
+  var q=$('q').value.trim().toLowerCase(),hasU=selUsers.size>0,hasS=selStatuses.size>0;
   return ALL.filter(function(r){
-    if(u&&r.emp_no!==u)return false; if(s&&r.grp!==s)return false;
-    if(q&&[r.name,r.email,r.emp_no,r.prem,r.status].join(' ').toLowerCase().indexOf(q)<0)return false; return true;});
+    if(hasU&&!selUsers.has(r.emp_no))return false;
+    if(hasS&&!selStatuses.has(r.grp))return false;
+    if(q&&[r.name,r.email,r.emp_no,r.prem,r.status].join(' ').toLowerCase().indexOf(q)<0)return false;
+    return true;
+  });
 }
 
 function render(){
   var rows=filtered();
-  rows.sort(function(a,b){var x=a[sortKey]==null?'':a[sortKey],y=b[sortKey]==null?'':b[sortKey];return (x<y?-1:x>y?1:0)*sortDir;});
+  rows.sort(function(a,b){var x=a[sortKey]==null?'':a[sortKey],y=b[sortKey]==null?'':b[sortKey];return(x<y?-1:x>y?1:0)*sortDir;});
   var cnt={present:0,leave:0,absent:0,holiday:0,weekoff:0,other:0};rows.forEach(function(r){cnt[r.grp]++;});
-  $('kpis').innerHTML=['present','leave','absent','holiday','weekoff','other'].map(function(k){
+  $('kpis').innerHTML=STATUS_KEYS.map(function(k){
     return '<div class="kpi"><b>'+cnt[k]+'</b><span><span class="pill k-'+k+'">'+LABEL[k]+'</span></span></div>';}).join('')+
     '<div class="kpi"><b>'+rows.length+'</b><span>Rows shown</span></div>';
-  $('quick').innerHTML=['','present','leave','absent','holiday','weekoff','other'].map(function(k){
-    return '<button type="button" class="chip'+($('status').value===k?' on':'')+'" data-k="'+k+'">'+(k?LABEL[k]:'All')+'</button>';}).join('');
+  $('quick').innerHTML='<button type="button" class="chip'+(selStatuses.size===0?' on':'')+'" data-k="">All</button>'+
+    STATUS_KEYS.map(function(k){return '<button type="button" class="chip'+(selStatuses.has(k)?' on':'')+'" data-k="'+k+'">'+LABEL[k]+'</button>';}).join('');
   $('head').innerHTML=COLS.map(function(c){return '<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?' ▲':' ▼'):'')+'</th>';}).join('');
   $('body').innerHTML=rows.map(function(r){
     return '<tr><td>'+esc(r.d)+'</td><td>'+esc(r.emp_no)+'</td><td>'+esc(r.name)+'</td><td class="mut">'+esc(r.email)+'</td>'+
@@ -144,12 +230,20 @@ function csv(){
   a.download='keka_attendance_'+($('from').value||'all')+'_'+($('to').value||'all')+'.csv';a.click();
 }
 
-['user','status','q'].forEach(function(id){$(id).addEventListener('input',render);});
+// ── events ──────────────────────────────────────────────────────
+$('q').addEventListener('input',render);
 ['from','to'].forEach(function(id){$(id).addEventListener('change',load);});
-$('reset').onclick=function(){window._init=0;$('from').value='';$('to').value='';$('user').value='';$('status').value='';$('q').value='';load();};
-$('refresh').onclick=function(){ if($('to').value===window._max)$('to').value=''; load(); };  // keep following the newest day
+$('reset').onclick=function(){
+  window._init=0;$('from').value='';$('to').value='';$('q').value='';$('user-search').value='';
+  selUsers.clear();selStatuses.clear();syncStatusChecks();syncStatusBtn();load();
+};
+$('refresh').onclick=function(){if($('to').value===window._max)$('to').value='';load();};
 $('csv').onclick=csv;
-$('quick').addEventListener('click',function(e){var k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k==null)return;$('status').value=k;render();});
+$('quick').addEventListener('click',function(e){
+  var k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k==null)return;
+  if(k===''){selStatuses.clear();}else{if(selStatuses.has(k))selStatuses.delete(k);else selStatuses.add(k);}
+  syncStatusChecks();syncStatusBtn();render();
+});
 $('head').addEventListener('click',function(e){var k=e.target.getAttribute('data-k');if(!k)return;sortDir=(sortKey===k)?-sortDir:1;sortKey=k;render();});
 load();
 </script>
