@@ -1467,13 +1467,16 @@ $('syncBtn').addEventListener('click', function () {
   api('/api/sync', { method: 'POST', body: { from: S.range.from, to: S.range.to } }).then(function (j) {
     toast(j && j.note ? j.note : 'Reading ' + $('drSub').textContent + ' from Metabase. Rows update when it is done (a few minutes per day).');
     if (DEMO || (j && j.note)) return setTimeout(function () { b.disabled = false; b.innerHTML = label; loadRows(); }, DEMO ? 1200 : 0);
-    // a day takes minutes (every shift time x 5 cards): wait for the server's queue to empty, then show the rows
+    // a day takes minutes (every shift time x 5 cards): follow this Sync's own job until it is done, then show the rows
     var done = function () { b.disabled = false; b.innerHTML = label; loadRows(); };
+    var me0 = j && j.job, span = function (x) { return x.dates[0] === x.dates[1] ? fmtDate(x.dates[0]) : fmtDate(x.dates[0]) + ' – ' + fmtDate(x.dates[1]); };
     var poll = function () {
       api('/api/me').then(function (me) {
-        var sy = me.sync || {};
-        if (!sy.running && !sy.queued) { if (sy.lastError) toast('Sync: ' + sy.lastError); return done(); }
-        b.textContent = 'Syncing… ' + (sy.progress || '');
+        var sy = me.sync || {}, cur = sy.current, wait = sy.waiting || [];
+        var mine = me0 && cur && cur.id === me0, at = me0 ? wait.findIndex(function (x) { return x.id === me0; }) : -1;
+        if (me0 ? (!mine && at < 0) : (!sy.running && !sy.queued)) { if (sy.lastError) toast('Sync: ' + sy.lastError); return done(); }
+        if (mine || !me0) b.textContent = 'Syncing ' + $('drSub').textContent + '… ' + String(sy.progress || '').replace(/^\d{4}-\d{2}-\d{2} /, '');
+        else b.textContent = 'Waiting: ' + (cur ? 'another sync (' + span(cur) + (cur.who === 'auto' ? ', automatic' : '') + ') is running' : 'starting') + (at > 0 ? ', ' + at + ' ahead' : '');
         setTimeout(poll, 5000);
       }).catch(done);
     };
