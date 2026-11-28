@@ -604,10 +604,11 @@ function render() {
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
           + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
-      + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
+      + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="0.1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
       + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="0" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = no OT."></td>' : num(r.ot_mins, 1))
-      + num(r.ot_days, 1) + '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>'
+      + num(r.ot_days, 1) + (mg && isMgr() ? '<td class="n k"><input class="cell-in" data-f="final_target" type="number" min="0" step="0.1" value="' + (r.final_mins ? r1c(r.final_mins) : '') + '" placeholder="0" aria-label="Actual minutes" title="Type the day\u2019s total minutes (e.g. 480); Extra Added becomes the difference from Actual Working + OT."></td>'
+        : '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>')
       + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
         : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>')
@@ -647,8 +648,16 @@ function updSel() {
   $('apprSel').textContent = S.sel.size ? 'Approve selected (' + S.sel.size + ')' : 'Approve selected';
 }
 function rowByKey(k) { return S.rows.find(function (r) { return r.date + '|' + r.emp_id === k; }); }
+function r1c(v) { return Math.round((Number(v) || 0) * 10) / 10; }
 function saveField(key, f, v) {
   var r = rowByKey(key); if (!r) return;
+  // Actual Mins typed in (e.g. 480 at L2): Extra Added = that minus Actual Working minus OT
+  if (f === 'final_target') {
+    if (v === '') { render(); return; }
+    var base = (Number(r.actual_mins) || 0) + (Number(r.ot_mins) || 0), extra = r1c(Number(v) - base);
+    if (!isFinite(extra) || extra < 0) { toast('Actual Mins cannot be below Actual Working + OT (' + n1(base) + ').'); render(); return; }
+    f = 'extra_mins'; v = String(extra);
+  }
   var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video', 'bulk_qc'];
   var fields = {}; fields[f] = (f === 'extra_mins') ? (v === '' ? 0 : Number(v)) : (numeric.indexOf(f) >= 0 ? (v === '' ? null : Number(v)) : v);
   api('/api/row', { method: 'PATCH', body: { date: r.date, emp_id: r.emp_id, fields: fields } }).then(function (j) {
