@@ -15,7 +15,8 @@
  *   Video             card 6454 qc_done             Bulk QC           question 13015 Assigned_Images (Efficiency_Minutes)
  *   Actual Working Mins = the sum of every card's target minutes
  * Work numbers are read update_before_end minutes before each shift ends, again 5 minutes after the window ends
- * (buffer_after hours after the shift), and when someone presses Sync on the page (a date range). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
+ * (buffer_after hours after the shift), every 3 hours for the last 7 days' shifts that still have rows not approved,
+ * and when someone presses Sync on the page (only the dates picked; it goes ahead of queued automatic reads). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
  * beside Metabase's number, which the sync never overwrites it with), OT minutes, status and remarks; extra minutes
@@ -686,26 +687,42 @@ async function syncDate(config, live, client, date, st, only, who) {
 }
 
 // One run at a time (per container and, via an advisory lock, across containers); requests queue up.
+// A person's Sync goes ahead of queued automatic jobs (they only wait for the job already running).
+// Returns the job id (an identical queued job's id when it is already waiting), so the page can follow its own job.
 const queue = [];
+let jobSeq = 0;
+function jobView(j) { return { id: j.id, dates: [j.dates[0], j.dates[j.dates.length - 1]], who: j.who, why: j.why }; }
+function showQueue() { state.sync.queued = queue.length; state.sync.waiting = queue.map(jobView); }
 function enqueue(config, live, job) {
   const key = job.dates.join(',') + '|' + (job.only ? Array.from(job.only).join(',') : '*');
-  if (queue.some(function (j) { return j.key === key; })) return false;
-  job.key = key; queue.push(job); state.sync.queued = queue.length;
+  const same = queue.find(function (j) { return j.key === key; });
+  if (same) return same.id;
+  job.key = key; job.id = ++jobSeq;
+  if (job.who === 'auto') queue.push(job);
+  else { const i = queue.findIndex(function (j) { return j.who === 'auto'; }); if (i < 0) queue.push(job); else queue.splice(i, 0, job); }
+  showQueue();
   if (!state.sync.running) runQueue(config, live);
-  return true;
+  return job.id;
 }
 async function runQueue(config, live) {
   state.sync.running = true;
   while (queue.length) {
-    const job = queue.shift(); state.sync.queued = queue.length;
+    const job = queue.shift(); showQueue();
+    state.sync.current = jobView(job); state.sync.progress = '';
     const t0 = Date.now(); let res = { created: 0, changed: 0 };
     const p = getPool(config);
     const client = await p.connect().catch(function (e) { state.sync.lastError = e.message; return null; });
     if (!client) continue;
     let locked = false;
     try {
+      // another server may be syncing: wait for it (up to 30 min) instead of dropping this job
       locked = (await client.query("SELECT pg_try_advisory_lock(hashtext('throughput-sync')) AS ok")).rows[0].ok;
-      if (!locked) throw new Error('another server is syncing; try again in a minute');
+      for (let w = 0; !locked && w < 180; w++) {
+        state.sync.progress = 'waiting for another server';
+        await new Promise(function (r) { setTimeout(r, 10000); });
+        locked = (await client.query("SELECT pg_try_advisory_lock(hashtext('throughput-sync')) AS ok")).rows[0].ok;
+      }
+      if (!locked) throw new Error('another server kept syncing for 30 min; try again');
       const st = await getSettings(client);
       for (const d of job.dates) {
         if (d < st.auto_from) continue;
@@ -723,11 +740,13 @@ async function runQueue(config, live) {
       client.release();
     }
   }
-  state.sync.running = false; state.sync.progress = '';
+  state.sync.running = false; state.sync.progress = ''; state.sync.current = null;
 }
 
 // Every minute: read each shift update_before_end minutes before it ends.
 const fired = new Set();
+const SWEEP_HOURS = 3, SWEEP_DAYS = 7;
+let lastSweep = Date.now();   // first sweep 3 h after a start, not on every deploy
 async function tick(config, live) {
   try {
     const p = getPool(config);
@@ -748,6 +767,17 @@ async function tick(config, live) {
       if (due.size) enqueue(config, live, { dates: [d], only: new Set(due.keys()), who: 'auto', why: 'shift ' + Array.from(new Set(due.values())).join('/') });
     }
     if (fired.size > 5000) fired.clear();
+    // Every few hours: read again the shifts of the last days that still have rows not approved (not at L2), so
+    // numbers that came into Metabase late show without anyone pressing Sync. Approved rows are never re-read.
+    if (now - lastSweep >= SWEEP_HOURS * 3600000) {
+      lastSweep = now;
+      const lo = addDays(today, -SWEEP_DAYS) > st.auto_from ? addDays(today, -SWEEP_DAYS) : st.auto_from;
+      const open = (await p.query("SELECT DISTINCT work_date::text AS d, window_from, window_to FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 " +
+        'AND work_date BETWEEN $1::date AND $2::date AND window_to IS NOT NULL AND window_to < now() ORDER BY 1', [lo, today])).rows;
+      const byDate = new Map();
+      open.forEach(function (x) { if (!byDate.has(x.d)) byDate.set(x.d, new Set()); byDate.get(x.d).add(new Date(x.window_from).getTime() + '-' + new Date(x.window_to).getTime()); });
+      byDate.forEach(function (keys, d) { enqueue(config, live, { dates: [d], only: keys, who: 'auto', why: 'not approved yet' }); });
+    }
   } catch (e) { console.warn('[throughput] tick: ' + e.message); }
 }
 
@@ -1496,8 +1526,8 @@ function mount(app, config, deps) {
       const max = isMgr(ctx.role) ? 31 : 7;
       const dates = dateList(from, to, max + 1);
       if (dates.length > max) return res.status(400).json({ error: 'Refresh at most ' + max + ' days at a time.' });
-      enqueue(config, live, { dates: dates, who: ctx.email, why: 'refresh' });
-      res.json({ ok: true, sync: state.sync });
+      const id = enqueue(config, live, { dates: dates, who: ctx.email, why: 'refresh' });
+      res.json({ ok: true, job: id, sync: state.sync });
     } catch (e) { fail(res, 'sync')(e); }
   });
 
