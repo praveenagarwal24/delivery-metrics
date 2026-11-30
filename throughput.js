@@ -19,9 +19,9 @@
  * and when someone presses Sync on the page (only the dates picked; it goes ahead of queued automatic reads). A row approved by a TL (or sent to L2) is not read again: it keeps what is in RDS.
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
- * beside Metabase's number, which the sync never overwrites it with), OT minutes, status and remarks; extra minutes
- * only managers/admin. A TL's approval of a row whose remarks tag someone (@name) goes to L2 (l2 = true): a manager
- * approves it. After approval / at L2 only managers/admin edit (the approval stays, the change is logged).
+ * beside Metabase's number, which the sync never overwrites it with), extra minutes, OT minutes, status and remarks.
+ * A TL's approval of a row whose remarks tag someone (@name) or that has extra minutes goes to L2 (l2 = true): a
+ * manager approves it. On a Week Off day with no OT typed in, all minutes worked count as OT. After approval / at L2 only managers/admin edit (the approval stays, the change is logged).
  * If Metabase's numbers change after approval the row goes back to pending, marked "changed".
  *
  * Rows for a closed roster's whole date range are written as soon as it closes (no numbers yet: synced_at is NULL
@@ -790,9 +790,11 @@ function derive(r, st) {
   // off by the roster's day plan (e.g. a Sunday they are not on): Week Off
   const autoStatus = r.planned_off ? 'Week Off' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   const status = r.status_override || autoStatus;
-  // OT is typed in by hand only (ot_override); every minute worked stays in Total w/o OT
-  const wo = total;
-  const ot = r.ot_override != null ? Number(r.ot_override) : 0;
+  // OT is typed in by hand only (ot_override); every minute worked stays in Total w/o OT.
+  // A Week Off day with no OT typed in: every minute worked is OT (zeroed minutes stay zero).
+  const offOt = status === 'Week Off' && r.ot_override == null;
+  const wo = offOt ? 0 : total;
+  const ot = offOt ? total : r.ot_override != null ? Number(r.ot_override) : 0;
   return { status_auto: autoStatus, status: status, wo_ot_mins: r1(wo), ot_mins: r1(ot), ot_days: Math.round(ot / st.day_mins * 10) / 10, final_mins: r1(wo + ot) };
 }
 
@@ -886,7 +888,7 @@ function mount(app, config, deps) {
     Object.keys(b.fields || {}).forEach(function (k) {
       let v = b.fields[k];
       if (k === 'status_override') { v = v ? String(v) : null; if (v && STATUSES.indexOf(v) < 0) return bad.push(k); }
-      else if (k === 'extra_mins') { if (!isMgr(ctx.role)) return bad.push(k + ' (managers only)'); v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
+      else if (k === 'extra_mins') { v = Number(v) || 0; if (v < 0 || v > 1440) return bad.push(k); }
       else if (k === 'ot_override' || k === 'actual_override') { v = (v === '' || v == null) ? null : Number(v); if (v != null && (!isFinite(v) || v < 0 || v > 1440)) return bad.push(k); }
       else if (k === 'remarks') v = String(v || '').slice(0, 500);
       else if (k === 'tl_email') { v = String(v || '').trim().toLowerCase(); if (!ROLES.has(v)) return bad.push(k); }
@@ -1029,7 +1031,7 @@ function mount(app, config, deps) {
       await client.query('BEGIN');
       for (const it of items) {
         if (!DATE_RE.test(String(it.date || '')) || !it.emp_id) continue;
-        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
+        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks, extra_mins FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
         if (!cur || !mayApprove(ctx, cur)) { skipped.push(it.emp_id + ' ' + it.date); continue; }
         if (!approve) {
           if (!cur.approved && !cur.l2) continue;
@@ -1040,9 +1042,10 @@ function mount(app, config, deps) {
         if (cur.approved) continue;
         if (!isMgr(ctx.role)) {
           if (cur.l2) continue;   // already with the manager
-          if (TAG_RE.test(cur.remarks || '')) {
+          const tagged = TAG_RE.test(cur.remarks || ''), extra = Number(cur.extra_mins) > 0;
+          if (tagged || extra) {
             await client.query('UPDATE throughput.daily SET l2 = true, l1_by = $3, l1_at = now(), data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
-            await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, remark tags someone', { remarks: cur.remarks });
+            await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, ' + [tagged ? 'remark tags someone' : '', extra ? 'extra minutes added' : ''].filter(Boolean).join(' and '), { remarks: cur.remarks, extra_mins: Number(cur.extra_mins) });
             toL2++; continue;
           }
         }

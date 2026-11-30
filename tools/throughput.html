@@ -435,8 +435,10 @@ function derive(r) {
   var auto = r.planned_off ? 'Week Off' : r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   var status = r.status_override || auto;
   // OT is typed in by hand only; every minute worked stays in Total w/o OT (500 worked = 500, not 480 + 20 OT)
-  var wo = total;
-  var ot = r.ot_override != null ? r.ot_override : 0;
+  // a Week Off day with no OT typed in: every minute worked is OT
+  var offOt = status === 'Week Off' && r.ot_override == null;
+  var wo = offOt ? 0 : total;
+  var ot = offOt ? total : r.ot_override != null ? r.ot_override : 0;
   r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
   return r;
 }
@@ -604,10 +606,10 @@ function render() {
       + (mg ? '<td class="n"><input class="cell-in" data-f="actual_override" type="number" min="0" step="0.1" value="' + (r.actual_override != null ? r.actual_override : '') + '" placeholder="' + (n1(r.actual_metabase) || '0') + '" aria-label="Actual working minutes" title="Metabase: ' + (n1(r.actual_metabase) || '0') + ' min. Type a number only when the person worked outside their shift window; clear it to go back to Metabase.">'
           + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>'
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
-      + (mg && isMgr() ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="0.1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes"></td>' : num(r.extra_mins, 1))
+      + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="0.1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes" title="Extra minutes send this day to the manager (L2) when a TL approves it."></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
-      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="0" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = no OT."></td>' : num(r.ot_mins, 1))
-      + num(r.ot_days, 1) + (mg && isMgr() ? '<td class="n k"><input class="cell-in" data-f="final_target" type="number" min="0" step="0.1" value="' + (r.final_mins ? r1c(r.final_mins) : '') + '" placeholder="0" aria-label="Actual minutes" title="Type the day\u2019s total minutes (e.g. 480); Extra Added becomes the difference from Actual Working + OT."></td>'
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + (n1(r.ot_mins) || '0') + '" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = no OT (on a Week Off day, empty = all minutes worked)."></td>' : num(r.ot_mins, 1))
+      + num(r.ot_days, 1) + (mg ? '<td class="n k"><input class="cell-in" data-f="final_target" type="number" min="0" step="0.1" value="' + (r.final_mins ? r1c(r.final_mins) : '') + '" placeholder="0" aria-label="Actual minutes" title="Type the day\u2019s total minutes (e.g. 480); Extra Added becomes the difference from Actual Working + OT."></td>'
         : '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>')
       + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
@@ -628,8 +630,8 @@ function apprCell(r) {
     + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>L1 ' + esc((r.l1_by || '').split('@')[0]) + '</small></div>';
   if (r.read === false) return '<span class="mut" style="font-size:12px">' + (r.date > S.me.today ? 'Upcoming' : 'Not read yet') + '</span>';
   if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
-  var toL2 = !isMgr() && TAG_RE.test(r.remarks || '');
-  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="The remark tags someone, so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
+  var tagL2 = TAG_RE.test(r.remarks || ''), extraL2 = Number(r.extra_mins) > 0, toL2 = !isMgr() && (tagL2 || extraL2);
+  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="' + (tagL2 ? 'The remark tags someone' : 'Extra minutes were added') + ', so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
 }
 // Freeze the columns up to Name: each frozen cell sits at the summed width of the ones before it.
 function pinCols() {
@@ -654,8 +656,8 @@ function saveField(key, f, v) {
   // Actual Mins typed in (e.g. 480 at L2): Extra Added = that minus Actual Working minus OT
   if (f === 'final_target') {
     if (v === '') { render(); return; }
-    var base = (Number(r.actual_mins) || 0) + (Number(r.ot_mins) || 0), extra = r1c(Number(v) - base);
-    if (!isFinite(extra) || extra < 0) { toast('Actual Mins cannot be below Actual Working + OT (' + n1(base) + ').'); render(); return; }
+    var base = (Number(r.actual_mins) || 0) + (r.ot_override != null ? Number(r.ot_override) : 0), extra = r1c(Number(v) - base);
+    if (!isFinite(extra) || extra < 0) { toast('Actual Mins cannot be below Actual Working + OT typed in (' + n1(base) + ').'); render(); return; }
     f = 'extra_mins'; v = String(extra);
   }
   var numeric = ['ot_override', 'actual_override', 'qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video', 'bulk_qc'];
