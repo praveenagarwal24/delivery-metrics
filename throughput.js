@@ -857,22 +857,26 @@ async function slackTags(config, ctx, date, cur, remarks) {
   }
 }
 
-async function slackShifts(config, p, st, d, asg, now) {
-  if (!slackOn(config, st)) return;
+function shiftGroups(d, asg) {
   const shifts = new Map();
   asg.forEach(function (a) {
     const k = a.from + '-' + a.to;
     if (!shifts.has(k)) shifts.set(k, { start: istMs(d, a.start), end: a.shiftEnd, people: [] });
     shifts.get(k).people.push(a);
   });
-  for (const s of shifts.values()) {
+  return shifts;
+}
+async function slackShifts(config, p, st, d, asg, now) {
+  if (!slackOn(config, st)) return;
+  for (const s of shiftGroups(d, asg).values()) {
     const att = s.start + 5 * 3600000, pend = s.end + 15 * 60000;
     if (now >= att && now < att + 15 * 60000 && !fired.has('slack-att|' + att)) { fired.add('slack-att|' + att); await slackAttendance(config, p, st, d, s); }
     if (now >= pend && now < pend + 15 * 60000 && !fired.has('slack-pend|' + pend)) { fired.add('slack-pend|' + pend); await slackPending(config, p, st, d, s); }
   }
 }
 
-async function slackPending(config, p, st, d, s) {
+// manual (Settings → Send now, Test mode only): a new message key each time, so it always goes out
+async function slackPending(config, p, st, d, s, manual) {
   const tls = new Set(s.people.map(function (a) { return String(a.tl_email || '').toLowerCase(); }).filter(Boolean));
   for (const tl of tls) {
     const r = (await p.query("SELECT work_date::text AS d, count(*)::int AS n FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL " +
@@ -882,12 +886,12 @@ async function slackPending(config, p, st, d, s) {
     if (!tot) continue;
     const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
     if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
-    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl, tl, '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'),
+    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'),
       { text: 'Approve in work log', url: pageUrl(config) });
   }
 }
 
-async function slackAttendance(config, p, st, d, s) {
+async function slackAttendance(config, p, st, d, s, manual) {
   const emps = Array.from(new Set(s.people.map(function (a) { return a.emp_id; })));
   const from = addDays(d, -13) > st.auto_from ? addDays(d, -13) : st.auto_from;
   const rows = (await p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND emp_id = ANY($1::text[]) AND work_date BETWEEN $2::date AND $3::date ORDER BY work_date, name",
@@ -907,12 +911,12 @@ async function slackAttendance(config, p, st, d, s) {
   }
   for (const [mgr, list] of byMgr) {
     const seen = new Set((await p.query('SELECT key FROM throughput.slack_sent WHERE key = ANY($1::text[])', [list.map(function (x) { return x.key; })])).rows.map(function (x) { return x.key; }));
-    const fresh = list.filter(function (x) { return !seen.has(x.key); });
+    const fresh = manual ? list : list.filter(function (x) { return !seen.has(x.key); });
     if (!fresh.length) continue;
-    const sent = await slackSend(config, p, st, 'attendance|' + s.start + '|' + mgr, mgr,
+    const sent = await slackSend(config, p, st, 'attendance|' + s.start + '|' + mgr + (manual ? '|now ' + Date.now() : ''), mgr,
       '*' + fresh.length + ' attendance ' + (fresh.length === 1 ? 'change' : 'changes') + ' pending in Keka*\n' + fresh.map(function (x) { return x.line; }).join('\n'),
       { text: 'Open work log', url: pageUrl(config) });
-    if (sent) for (const x of fresh) await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x.key, mgr]);
+    if (sent && !manual) for (const x of fresh) await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x.key, mgr]);
   }
 }
 
@@ -1661,6 +1665,29 @@ function mount(app, config, deps) {
       await audit(ctx.p, ctx.email, null, null, 'settings', next);
       res.json({ ok: true, settings: next });
     } catch (e) { fail(res, 'settings')(e); }
+  });
+
+  // Settings → Send now (Test mode only): today's shift messages at once, to the test email.
+  // kind attendance: every shift of today as at start + 5 h; pending: one message per Shift TL of today's shifts.
+  app.post(BASE + '/api/slack/now', json, async function (req, res) {
+    const ctx = need(req, res); if (!ctx) return;
+    if (!isMgr(ctx.role)) return res.status(403).json({ error: 'Managers and admin only.' });
+    const kind = String((req.body && req.body.kind) || '');
+    if (['attendance', 'pending'].indexOf(kind) < 0) return res.status(400).json({ error: 'kind must be attendance or pending.' });
+    try {
+      const st = await getSettings(ctx.p);
+      if (st.slack_mode !== 'test') return res.status(400).json({ error: 'Set Slack to Test (and save) first. Send now only works in Test mode.' });
+      if (!slack.configured(config)) return res.status(400).json({ error: 'The Slack token (THROUGHPUT_SLACK_BOT_TOKEN) is not set on the server.' });
+      const d = todayIst();
+      const groups = Array.from(shiftGroups(d, await assignments(ctx.p, d, st)).values());
+      if (kind === 'pending') {   // one message per TL, however many shifts they have today
+        const people = [].concat.apply([], groups.map(function (s) { return s.people; }));
+        await slackPending(config, ctx.p, st, d, { end: Date.now(), people: people }, true);
+      } else {
+        for (const s of groups) await slackAttendance(config, ctx.p, st, d, s, true);
+      }
+      res.json({ ok: true, shifts: groups.length });
+    } catch (e) { fail(res, 'slack now')(e); }
   });
 
   // Refresh: re-read a date range now (TL up to 7 days, managers 31).
