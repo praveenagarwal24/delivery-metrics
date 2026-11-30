@@ -91,6 +91,15 @@ async function getToken(config) {
   return tokenCache.token;
 }
 
+// Hours Keka counts for the day (gross, else effective); a regularized day has them without a first-in swipe.
+function workedHours(rec) {
+  for (const k of ['totalGrossHours', 'totalEffectiveHours', 'grossHours', 'effectiveHours']) {
+    const v = Number(rec && rec[k]);
+    if (isFinite(v) && v > 0) return v;
+  }
+  return 0;
+}
+
 // ── paginated GET ───────────────────────────────────────────────
 
 async function apiGet(token, domain, path, params) {
@@ -289,6 +298,8 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
       var premRaw = typeof firstIn === 'object' ? (firstIn.premiseName || firstIn.premise || '') : '';
       var premLower = typeof premRaw === 'string' ? premRaw.trim().toLowerCase() : '';
       var isWfhPrem = premLower === 'wfh' || premLower === 'remote clock in';
+      var lastOutRec = rec.lastOutOfTheDay || {};
+      var hasOut = !!(typeof lastOutRec === 'object' && lastOutRec.timestamp);
 
       var leaveCode = leaves && leaves.get(empNo + '|' + attDate);
       var isWfh = (wfhDays && wfhDays.has(empNo + '|' + attDate)) || isWfhPrem;
@@ -309,6 +320,8 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
         if (leaveCode) status = leaveCode;
         else if (hasIn) status = isWfh ? 'WFH' : 'P';
         else if (isWfh) status = 'WFH';
+        // regularized (REG in Keka): no first-in swipe, but an out swipe or hours were put in → worked, punch missing
+        else if (hasOut || workedHours(rec) > 0) status = 'A(R)';
         else if (todayIST && attDate === todayIST) status = null;
         else status = 'A';
       }
