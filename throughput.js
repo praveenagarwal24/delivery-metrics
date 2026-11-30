@@ -160,6 +160,17 @@ function allowed(email) { return ROLES.has(String(email || '').toLowerCase()); }
 function emailOf(req) { return String((req.session && req.session.user && req.session.user.email) || '').toLowerCase(); }
 function roleOf(req) { return ROLES.get(emailOf(req)) || null; }
 const isMgr = function (role) { return role === 'admin' || role === 'manager'; };
+// Who an L2 row waits for: the managers its remark tags (@first.last); else the person's reporting manager when that
+// is a manager; else every manager (nobody in particular).
+function l2For(remarks, emp) {
+  const tagged = new Set();
+  String(remarks || '').replace(/(^|[\s(,])@([A-Za-z][\w.-]*)/g, function (m, a, t) { tagged.add(t.replace(/\.+$/, '').toLowerCase()); return m; });
+  const mg = Array.from(ROLES.entries()).filter(function (e) { return isMgr(e[1]) && tagged.has(e[0].split('@')[0]); }).map(function (e) { return e[0]; });
+  if (mg.length) return mg;
+  const m = MANAGERS.get(emp);
+  return m && isMgr(ROLES.get(m)) ? [m] : null;
+}
+function l2Mine(row, email) { if (!row.l2) return false; const to = l2For(row.remarks, row.emp_id); return !to || to.indexOf(email) >= 0; }
 
 /* ---------- RDS ---------- */
 
@@ -875,7 +886,7 @@ function mount(app, config, deps) {
       const st = await getSettings(ctx.p);
       const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
       const kk = await kekaCodes(config, from, to, Array.from(new Set(r.rows.map(function (x) { return x.emp_id; }))));
-      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; o.manager_email = MANAGERS.get(x.emp_id) || null; return o; }) });
+      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; o.manager_email = MANAGERS.get(x.emp_id) || null; o.l2_mine = isMgr(ctx.role) && l2Mine(x, ctx.email); return o; }) });
     } catch (e) { fail(res, 'rows')(e); }
   });
 
@@ -1066,19 +1077,29 @@ function mount(app, config, deps) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
     const today = todayIst();
-    // Each person gets only what is theirs to act on. Manager: days at L2 (waiting for a manager's approval).
-    // TL: their own Shift TL days not approved yet. Both: rows not approved yet whose remarks tag them (@first.last),
-    // and Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
+    // Each person gets only what is theirs to act on. Manager: rows at L2 waiting for them (l2For: tagged, else
+    // reporting manager, else every manager). TL: their own Shift TL days not approved yet. Both: rows not approved
+    // yet whose remarks tag them (@first.last; for a manager only rows not at L2, those are in the first list), and
+    // Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
     const args = [today];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
     if (isMgr(ctx.role)) where += ' AND l2';
     else { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
     const tagRe = '(^|[[:space:](,])@' + ctx.email.split('@')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9_.-]|[.]($|[^A-Za-z0-9_-]))';   // a full stop after the name still counts
     try {
-      const r = await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
-        ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args);
-      const tagged = (await ctx.p.query("SELECT work_date::text AS date, emp_id, name, tl_email, remarks, l2, updated_by FROM throughput.daily WHERE source = 'auto' AND NOT approved AND work_date >= $1::date AND remarks ~* $2 ORDER BY work_date DESC, name LIMIT 100",
-        [addDays(today, -30), tagRe])).rows;
+      let days;
+      if (isMgr(ctx.role)) {
+        const by = {};
+        (await ctx.p.query('SELECT work_date::text AS date, emp_id, name, remarks, l2 FROM throughput.daily WHERE ' + where + ' ORDER BY work_date DESC, name', args)).rows
+          .filter(function (x) { return l2Mine(x, ctx.email); })
+          .forEach(function (x) { const d = by[x.date] = by[x.date] || { date: x.date, count: 0, l2: 0, names: [] }; d.count++; d.l2++; if (d.names.length < 6) d.names.push(x.name); });
+        days = Object.keys(by).sort().reverse().slice(0, 60).map(function (k) { return by[k]; });
+      } else {
+        days = (await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2 FROM throughput.daily WHERE ' + where +
+          ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args)).rows;
+      }
+      const tagged = (await ctx.p.query("SELECT work_date::text AS date, emp_id, name, tl_email, remarks, l2, updated_by FROM throughput.daily WHERE source = 'auto' AND NOT approved AND work_date >= $1::date AND remarks ~* $2" +
+        (isMgr(ctx.role) ? ' AND NOT l2' : '') + ' ORDER BY work_date DESC, name LIMIT 100', [addDays(today, -30), tagRe])).rows;
       const st = await getSettings(ctx.p), from = addDays(today, -13);
       const rows = (await ctx.p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND synced_at IS NOT NULL AND work_date BETWEEN $1::date AND $2::date", [from, today])).rows
         .filter(function (x) { const m = MANAGERS.get(x.emp_id); return m === ctx.email || (!m && String(x.tl_email || '').toLowerCase() === ctx.email); });
@@ -1091,7 +1112,7 @@ function mount(app, config, deps) {
         d.count++; if (d.names.length < 6) d.names.push(x.name);
       });
       res.json({
-        days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }),
+        days: days.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, names: x.names || null }; }),
         tagged: tagged.map(function (x) { return { date: x.date, emp_id: x.emp_id, name: x.name, tl_email: x.tl_email, remarks: x.remarks, l2: x.l2, by: x.updated_by }; }),
         keka: Object.keys(kd).sort().reverse().map(function (k) { return kd[k]; })
       });
