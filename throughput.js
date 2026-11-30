@@ -1667,7 +1667,7 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'settings')(e); }
   });
 
-  // Settings → Send now (Test mode only): today's shift messages at once, to the test email.
+  // Settings → Send now: today's shift messages at once (Test: to the test email; On: to each TL / manager).
   // kind attendance: every shift of today as at start + 5 h; pending: one message per Shift TL of today's shifts.
   app.post(BASE + '/api/slack/now', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
@@ -1676,7 +1676,7 @@ function mount(app, config, deps) {
     if (['attendance', 'pending'].indexOf(kind) < 0) return res.status(400).json({ error: 'kind must be attendance or pending.' });
     try {
       const st = await getSettings(ctx.p);
-      if (st.slack_mode !== 'test') return res.status(400).json({ error: 'Set Slack to Test (and save) first. Send now only works in Test mode.' });
+      if (st.slack_mode === 'off') return res.status(400).json({ error: 'Slack is Off. Set it to Test or On (and save) first.' });
       if (!slack.configured(config)) return res.status(400).json({ error: 'The Slack token (THROUGHPUT_SLACK_BOT_TOKEN) is not set on the server.' });
       const d = todayIst();
       const groups = Array.from(shiftGroups(d, await assignments(ctx.p, d, st)).values());
@@ -1686,7 +1686,8 @@ function mount(app, config, deps) {
       } else {
         for (const s of groups) await slackAttendance(config, ctx.p, st, d, s, true);
       }
-      res.json({ ok: true, shifts: groups.length });
+      await audit(ctx.p, ctx.email, null, null, 'slack send now', { kind: kind, mode: st.slack_mode, shifts: groups.length });
+      res.json({ ok: true, shifts: groups.length, mode: st.slack_mode });
     } catch (e) { fail(res, 'slack now')(e); }
   });
 
