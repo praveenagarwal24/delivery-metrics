@@ -821,6 +821,11 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 function dayLabel(d) { const x = new Date(d + 'T00:00:00Z'); return x.getUTCDate() + ' ' + MON[x.getUTCMonth()] + ' ' + DOW[x.getUTCDay()]; }
 function slackEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function pageUrl(config) { return (config.THROUGHPUT_URL || 'https://delivery-metrics.spyne.ai' + BASE); }
+// a person's name for a message: the page's list, else first.last from the email (admins come only as emails)
+function nameOf(email) {
+  const e = String(email || '').toLowerCase();
+  return NAMES.get(e) || e.split('@')[0].split(/[._-]+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + w.slice(1); }).join(' ');
+}
 function slackOn(config, st) { return st.slack_mode !== 'off' && slack.configured(config); }
 
 async function slackSend(config, p, st, key, email, text, button) {
@@ -828,7 +833,7 @@ async function slackSend(config, p, st, key, email, text, button) {
   const to = st.slack_mode === 'test' ? st.slack_test_email : email;
   if (!to) return false;
   if (!(await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING key', [key, email])).rows.length) return false;
-  const body = st.slack_mode === 'test' ? '_Test message, meant for ' + slackEsc(NAMES.get(email) || email) + '_\n' + text : text;
+  const body = st.slack_mode === 'test' ? '_Test message, meant for ' + slackEsc(nameOf(email)) + '_\n' + text : text;
   try {
     const ok = await slack.dm(config, to, body, button);
     if (!ok) console.warn('[throughput] slack: ' + to + ' is not on Slack');
@@ -846,7 +851,7 @@ async function slackTags(config, ctx, date, cur, remarks) {
   const hash = crypto.createHash('sha1').update(String(remarks)).digest('hex').slice(0, 12);
   for (const email of taggedStaff(remarks, false)) {
     if (before.has(email) || email === ctx.email) continue;
-    const text = '*' + slackEsc(NAMES.get(ctx.email) || ctx.email) + ' tagged you* · ' + slackEsc(cur.name) + ' · ' + dayLabel(date) +
+    const text = '*' + slackEsc(nameOf(ctx.email)) + ' tagged you* · ' + slackEsc(cur.name) + ' · ' + dayLabel(date) +
       (cur.shift_time ? ', ' + slackEsc(cur.shift_time) + ' shift' : '') + '\n>' + slackEsc(String(remarks).replace(/\s+/g, ' '));
     await slackSend(config, ctx.p, st, 'tag|' + date + '|' + cur.emp_id + '|' + email + '|' + hash, email, text, { text: 'Open work log', url: pageUrl(config) });
   }

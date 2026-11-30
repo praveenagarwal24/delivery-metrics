@@ -47,9 +47,10 @@ async function userId(config, email) {
 async function dm(config, email, text, button) {
   const id = await userId(config, email);
   if (!id) return false;
-  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: text } }];
+  // verbatim: an @name inside a quoted remark stays plain text (Slack would otherwise turn it into a mention)
+  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: text, verbatim: true } }];
   if (button) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: button.text }, url: button.url }] });
-  const j = await call(config, 'chat.postMessage', { channel: id, text: text.replace(/[*_]/g, ''), blocks: blocks, unfurl_links: false });
+  const j = await call(config, 'chat.postMessage', { channel: id, text: text.replace(/[*_]/g, ''), blocks: blocks, unfurl_links: false, link_names: false, parse: 'none' });
   if (!j.ok) throw new Error('Slack chat.postMessage: ' + j.error);
   return true;
 }
