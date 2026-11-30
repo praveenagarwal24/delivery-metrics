@@ -20,7 +20,7 @@
  *
  * Edits and approval: before approval the person's TL and managers may change actual working minutes (kept
  * beside Metabase's number, which the sync never overwrites it with), extra minutes, OT minutes, status and remarks.
- * A TL's approval of a row whose remarks tag someone (@name) or that has extra minutes goes to L2 (l2 = true): a
+ * A TL's approval of a row whose remarks tag a manager (@name) or that has extra minutes goes to L2 (l2 = true): a
  * manager approves it. On a Week Off day with no OT typed in, all minutes worked count as OT. After approval / at L2 only managers/admin edit (the approval stays, the change is logged).
  * If Metabase's numbers change after approval the row goes back to pending, marked "changed".
  *
@@ -35,6 +35,10 @@
  * Managers/admin may edit everything: any row (also old sheet rows, which then follow the same minutes / status rules),
  * work counts (count_override, beside Metabase's), Shift TL, closed rosters and the TL roster. A change to a closed
  * roster or a TL's usual hours applies from a chosen date: the roster is split there, so earlier days keep the old one.
+ *
+ * Slack (throughput_slack.js, bot "Delivery Throughput", APP_SECRETS.THROUGHPUT_SLACK_BOT_TOKEN; Settings: off / test / on):
+ * a DM when a remark tags a TL or manager; at shift start + 5 h each Keka (reporting) manager gets their people's
+ * attendance changes to make in Keka; at shift end + 15 min each Shift TL gets their rows not approved yet, by date.
  *
  * Keka check: each row carries keka_code, the day's Keka status from public.keka_daily_status (loaded by the Keka
  * sync; read here with the shared read-only PG_* login, same as the Keka report page). The page groups the codes
@@ -54,11 +58,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Pool } = require('pg');
+const slack = require('./throughput_slack');
 
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
-const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10 };
+const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '' };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,7 +126,6 @@ const COUNT_FIELDS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', '
 const SHEET_COUNTS = ['qc_images', 'autopix', 'auto_edit', 'qc360', 'edit360', 'video'];   // the old sheet's columns G..L
 const MIN_FIELDS = ['mins_qc', 'mins_autopix', 'mins_edit', 'mins_360', 'mins_video', 'mins_bulk_qc'];
 const METRICS = COUNT_FIELDS.concat(MIN_FIELDS, ['actual_mins']);
-const TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2
 
 /* ---------- small helpers ---------- */
 
@@ -160,6 +164,26 @@ function allowed(email) { return ROLES.has(String(email || '').toLowerCase()); }
 function emailOf(req) { return String((req.session && req.session.user && req.session.user.email) || '').toLowerCase(); }
 function roleOf(req) { return ROLES.get(emailOf(req)) || null; }
 const isMgr = function (role) { return role === 'admin' || role === 'manager'; };
+// Who an L2 row waits for: the managers its remark tags (@first.last); else the person's reporting manager when that
+// is a manager; else every manager (nobody in particular).
+// @handles in a remark (first.last, lower case; a full stop after the name is not part of it)
+function tagHandles(remarks) {
+  const s = new Set();
+  String(remarks || '').replace(/(^|[\s(,])@([A-Za-z][\w.-]*)/g, function (m, a, t) { s.add(t.replace(/\.+$/, '').toLowerCase()); return m; });
+  return s;
+}
+// emails of the people on the page (TLs, managers, admin) a remark tags; managersOnly: managers / admin only
+function taggedStaff(remarks, managersOnly) {
+  const h = tagHandles(remarks);
+  return Array.from(ROLES.entries()).filter(function (e) { return (!managersOnly || isMgr(e[1])) && h.has(e[0].split('@')[0]); }).map(function (e) { return e[0]; });
+}
+function l2For(remarks, emp) {
+  const mg = taggedStaff(remarks, true);
+  if (mg.length) return mg;
+  const m = MANAGERS.get(emp);
+  return m && isMgr(ROLES.get(m)) ? [m] : null;
+}
+function l2Mine(row, email) { if (!row.l2) return false; const to = l2For(row.remarks, row.emp_id); return !to || to.indexOf(email) >= 0; }
 
 /* ---------- RDS ---------- */
 
@@ -268,6 +292,7 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS day_end text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS manual_add boolean NOT NULL DEFAULT false;
 ALTER TABLE throughput.rosters ADD COLUMN IF NOT EXISTS sundays jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
+CREATE TABLE IF NOT EXISTS throughput.slack_sent (key text PRIMARY KEY, to_email text, sent_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS throughput.audit (
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), by_email text, work_date date, emp_id text,
   action text NOT NULL, detail jsonb);
@@ -765,6 +790,7 @@ async function tick(config, live) {
         });
       });
       if (due.size) enqueue(config, live, { dates: [d], only: new Set(due.keys()), who: 'auto', why: 'shift ' + Array.from(new Set(due.values())).join('/') });
+      await slackShifts(config, p, st, d, asg, now).catch(function (e) { console.warn('[throughput] slack: ' + e.message); });
     }
     if (fired.size > 5000) fired.clear();
     // Every few hours: read again the shifts of the last days that still have rows not approved (not at L2), so
@@ -779,6 +805,110 @@ async function tick(config, live) {
       byDate.forEach(function (keys, d) { enqueue(config, live, { dates: [d], only: keys, who: 'auto', why: 'not approved yet' }); });
     }
   } catch (e) { console.warn('[throughput] tick: ' + e.message); }
+}
+
+/* ---------- Slack (bot "Delivery Throughput", throughput_slack.js) ---------- */
+// settings.slack_mode: off | test (every message goes to slack_test_email, marked with who it was for) | on.
+// Each message is sent once: its key is claimed in throughput.slack_sent first, so two servers never both send it.
+//   tag         as soon as a remark tags a TL / manager: a DM to them
+//   attendance  shift start + 5 h: to each Keka (reporting) manager, their people of that shift with a Half Day /
+//               Leave / Week Off / Absent asked for in a tagged remark, or a status that does not match Keka (last
+//               14 days; each item once)
+//   pending     shift end + 15 min: to each Shift TL of that shift, their rows not approved yet, by date
+const SLACK_ASK = [[/half/i, 'Half Day'], [/week\s*-?\s*off/i, 'Week Off'], [/absent/i, 'Absent'], [/leave/i, 'Leave']];
+const KEKA_WORD = { present: 'Present', weekoff: 'Week Off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent' };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function dayLabel(d) { const x = new Date(d + 'T00:00:00Z'); return x.getUTCDate() + ' ' + MON[x.getUTCMonth()] + ' ' + DOW[x.getUTCDay()]; }
+function slackEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function pageUrl(config) { return (config.THROUGHPUT_URL || 'https://delivery-metrics.spyne.ai' + BASE); }
+function slackOn(config, st) { return st.slack_mode !== 'off' && slack.configured(config); }
+
+async function slackSend(config, p, st, key, email, text, button) {
+  if (!slackOn(config, st) || !email) return false;
+  const to = st.slack_mode === 'test' ? st.slack_test_email : email;
+  if (!to) return false;
+  if (!(await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING key', [key, email])).rows.length) return false;
+  const body = st.slack_mode === 'test' ? '_Test message, meant for ' + slackEsc(NAMES.get(email) || email) + '_\n' + text : text;
+  try {
+    const ok = await slack.dm(config, to, body, button);
+    if (!ok) console.warn('[throughput] slack: ' + to + ' is not on Slack');
+    return ok;
+  } catch (e) {
+    await p.query('DELETE FROM throughput.slack_sent WHERE key = $1', [key]).catch(function () {});   // try again next minute
+    throw e;
+  }
+}
+
+async function slackTags(config, ctx, date, cur, remarks) {
+  const st = await getSettings(ctx.p);
+  if (!slackOn(config, st)) return;
+  const before = new Set(taggedStaff(cur.remarks, false));
+  const hash = crypto.createHash('sha1').update(String(remarks)).digest('hex').slice(0, 12);
+  for (const email of taggedStaff(remarks, false)) {
+    if (before.has(email) || email === ctx.email) continue;
+    const text = '*' + slackEsc(NAMES.get(ctx.email) || ctx.email) + ' tagged you* · ' + slackEsc(cur.name) + ' · ' + dayLabel(date) +
+      (cur.shift_time ? ', ' + slackEsc(cur.shift_time) + ' shift' : '') + '\n>' + slackEsc(String(remarks).replace(/\s+/g, ' '));
+    await slackSend(config, ctx.p, st, 'tag|' + date + '|' + cur.emp_id + '|' + email + '|' + hash, email, text, { text: 'Open work log', url: pageUrl(config) });
+  }
+}
+
+async function slackShifts(config, p, st, d, asg, now) {
+  if (!slackOn(config, st)) return;
+  const shifts = new Map();
+  asg.forEach(function (a) {
+    const k = a.from + '-' + a.to;
+    if (!shifts.has(k)) shifts.set(k, { start: istMs(d, a.start), end: a.shiftEnd, people: [] });
+    shifts.get(k).people.push(a);
+  });
+  for (const s of shifts.values()) {
+    const att = s.start + 5 * 3600000, pend = s.end + 15 * 60000;
+    if (now >= att && now < att + 15 * 60000 && !fired.has('slack-att|' + att)) { fired.add('slack-att|' + att); await slackAttendance(config, p, st, d, s); }
+    if (now >= pend && now < pend + 15 * 60000 && !fired.has('slack-pend|' + pend)) { fired.add('slack-pend|' + pend); await slackPending(config, p, st, d, s); }
+  }
+}
+
+async function slackPending(config, p, st, d, s) {
+  const tls = new Set(s.people.map(function (a) { return String(a.tl_email || '').toLowerCase(); }).filter(Boolean));
+  for (const tl of tls) {
+    const r = (await p.query("SELECT work_date::text AS d, count(*)::int AS n FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL " +
+      'AND lower(tl_email) = $1 AND work_date BETWEEN $2::date AND $3::date AND window_to - $4::numeric * interval \'1 hour\' <= now() GROUP BY 1 ORDER BY 1 DESC',
+      [tl, st.auto_from, d, st.buffer_after])).rows;
+    const tot = r.reduce(function (a, x) { return a + x.n; }, 0);
+    if (!tot) continue;
+    const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
+    if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
+    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl, tl, '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'),
+      { text: 'Approve in work log', url: pageUrl(config) });
+  }
+}
+
+async function slackAttendance(config, p, st, d, s) {
+  const emps = Array.from(new Set(s.people.map(function (a) { return a.emp_id; })));
+  const from = addDays(d, -13) > st.auto_from ? addDays(d, -13) : st.auto_from;
+  const rows = (await p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND emp_id = ANY($1::text[]) AND work_date BETWEEN $2::date AND $3::date ORDER BY work_date, name",
+    [emps, from, d])).rows;
+  const kk = await kekaCodes(config, from, d, emps);
+  const byMgr = new Map();
+  for (const x of rows) {
+    const mgr = MANAGERS.get(x.emp_id);
+    if (!mgr) continue;
+    let item = null;
+    if (tagHandles(x.remarks).size) { const a = SLACK_ASK.find(function (q) { return q[0].test(x.remarks); }); if (a) item = ['ask', a[1]]; }
+    const code = kk[x.emp_id + '|' + x.work_date];
+    if (!item && x.synced_at && code) { const stt = rowOut(x, st).status; if (kekaMismatch(stt, code)) item = ['keka', stt + ' (Keka shows ' + (KEKA_WORD[KEKA_GROUP[code]] || code) + ')']; }
+    if (!item) continue;
+    if (!byMgr.has(mgr)) byMgr.set(mgr, []);
+    byMgr.get(mgr).push({ key: 'att|' + x.work_date + '|' + x.emp_id + '|' + item[1], line: '• ' + slackEsc(x.name) + ' · ' + dayLabel(x.work_date) + ' · ' + slackEsc(item[1]) });
+  }
+  for (const [mgr, list] of byMgr) {
+    const seen = new Set((await p.query('SELECT key FROM throughput.slack_sent WHERE key = ANY($1::text[])', [list.map(function (x) { return x.key; })])).rows.map(function (x) { return x.key; }));
+    const fresh = list.filter(function (x) { return !seen.has(x.key); });
+    if (!fresh.length) continue;
+    const sent = await slackSend(config, p, st, 'attendance|' + s.start + '|' + mgr, mgr,
+      '*' + fresh.length + ' attendance ' + (fresh.length === 1 ? 'change' : 'changes') + ' pending in Keka*\n' + fresh.map(function (x) { return x.line; }).join('\n'),
+      { text: 'Open work log', url: pageUrl(config) });
+    if (sent) for (const x of fresh) await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x.key, mgr]);
+  }
 }
 
 /* ---------- rows out ---------- */
@@ -875,7 +1005,7 @@ function mount(app, config, deps) {
       const st = await getSettings(ctx.p);
       const r = await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily d WHERE ' + where + ' ORDER BY d.work_date DESC, d.team, d.shift_start NULLS LAST, d.name LIMIT 20000', args);
       const kk = await kekaCodes(config, from, to, Array.from(new Set(r.rows.map(function (x) { return x.emp_id; }))));
-      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; o.manager_email = MANAGERS.get(x.emp_id) || null; return o; }) });
+      res.json({ rows: r.rows.map(function (x) { const o = rowOut(x, st); o.keka_code = kk[x.emp_id + '|' + x.work_date] || null; o.manager_email = MANAGERS.get(x.emp_id) || null; o.l2_mine = isMgr(ctx.role) && l2Mine(x, ctx.email); return o; }) });
     } catch (e) { fail(res, 'rows')(e); }
   });
 
@@ -932,6 +1062,7 @@ function mount(app, config, deps) {
         [b.date, b.emp_id].concat(keys.map(function (k) { return sets[k]; }), [ctx.email]));
       await audit(client, ctx.email, b.date, b.emp_id, cur.source === 'sheet' ? 'edit (old sheet row)' : cur.approved ? 'edit after approval' : cur.l2 ? 'edit at L2' : 'edit', diff);
       await client.query('COMMIT');
+      if ('remarks' in sets) slackTags(config, ctx, b.date, cur, sets.remarks).catch(function (e) { console.warn('[throughput] slack tag: ' + e.message); });
       const st = await getSettings(ctx.p);
       const r = (await ctx.p.query('SELECT *, work_date::text AS work_date FROM throughput.daily WHERE work_date = $1 AND emp_id = $2', [b.date, b.emp_id])).rows[0];
       res.json({ ok: true, row: rowOut(r, st) });
@@ -1042,10 +1173,10 @@ function mount(app, config, deps) {
         if (cur.approved) continue;
         if (!isMgr(ctx.role)) {
           if (cur.l2) continue;   // already with the manager
-          const tagged = TAG_RE.test(cur.remarks || ''), extra = Number(cur.extra_mins) > 0;
+          const tagged = taggedStaff(cur.remarks, true).length > 0, extra = Number(cur.extra_mins) > 0;
           if (tagged || extra) {
             await client.query('UPDATE throughput.daily SET l2 = true, l1_by = $3, l1_at = now(), data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
-            await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, ' + [tagged ? 'remark tags someone' : '', extra ? 'extra minutes added' : ''].filter(Boolean).join(' and '), { remarks: cur.remarks, extra_mins: Number(cur.extra_mins) });
+            await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, ' + [tagged ? 'remark tags a manager' : '', extra ? 'extra minutes added' : ''].filter(Boolean).join(' and '), { remarks: cur.remarks, extra_mins: Number(cur.extra_mins) });
             toL2++; continue;
           }
         }
@@ -1066,19 +1197,29 @@ function mount(app, config, deps) {
     res.set('Cache-Control', 'no-store');
     const ctx = need(req, res); if (!ctx) return;
     const today = todayIst();
-    // Each person gets only what is theirs to act on. Manager: days at L2 (waiting for a manager's approval).
-    // TL: their own Shift TL days not approved yet. Both: rows not approved yet whose remarks tag them (@first.last),
-    // and Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
+    // Each person gets only what is theirs to act on. Manager: rows at L2 waiting for them (l2For: tagged, else
+    // reporting manager, else every manager). TL: their own Shift TL days not approved yet. Both: rows not approved
+    // yet whose remarks tag them (@first.last; for a manager only rows not at L2, those are in the first list), and
+    // Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
     const args = [today];
     let where = "source = 'auto' AND NOT approved AND work_date < $1::date";
     if (isMgr(ctx.role)) where += ' AND l2';
     else { args.push(ctx.email); where += ' AND lower(tl_email) = $2'; }
     const tagRe = '(^|[[:space:](,])@' + ctx.email.split('@')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9_.-]|[.]($|[^A-Za-z0-9_-]))';   // a full stop after the name still counts
     try {
-      const r = await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2, array_agg(DISTINCT tl_email) AS tls FROM throughput.daily WHERE ' + where +
-        ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args);
-      const tagged = (await ctx.p.query("SELECT work_date::text AS date, emp_id, name, tl_email, remarks, l2, updated_by FROM throughput.daily WHERE source = 'auto' AND NOT approved AND work_date >= $1::date AND remarks ~* $2 ORDER BY work_date DESC, name LIMIT 100",
-        [addDays(today, -30), tagRe])).rows;
+      let days;
+      if (isMgr(ctx.role)) {
+        const by = {};
+        (await ctx.p.query('SELECT work_date::text AS date, emp_id, name, remarks, l2 FROM throughput.daily WHERE ' + where + ' ORDER BY work_date DESC, name', args)).rows
+          .filter(function (x) { return l2Mine(x, ctx.email); })
+          .forEach(function (x) { const d = by[x.date] = by[x.date] || { date: x.date, count: 0, l2: 0, names: [] }; d.count++; d.l2++; if (d.names.length < 6) d.names.push(x.name); });
+        days = Object.keys(by).sort().reverse().slice(0, 60).map(function (k) { return by[k]; });
+      } else {
+        days = (await ctx.p.query('SELECT work_date::text AS date, count(*)::int AS count, count(*) FILTER (WHERE l2)::int AS l2 FROM throughput.daily WHERE ' + where +
+          ' GROUP BY work_date ORDER BY work_date DESC LIMIT 60', args)).rows;
+      }
+      const tagged = (await ctx.p.query("SELECT work_date::text AS date, emp_id, name, tl_email, remarks, l2, updated_by FROM throughput.daily WHERE source = 'auto' AND NOT approved AND work_date >= $1::date AND remarks ~* $2" +
+        (isMgr(ctx.role) ? ' AND NOT l2' : '') + ' ORDER BY work_date DESC, name LIMIT 100', [addDays(today, -30), tagRe])).rows;
       const st = await getSettings(ctx.p), from = addDays(today, -13);
       const rows = (await ctx.p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND synced_at IS NOT NULL AND work_date BETWEEN $1::date AND $2::date", [from, today])).rows
         .filter(function (x) { const m = MANAGERS.get(x.emp_id); return m === ctx.email || (!m && String(x.tl_email || '').toLowerCase() === ctx.email); });
@@ -1091,7 +1232,7 @@ function mount(app, config, deps) {
         d.count++; if (d.names.length < 6) d.names.push(x.name);
       });
       res.json({
-        days: r.rows.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, tls: isMgr(ctx.role) ? x.tls : null }; }),
+        days: days.map(function (x) { return { date: x.date, count: x.count, l2: x.l2, names: x.names || null }; }),
         tagged: tagged.map(function (x) { return { date: x.date, emp_id: x.emp_id, name: x.name, tl_email: x.tl_email, remarks: x.remarks, l2: x.l2, by: x.updated_by }; }),
         keka: Object.keys(kd).sort().reverse().map(function (k) { return kd[k]; })
       });
@@ -1498,6 +1639,9 @@ function mount(app, config, deps) {
         next[k] = v;
       }
       if (next.half_from > next.full_from) return res.status(400).json({ error: 'Half Day must start below Full Day.' });
+      if (b.slack_mode != null) { if (['off', 'test', 'on'].indexOf(b.slack_mode) < 0) return res.status(400).json({ error: 'Slack must be off, test or on.' }); next.slack_mode = b.slack_mode; }
+      if (b.slack_test_email != null) { const e = String(b.slack_test_email).trim().toLowerCase(); if (e && !/^[^@\s]+@[^@\s]+$/.test(e)) return res.status(400).json({ error: 'Slack test email is not an email.' }); next.slack_test_email = e; }
+      if (next.slack_mode === 'test' && !next.slack_test_email) return res.status(400).json({ error: 'Give an email for Slack test mode.' });
       if (b.sheet_shift_times && typeof b.sheet_shift_times === 'object') {
         const sst = {};
         for (const k of Object.keys(b.sheet_shift_times)) {

@@ -279,7 +279,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <div class="f"><label id="fShiftL">Shift time</label><details class="msel" id="fShiftW"><summary id="fShiftS" aria-labelledby="fShiftL"></summary><div class="mselp" id="fShift" role="group" aria-labelledby="fShiftL"></div></details></div>
       <div class="f"><label for="fView">Group rows</label><select id="fView" title="By shift: one block per day and shift time. By person: a plain list."><option value="shift">By shift</option><option value="person">By person</option></select></div>
       <div class="f"><label id="fStatusL">Status</label><details class="msel" id="fStatusW"><summary id="fStatusS" aria-labelledby="fStatusL"></summary><div class="mselp" id="fStatus" role="group" aria-labelledby="fStatusL"></div></details></div>
-      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
+      <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="l2me">L2: waiting for me</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
       <div class="f"><label for="fKeka">Keka check</label><select id="fKeka"><option value="">All</option><option value="mismatch">Does not match Keka</option><option value="match">Matches Keka</option><option value="other">Keka: Other</option><option value="none">No Keka data</option></select></div>
       <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
       <button class="ghost" id="csv" type="button">Download CSV</button>
@@ -341,6 +341,10 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
+        <div class="f"><label for="sSlack">Slack messages (bot “Delivery Throughput”)</label><select id="sSlack"><option value="off">Off</option><option value="test">Test: send everything to one person</option><option value="on">On: send to each TL / manager</option></select></div>
+        <div class="f"><label for="sSlackTo">Test messages go to (email)</label><input id="sSlackTo" type="email" autocomplete="off" placeholder="name@spyne.ai"></div>
+      </div>
+      <div class="row2">
         <div class="f"><label for="sCut">Auto data starts on</label><input id="sCut" type="date" disabled></div>
         <div class="f"><label for="sheetBtn">Old data (before the start date)</label><button class="ghost" id="sheetBtn" type="button">Re-import from the Google Sheet</button></div>
       </div>
@@ -392,7 +396,12 @@ function kekaNote(r) {
   var g = KEKA_GROUP[r.keka_code] || 'other', n = KEKA_NAME[r.keka_code] || r.keka_code;
   return 'Keka: ' + KEKA_LABEL[g] + ' (' + r.keka_code + ' – ' + n + ')' + (kekaCheck(r) === 'mismatch' ? '. Page says ' + r.status + '.' : '');
 }
-var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone sends a TL's approval to L2 (manager)
+var TAG_RE = /(^|[\s(,])@[A-Za-z][\w.-]*/;   // a remark that tags someone (TL or manager)
+// a remark that tags a manager / admin sends a TL's approval to L2 (tagging a TL only tells that TL)
+function tagsManager(remarks) {
+  var h = {}; String(remarks || '').replace(/(^|[\s(,])@([A-Za-z][\w.-]*)/g, function (m, a, t) { h[t.replace(/\.+$/, '').toLowerCase()] = 1; return m; });
+  return (S.me.staff || []).some(function (u) { return (u.role === 'manager' || u.role === 'admin') && h[u.email.split('@')[0]]; });
+}
 var TL_NAMES = {};    // TLs and managers (email -> name), from /api/me after sign-in
 var NAMES = {};       // everyone with a role (admins too)
 
@@ -451,6 +460,7 @@ function boot() {
   }
   api('/api/me').then(function (me) {
     S.me = me;
+    if (!isMgr()) { var l2me = document.querySelector('#fAppr option[value="l2me"]'); if (l2me) l2me.remove(); }
     TL_NAMES = {}; NAMES = {};
     (me.staff || []).forEach(function (u) { NAMES[u.email] = u.name; if (u.role === 'tl' || u.role === 'manager') TL_NAMES[u.email] = u.name; });
     $('who').innerHTML = '<span>' + esc(me.email) + '</span><span class="role">' + esc(me.role === 'tl' ? 'Shift TL' : me.role) + '</span>';
@@ -466,7 +476,7 @@ function boot() {
     $('newTlr').hidden = !isMgr();
     $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends and after the buffer';
     var st = me.settings;
-    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end;
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || '';
     $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
@@ -521,6 +531,7 @@ function filtered() {
     if (ap === 'approved' && !(r.approved || r.source === 'sheet')) return false;
     if (ap === 'changed' && !r.data_changed) return false;
     if (ap === 'l2' && !r.l2) return false;
+    if (ap === 'l2me' && !r.l2_mine) return false;
     if (S.kpi === 'full' && r.status !== 'Full Day') return false;
     if (S.kpi === 'half' && r.status !== 'Half Day') return false;
     if (S.kpi === 'off' && ['Leave', 'Absent'].indexOf(r.status) < 0) return false;
@@ -615,8 +626,8 @@ function render() {
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
         : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>')
         + (r.keka_code ? '<div class="kk kk-' + (kekaCheck(r) || 'none') + '">' + (kekaCheck(r) === 'mismatch' ? '⚠ ' : kekaCheck(r) === 'match' ? '✓ ' : '') + 'Keka ' + esc(r.keka_code) + '</div>' : (r.read !== false && r.source !== 'sheet' ? '<div class="kk kk-none">No Keka data</div>' : '')) + '</td>'
-      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @ to pick a manager; tagging someone sends this day to the manager (L2) when you approve" autocomplete="off">' : '<span class="mut">' + esc(r.remarks) + '</span>')
-        + (TAG_RE.test(r.remarks || '') && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags someone: approval goes to the manager</div>' : '') + '</td>'
+      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @ to tag a TL or manager (they get a Slack message); tagging a manager sends this day to the manager (L2) when you approve" autocomplete="off">' : '<span class="mut">' + esc(r.remarks) + '</span>')
+        + (tagsManager(r.remarks) && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags a manager: approval goes to the manager</div>' : '') + '</td>'
       + '<td>' + apprCell(r) + '</td></tr>';
   });
   $('tw').innerHTML = h + '</tbody></table>';
@@ -630,8 +641,8 @@ function apprCell(r) {
     + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>L1 ' + esc((r.l1_by || '').split('@')[0]) + '</small></div>';
   if (r.read === false) return '<span class="mut" style="font-size:12px">' + (r.date > S.me.today ? 'Upcoming' : 'Not read yet') + '</span>';
   if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
-  var tagL2 = TAG_RE.test(r.remarks || ''), extraL2 = Number(r.extra_mins) > 0, toL2 = !isMgr() && (tagL2 || extraL2);
-  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="' + (tagL2 ? 'The remark tags someone' : 'Extra minutes were added') + ', so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
+  var tagL2 = tagsManager(r.remarks), extraL2 = Number(r.extra_mins) > 0, toL2 = !isMgr() && (tagL2 || extraL2);
+  return '<button class="sm" data-act="approve" type="button"' + (toL2 ? ' title="' + (tagL2 ? 'The remark tags a manager' : 'Extra minutes were added') + ', so this goes to the manager (L2)"' : r.in_progress ? ' title="This shift day is still running"' : '') + '>' + (toL2 ? 'Approve → L2' : 'Approve') + '</button> <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button>';
 }
 // Freeze the columns up to Name: each frozen cell sits at the summed width of the ones before it.
 function pinCols() {
@@ -708,7 +719,7 @@ function loadPending() {
     $('npanel').innerHTML = '<h4>' + (isMgr() ? 'Waiting for your approval (L2)' : 'Days your team has not approved') + '<span class="hc">' + pTot + ' rows</span></h4>'
       + (S.pend.length ? S.pend.map(function (d) {
         return '<button type="button" class="nitem" data-pd="' + d.date + '"><b>' + fmtDate(d.date) + ' ' + dow(d.date) + '</b><span class="nc">' + (isMgr() ? d.count + ' at L2' : d.count + ' pending' + (d.l2 ? ' · ' + d.l2 + ' L2' : '')) + '</span>'
-          + (d.tls ? '<span class="nt" title="' + esc(d.tls.map(tlName).join(', ')) + '">' + esc(d.tls.map(tlName).join(', ')) + '</span>' : '') + '</button>';
+          + (d.names ? '<span class="nt" title="' + esc(d.names.join(', ')) + '">' + esc(d.names.join(', ')) + (d.count > d.names.length ? ' …' : '') + '</span>' : '') + '</button>';
       }).join('') : '<div class="nempty">' + (isMgr() ? 'Nothing waiting for a manager.' : 'All caught up. Every finished day is approved.') + '</div>')
       + '<h4>You are tagged<span class="hc">' + tTot + ' rows</span></h4>'
       + (S.tagged.length ? S.tagged.map(function (t) {
@@ -741,7 +752,7 @@ $('npanel').addEventListener('click', function (e) {
   }
   var b = e.target.closest('[data-pd]'); if (!b) return;
   var d = b.getAttribute('data-pd');
-  $('from').value = d; $('to').value = d; $('fAppr').value = isMgr() ? 'l2' : 'pending'; S.kpi = '';
+  $('from').value = d; $('to').value = d; $('fAppr').value = isMgr() ? 'l2me' : 'pending'; S.kpi = '';
   $('npanel').hidden = true; document.getElementById('tab-log').click(); loadRows();
 });
 
@@ -1376,7 +1387,7 @@ $('tw').addEventListener('change', function (e) {
 var MN = { box: null, inp: null, at: -1, list: [], on: 0 };
 function mentionClose() { if (MN.box) MN.box.remove(); MN.box = null; MN.inp = null; }
 function mentionPeople() {
-  return (S.me.staff || []).filter(function (u) { return u.role === 'manager' || u.role === 'admin'; })
+  return (S.me.staff || []).filter(function (u) { return u.role === 'tl' || u.role === 'manager' || u.role === 'admin'; })
     .map(function (u) { return { email: u.email, name: u.name, handle: u.email.split('@')[0] }; })
     .sort(function (a, b) { return a.name.localeCompare(b.name); });
 }
@@ -1514,7 +1525,7 @@ $('rmain').addEventListener('click', function (e) {
   if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
 });
 $('saveSet').addEventListener('click', function () {
-  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value) };
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value };
   body.sheet_shift_times = {};
   ['Shift 01', 'Shift 02', 'Shift 03'].forEach(function (k, i) { var a = $('os' + i + 'a').value, b = $('os' + i + 'b').value; body.sheet_shift_times[k] = a && b ? [a, b] : null; });
   api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); loadRows(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
