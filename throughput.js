@@ -792,6 +792,11 @@ async function tick(config, live) {
       if (due.size) enqueue(config, live, { dates: [d], only: new Set(due.keys()), who: 'auto', why: 'shift ' + Array.from(new Set(due.values())).join('/') });
       await slackShifts(config, p, st, d, asg, now).catch(function (e) { console.warn('[throughput] slack: ' + e.message); });
     }
+    const l2At = istMs(today, L2_HOUR);
+    if (slackAuto(config, st) && now >= l2At && now < l2At + 15 * 60000 && !fired.has('slack-l2|' + today)) {
+      fired.add('slack-l2|' + today);
+      await slackL2(config, p, st, false).catch(function (e) { console.warn('[throughput] slack l2: ' + e.message); });
+    }
     if (fired.size > 5000) fired.clear();
     // Every few hours: read again the shifts of the last days that still have rows not approved (not at L2), so
     // numbers that came into Metabase late show without anyone pressing Sync. Approved rows are never re-read.
@@ -815,7 +820,9 @@ async function tick(config, live) {
 //   attendance  shift start + 5 h: to each Keka (reporting) manager, their people of that shift with a Half Day /
 //               Leave / Week Off / Absent asked for in a tagged remark, or a status that does not match Keka (last
 //               14 days; each item once)
-//   pending     shift end + 15 min: to each Shift TL of that shift, their rows not approved yet (pending and at L2), by date
+//   pending     shift end + 15 min: to each Shift TL of that shift, their rows pending for approval (not at L2), by date,
+//               and the rows (not approved, last 30 days) where another TL / manager tagged them
+//   l2          every day at L2_HOUR IST: to each manager, the rows at L2 waiting for them (l2For), by date
 const SLACK_ASK = [[/half/i, 'Half Day'], [/week\s*-?\s*off/i, 'Week Off'], [/absent/i, 'Absent'], [/leave/i, 'Leave']];
 const KEKA_WORD = { present: 'Present', weekoff: 'Week Off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent' };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -881,19 +888,51 @@ async function slackShifts(config, p, st, d, asg, now) {
 // manual (Settings → Send now, Test mode only): a new message key each time, so it always goes out
 async function slackPending(config, p, st, d, s, manual) {
   const tls = new Set(s.people.map(function (a) { return String(a.tl_email || '').toLowerCase(); }).filter(Boolean));
+  // rows not approved (last 30 days) whose remark tags a TL / manager: listed in that person's message too
+  const tagged = new Map();
+  (await p.query("SELECT work_date::text AS d, name, tl_email, remarks FROM throughput.daily WHERE source = 'auto' AND NOT approved AND remarks LIKE '%@%' AND work_date BETWEEN $1::date AND $2::date ORDER BY 1 DESC, name",
+    [addDays(d, -30), d])).rows.forEach(function (x) {
+    taggedStaff(x.remarks, false).forEach(function (e) { if (!tagged.has(e)) tagged.set(e, []); tagged.get(e).push(x); });
+  });
+  if (manual) tagged.forEach(function (v, e) { tls.add(e); });   // Send now: everyone tagged, not only today's TLs
   for (const tl of tls) {
-    const r = (await p.query("SELECT work_date::text AS d, count(*) FILTER (WHERE NOT l2)::int AS n, count(*) FILTER (WHERE l2)::int AS l2 FROM throughput.daily WHERE source = 'auto' AND NOT approved AND synced_at IS NOT NULL " +
+    const r = (await p.query("SELECT work_date::text AS d, count(*)::int AS n FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL " +
       'AND lower(tl_email) = $1 AND work_date BETWEEN $2::date AND $3::date AND window_to - $4::numeric * interval \'1 hour\' <= now() GROUP BY 1 ORDER BY 1 DESC',
       [tl, st.auto_from, d, st.buffer_after])).rows;
-    // every row of theirs not approved yet: pending with them, and at L2 (with a manager)
-    const pend = r.reduce(function (a, x) { return a + x.n; }, 0), atL2 = r.reduce(function (a, x) { return a + x.l2; }, 0), tot = pend + atL2;
-    if (!tot) continue;
-    const part = function (x) { return [x.n ? x.n + ' pending' : '', x.l2 ? x.l2 + ' with manager (L2)' : ''].filter(Boolean).join(', '); };
-    const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + part(x); });
-    if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
-    const head = '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' not approved yet*' + (atL2 ? ' (' + part({ n: pend, l2: atL2 }) + ')' : '');
-    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, head + '\n' + lines.join('\n'),
+    // rows waiting for the TL (rows at L2 wait for a manager: slackL2), then rows where someone tagged them
+    const tot = r.reduce(function (a, x) { return a + x.n; }, 0), tg = (tagged.get(tl) || []).filter(function (x) { return String(x.tl_email || '').toLowerCase() !== tl; });
+    if (!tot && !tg.length) continue;
+    const parts = [];
+    if (tot) {
+      const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
+      if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
+      parts.push('*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'));
+    }
+    if (tg.length) {
+      const lines = tg.slice(0, 10).map(function (x) { return '• ' + dayLabel(x.d) + ' · ' + slackEsc(x.name) + ' (Shift TL ' + slackEsc(nameOf(x.tl_email)) + '): ' + slackEsc(String(x.remarks).replace(/\s+/g, ' ').slice(0, 120)); });
+      if (tg.length > 10) lines.push('• and ' + (tg.length - 10) + ' more');
+      parts.push('*You are tagged in ' + tg.length + (tg.length === 1 ? ' row' : ' rows') + '*\n' + lines.join('\n'));
+    }
+    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, parts.join('\n\n'),
       { text: 'Approve in work log', url: pageUrl(config) });
+  }
+}
+
+const L2_HOUR = 10;   // IST, the managers' daily L2 message
+async function slackL2(config, p, st, manual) {
+  const rows = (await p.query("SELECT work_date::text AS d, emp_id, remarks FROM throughput.daily WHERE source = 'auto' AND l2 AND NOT approved ORDER BY 1 DESC")).rows;
+  const all = Array.from(ROLES.entries()).filter(function (e) { return isMgr(e[1]); }).map(function (e) { return e[0]; });
+  const by = new Map();   // manager -> { date: count }
+  rows.forEach(function (x) {
+    (l2For(x.remarks, x.emp_id) || all).forEach(function (m) { if (!by.has(m)) by.set(m, {}); const o = by.get(m); o[x.d] = (o[x.d] || 0) + 1; });
+  });
+  const today = todayIst();
+  for (const [mgr, o] of by) {
+    const ds = Object.keys(o).sort().reverse(), tot = ds.reduce(function (a, d) { return a + o[d]; }, 0);
+    const lines = ds.slice(0, 15).map(function (d) { return '• ' + dayLabel(d) + ': ' + o[d] + (o[d] === 1 ? ' row' : ' rows'); });
+    if (ds.length > 15) lines.push('• and ' + (ds.length - 15) + ' more days');
+    await slackSend(config, p, st, 'l2|' + today + '|' + mgr + (manual ? '|now ' + Date.now() : ''), mgr,
+      '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' waiting for your approval (L2)*\n' + lines.join('\n'), { text: 'Open L2 rows', url: pageUrl(config) });
   }
 }
 
@@ -1687,7 +1726,8 @@ function mount(app, config, deps) {
       const d = todayIst();
       const groups = Array.from(shiftGroups(d, await assignments(ctx.p, d, st)).values());
       if (kind === 'pending') {   // one message per TL who has rows not approved (any day so far)
-        const people = (await ctx.p.query("SELECT DISTINCT lower(tl_email) AS tl_email FROM throughput.daily WHERE source = 'auto' AND NOT approved AND synced_at IS NOT NULL AND tl_email IS NOT NULL AND work_date <= $1::date", [d])).rows;
+        const people = (await ctx.p.query("SELECT DISTINCT lower(tl_email) AS tl_email FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL AND tl_email IS NOT NULL AND work_date <= $1::date", [d])).rows;
+        await slackL2(config, ctx.p, st, true);
         await slackPending(config, ctx.p, st, d, { end: Date.now(), people: people }, true);
       } else {
         for (const s of groups) await slackAttendance(config, ctx.p, st, d, s, true);
