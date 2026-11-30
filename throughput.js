@@ -63,7 +63,7 @@ const slack = require('./throughput_slack');
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
-const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '' };
+const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '' };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -813,6 +813,7 @@ async function tick(config, live) {
 }
 
 /* ---------- Slack (bot "Delivery Throughput", throughput_slack.js) ---------- */
+// settings.slack_channel: when set, Live / On messages go there, each @mentioning its person (else a DM each).
 // settings.slack_mode: off | test (every message goes to slack_test_email, marked with who it was for) | manual (to the
 // real people, but only from Settings → Send now: no tag or timed messages) | on (everything).
 // Each message is sent once: its key is claimed in throughput.slack_sent first, so two servers never both send it.
@@ -845,7 +846,9 @@ async function slackSend(config, p, st, key, email, text, button) {
   if (!(await p.query('INSERT INTO throughput.slack_sent (key, to_email) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING key', [key, email])).rows.length) return false;
   const body = st.slack_mode === 'test' ? '_Test message, meant for ' + slackEsc(nameOf(email)) + '_\n' + text : text;
   try {
-    const ok = await slack.dm(config, to, body, button);
+    // Live / On with a channel set: one message in the channel that @mentions the person; Test always a DM
+    const ok = st.slack_mode !== 'test' && st.slack_channel ? await slack.toChannel(config, st.slack_channel, email, slackEsc(nameOf(email)), body, button)
+      : await slack.dm(config, to, body, button);
     if (!ok) console.warn('[throughput] slack: ' + to + ' is not on Slack');
     return ok;
   } catch (e) {
@@ -1695,6 +1698,7 @@ function mount(app, config, deps) {
       if (next.half_from > next.full_from) return res.status(400).json({ error: 'Half Day must start below Full Day.' });
       if (b.slack_mode != null) { if (['off', 'test', 'manual', 'on'].indexOf(b.slack_mode) < 0) return res.status(400).json({ error: 'Slack must be off, test, manual or on.' }); next.slack_mode = b.slack_mode; }
       if (b.slack_test_email != null) { const e = String(b.slack_test_email).trim().toLowerCase(); if (e && !/^[^@\s]+@[^@\s]+$/.test(e)) return res.status(400).json({ error: 'Slack test email is not an email.' }); next.slack_test_email = e; }
+      if (b.slack_channel != null) { const c = String(b.slack_channel).trim(); if (c && !/^#?[a-z0-9][a-z0-9._-]{0,79}$|^[CG][A-Z0-9]{6,}$/.test(c)) return res.status(400).json({ error: 'Slack channel: give its name (#name) or ID (C…).' }); next.slack_channel = c && /^[a-z0-9]/.test(c) ? '#' + c : c; }
       if (next.slack_mode === 'test' && !next.slack_test_email) return res.status(400).json({ error: 'Give an email for Slack test mode.' });
       if (b.sheet_shift_times && typeof b.sheet_shift_times === 'object') {
         const sst = {};
