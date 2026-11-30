@@ -94,11 +94,11 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 </div>
 
 <script>
-var GROUP={P:'present','P(MS)':'present','P(NS)':'present','A(R)':'present',WFH:'present',OD:'present',WOH:'present',
+var GROUP={P:'present','P(MS)':'present','P(NS)':'present','A(R)':'present','P(R)':'present',WFH:'present',OD:'present',WOH:'present',
  WO:'weekoff',WOW:'weekoff',H:'holiday','H(R)':'holiday',
  L:'leave',SL:'leave',PL:'leave',UL:'leave',FL:'leave',SPL:'leave',ML:'leave',PT:'leave',BL:'leave',CL:'leave',CO:'leave',PTO:'leave','CL:WFH':'leave',
  A:'absent','WFH:A':'absent'};
-var CODE_NAME={P:'Present','P(MS)':'Present - Missing Swipe','P(NS)':'Present - No Show Penalty','A(R)':'Attendance Regularized (worked, punch missing)',
+var CODE_NAME={P:'Present','P(MS)':'Present - Missing Swipe','P(NS)':'Present - No Show Penalty','A(R)':'Attendance Regularized (worked, punch missing)','P(R)':'Present - Regularized',
  WFH:'Work From Home',OD:'On Duty',WOH:'Worked On Holiday',WO:'Weekly Off',WOW:'Weekly Off',H:'Holiday','H(R)':'Holiday (Regularized)',
  A:'Absent',L:'Leave',SL:'Sick Leave',PL:'Paid Leave',UL:'Unpaid Leave',FL:'Floater Leave',SPL:'Special Leave',ML:'Maternity Leave',
  PT:'Paternity Leave',BL:'Bereavement Leave',CL:'Casual Leave',CO:'Comp Offs',PTO:'Paid Time Off',NA:'Not Available','CL:WFH':'Half Casual Leave + Half WFH','WFH:A':'Half WFH + Half Absent'};
@@ -189,7 +189,7 @@ function load(){
     $('refresh').disabled=false;
     var syncTxt=j.lastSync?'last fetched '+new Date(j.lastSync).toLocaleString():'last fetched —';
     $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · '+syncTxt+' · refreshed '+new Date().toLocaleTimeString();
-    $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
+    $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), P(R) / A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
     fillUsers();render();
   }).catch(function(e){$('refresh').disabled=false;$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
 }

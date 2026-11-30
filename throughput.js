@@ -221,7 +221,7 @@ function getKekaPool(config) {
   kekaPool.on('error', function (e) { console.warn('[throughput] keka pool error: ' + e.message); });
   return kekaPool;
 }
-const KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
+const KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', 'P(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
   WO: 'weekoff', WOW: 'weekoff', H: 'holiday', 'H(R)': 'holiday',
   L: 'leave', SL: 'leave', PL: 'leave', UL: 'leave', FL: 'leave', SPL: 'leave', ML: 'leave', PT: 'leave', BL: 'leave', CL: 'leave', CO: 'leave', PTO: 'leave', 'CL:WFH': 'leave',
   A: 'absent', 'WFH:A': 'absent' };

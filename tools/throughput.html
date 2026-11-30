@@ -381,11 +381,11 @@ function nextSlot(r, tk) { var sh = r.shifts[tk] || {}, n = 1; while (sh['Shift 
 var STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 var STATUS_CLS = { 'Not read yet': 's-weekoff', 'Full Day': 's-full', 'Half Day': 's-half', 'Leave': 's-leave', 'Absent': 's-absent', 'Holiday': 's-holiday', 'Week Off': 's-weekoff' };
 // Keka day types, as on the Keka attendance report page (tools/keka_report.html)
-var KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
+var KEKA_GROUP = { P: 'present', 'P(MS)': 'present', 'P(NS)': 'present', 'A(R)': 'present', 'P(R)': 'present', WFH: 'present', OD: 'present', WOH: 'present',
   WO: 'weekoff', WOW: 'weekoff', H: 'holiday', 'H(R)': 'holiday',
   L: 'leave', SL: 'leave', PL: 'leave', UL: 'leave', FL: 'leave', SPL: 'leave', ML: 'leave', PT: 'leave', BL: 'leave', CL: 'leave', CO: 'leave', PTO: 'leave', 'CL:WFH': 'leave',
   A: 'absent', 'WFH:A': 'absent' };
-var KEKA_NAME = { P: 'Present', 'P(MS)': 'Present - Missing Swipe', 'P(NS)': 'Present - No Show Penalty', 'A(R)': 'Attendance Regularized (worked, punch missing)',
+var KEKA_NAME = { P: 'Present', 'P(MS)': 'Present - Missing Swipe', 'P(NS)': 'Present - No Show Penalty', 'A(R)': 'Attendance Regularized (worked, punch missing)', 'P(R)': 'Present - Regularized',
   WFH: 'Work From Home', OD: 'On Duty', WOH: 'Worked On Holiday', WO: 'Weekly Off', WOW: 'Weekly Off', H: 'Holiday', 'H(R)': 'Holiday (Regularized)',
   A: 'Absent', L: 'Leave', SL: 'Sick Leave', PL: 'Paid Leave', UL: 'Unpaid Leave', FL: 'Floater Leave', SPL: 'Special Leave', ML: 'Maternity Leave',
   PT: 'Paternity Leave', BL: 'Bereavement Leave', CL: 'Casual Leave', CO: 'Comp Offs', PTO: 'Paid Time Off', NA: 'Not Available', 'CL:WFH': 'Half Casual Leave + Half WFH', 'WFH:A': 'Half WFH + Half Absent' };

@@ -320,8 +320,8 @@ async function fetchAttendance(token, domain, employeeIds, start, end, holidays,
         if (leaveCode) status = leaveCode;
         else if (hasIn) status = isWfh ? 'WFH' : 'P';
         else if (isWfh) status = 'WFH';
-        // regularized (REG in Keka): no first-in swipe, but an out swipe or hours were put in → worked, punch missing
-        else if (hasOut || workedHours(rec) > 0) status = 'A(R)';
+        // regularized (REG in Keka, shown there as P(R)): no first-in swipe, but an out swipe or hours were put in
+        else if (hasOut || workedHours(rec) > 0) status = 'P(R)';
         else if (todayIST && attDate === todayIST) status = null;
         else status = 'A';
       }
