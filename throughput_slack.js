@@ -43,16 +43,27 @@ async function userId(config, email) {
   return id;
 }
 
+async function post(config, channel, text, button) {
+  // verbatim: an @name inside a quoted remark stays plain text (Slack would otherwise turn it into a mention);
+  // an explicit <@U…> mention still works
+  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: text, verbatim: true } }];
+  if (button) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: button.text }, url: button.url }] });
+  const j = await call(config, 'chat.postMessage', { channel: channel, text: text.replace(/[*_]/g, ''), blocks: blocks, unfurl_links: false, link_names: false, parse: 'none' });
+  if (!j.ok) throw new Error('Slack chat.postMessage: ' + j.error + (j.error === 'not_in_channel' || j.error === 'channel_not_found' ? ' (invite the bot: /invite @delivery-throughput)' : ''));
+  return true;
+}
+
 // One DM: text (Slack mrkdwn) and an optional button that opens a link. Returns false when the person is not on Slack.
 async function dm(config, email, text, button) {
   const id = await userId(config, email);
   if (!id) return false;
-  // verbatim: an @name inside a quoted remark stays plain text (Slack would otherwise turn it into a mention)
-  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: text, verbatim: true } }];
-  if (button) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: button.text }, url: button.url }] });
-  const j = await call(config, 'chat.postMessage', { channel: id, text: text.replace(/[*_]/g, ''), blocks: blocks, unfurl_links: false, link_names: false, parse: 'none' });
-  if (!j.ok) throw new Error('Slack chat.postMessage: ' + j.error);
-  return true;
+  return post(config, id, text, button);
 }
 
-module.exports = { configured: configured, dm: dm, userId: userId };
+// A message in a channel that @mentions the person (by name in bold when they are not on Slack).
+async function toChannel(config, channel, email, name, text, button) {
+  const id = await userId(config, email);
+  return post(config, channel, (id ? '<@' + id + '>' : '*' + name + '*') + '\n' + text, button);
+}
+
+module.exports = { configured: configured, dm: dm, toChannel: toChannel, userId: userId };

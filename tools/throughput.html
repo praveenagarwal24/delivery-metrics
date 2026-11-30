@@ -344,6 +344,10 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
         <div class="f"><label for="sSlack">Slack messages (bot “Delivery Throughput”)</label><select id="sSlack"><option value="off">Off</option><option value="test">Test: send everything to one person</option><option value="manual">Live, only when I press Send now</option><option value="on">On: every message, on schedule</option></select></div>
         <div class="f"><label for="sSlackTo">Test messages go to (email)</label><input id="sSlackTo" type="email" autocomplete="off" placeholder="name@spyne.ai"></div>
       </div>
+      <div class="row2">
+        <div class="f"><label for="sSlackCh">Slack channel for Live / On (empty = a direct message to each person)</label><input id="sSlackCh" autocomplete="off" placeholder="#delivery-throughput"></div>
+        <div class="f"><label>&nbsp;</label><span class="mut" style="font-size:12px">Each message @mentions its TL / manager. Add the bot to the channel first: /invite @delivery-throughput</span></div>
+      </div>
       <div class="f"><label>Send today's shift messages now (Test: to the test email · Live / On: to each TL / manager)</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="slackAtt" type="button">Send attendance messages now</button><button class="ghost" id="slackPend" type="button">Send pending-approval messages now (TLs, and L2 to managers)</button></div></div>
       <div class="row2">
@@ -478,7 +482,7 @@ function boot() {
     $('newTlr').hidden = !isMgr();
     $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends and after the buffer';
     var st = me.settings;
-    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || '';
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || ''; $('sSlackCh').value = st.slack_channel || '';
     $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
@@ -1527,7 +1531,7 @@ $('rmain').addEventListener('click', function (e) {
   if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
 });
 $('saveSet').addEventListener('click', function () {
-  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value };
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value, slack_channel: $('sSlackCh').value };
   body.sheet_shift_times = {};
   ['Shift 01', 'Shift 02', 'Shift 03'].forEach(function (k, i) { var a = $('os' + i + 'a').value, b = $('os' + i + 'b').value; body.sheet_shift_times[k] = a && b ? [a, b] : null; });
   api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); loadRows(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
