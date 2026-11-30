@@ -815,7 +815,7 @@ async function tick(config, live) {
 //   attendance  shift start + 5 h: to each Keka (reporting) manager, their people of that shift with a Half Day /
 //               Leave / Week Off / Absent asked for in a tagged remark, or a status that does not match Keka (last
 //               14 days; each item once)
-//   pending     shift end + 15 min: to each Shift TL of that shift, their rows not approved yet, by date
+//   pending     shift end + 15 min: to each Shift TL of that shift, their rows not approved yet (pending and at L2), by date
 const SLACK_ASK = [[/half/i, 'Half Day'], [/week\s*-?\s*off/i, 'Week Off'], [/absent/i, 'Absent'], [/leave/i, 'Leave']];
 const KEKA_WORD = { present: 'Present', weekoff: 'Week Off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent' };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -882,14 +882,17 @@ async function slackShifts(config, p, st, d, asg, now) {
 async function slackPending(config, p, st, d, s, manual) {
   const tls = new Set(s.people.map(function (a) { return String(a.tl_email || '').toLowerCase(); }).filter(Boolean));
   for (const tl of tls) {
-    const r = (await p.query("SELECT work_date::text AS d, count(*)::int AS n FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL " +
+    const r = (await p.query("SELECT work_date::text AS d, count(*) FILTER (WHERE NOT l2)::int AS n, count(*) FILTER (WHERE l2)::int AS l2 FROM throughput.daily WHERE source = 'auto' AND NOT approved AND synced_at IS NOT NULL " +
       'AND lower(tl_email) = $1 AND work_date BETWEEN $2::date AND $3::date AND window_to - $4::numeric * interval \'1 hour\' <= now() GROUP BY 1 ORDER BY 1 DESC',
       [tl, st.auto_from, d, st.buffer_after])).rows;
-    const tot = r.reduce(function (a, x) { return a + x.n; }, 0);
+    // every row of theirs not approved yet: pending with them, and at L2 (with a manager)
+    const pend = r.reduce(function (a, x) { return a + x.n; }, 0), atL2 = r.reduce(function (a, x) { return a + x.l2; }, 0), tot = pend + atL2;
     if (!tot) continue;
-    const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
+    const part = function (x) { return [x.n ? x.n + ' pending' : '', x.l2 ? x.l2 + ' with manager (L2)' : ''].filter(Boolean).join(', '); };
+    const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + part(x); });
     if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
-    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'),
+    const head = '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' not approved yet*' + (atL2 ? ' (' + part({ n: pend, l2: atL2 }) + ')' : '');
+    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, head + '\n' + lines.join('\n'),
       { text: 'Approve in work log', url: pageUrl(config) });
   }
 }
@@ -897,7 +900,7 @@ async function slackPending(config, p, st, d, s, manual) {
 async function slackAttendance(config, p, st, d, s, manual) {
   const emps = Array.from(new Set(s.people.map(function (a) { return a.emp_id; })));
   const from = addDays(d, -13) > st.auto_from ? addDays(d, -13) : st.auto_from;
-  const rows = (await p.query("SELECT *, work_date::text AS work_date FROM throughput.daily WHERE source = 'auto' AND emp_id = ANY($1::text[]) AND work_date BETWEEN $2::date AND $3::date ORDER BY work_date, name",
+  const rows = (await p.query("SELECT *, x.work_date::text AS work_date FROM throughput.daily x WHERE x.source = 'auto' AND x.emp_id = ANY($1::text[]) AND x.work_date BETWEEN $2::date AND $3::date ORDER BY x.work_date, x.name",
     [emps, from, d])).rows;
   const kk = await kekaCodes(config, from, d, emps);
   const byMgr = new Map();
@@ -1683,8 +1686,8 @@ function mount(app, config, deps) {
       if (!slack.configured(config)) return res.status(400).json({ error: 'The Slack token (THROUGHPUT_SLACK_BOT_TOKEN) is not set on the server.' });
       const d = todayIst();
       const groups = Array.from(shiftGroups(d, await assignments(ctx.p, d, st)).values());
-      if (kind === 'pending') {   // one message per TL, however many shifts they have today
-        const people = [].concat.apply([], groups.map(function (s) { return s.people; }));
+      if (kind === 'pending') {   // one message per TL who has rows not approved (any day so far)
+        const people = (await ctx.p.query("SELECT DISTINCT lower(tl_email) AS tl_email FROM throughput.daily WHERE source = 'auto' AND NOT approved AND synced_at IS NOT NULL AND tl_email IS NOT NULL AND work_date <= $1::date", [d])).rows;
         await slackPending(config, ctx.p, st, d, { end: Date.now(), people: people }, true);
       } else {
         for (const s of groups) await slackAttendance(config, ctx.p, st, d, s, true);
