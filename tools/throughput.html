@@ -341,10 +341,10 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
-        <div class="f"><label for="sSlack">Slack messages (bot “Delivery Throughput”)</label><select id="sSlack"><option value="off">Off</option><option value="test">Test: send everything to one person</option><option value="on">On: send to each TL / manager</option></select></div>
+        <div class="f"><label for="sSlack">Slack messages (bot “Delivery Throughput”)</label><select id="sSlack"><option value="off">Off</option><option value="test">Test: send everything to one person</option><option value="manual">Live, only when I press Send now</option><option value="on">On: every message, on schedule</option></select></div>
         <div class="f"><label for="sSlackTo">Test messages go to (email)</label><input id="sSlackTo" type="email" autocomplete="off" placeholder="name@spyne.ai"></div>
       </div>
-      <div class="f"><label>Send today's shift messages now (Test: to the test email · On: to each TL / manager)</label>
+      <div class="f"><label>Send today's shift messages now (Test: to the test email · Live / On: to each TL / manager)</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="slackAtt" type="button">Send attendance messages now</button><button class="ghost" id="slackPend" type="button">Send pending-approval messages now</button></div></div>
       <div class="row2">
         <div class="f"><label for="sCut">Auto data starts on</label><input id="sCut" type="date" disabled></div>
@@ -1536,7 +1536,7 @@ $('saveSet').addEventListener('click', function () {
   $(id).addEventListener('click', function () {
     var b = this;
     // On: real TLs / managers get it, so the first click only asks
-    if (S.me.settings.slack_mode === 'on' && !b.dataset.sure) {
+    if ((S.me.settings.slack_mode === 'on' || S.me.settings.slack_mode === 'manual') && !b.dataset.sure) {
       b.dataset.old = b.textContent; b.dataset.sure = '1'; b.textContent = 'Click again: sends to TLs / managers';
       setTimeout(function () { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = b.dataset.old; } }, 6000);
       return;
@@ -1544,7 +1544,7 @@ $('saveSet').addEventListener('click', function () {
     if (b.dataset.sure) { delete b.dataset.sure; b.textContent = b.dataset.old; }
     b.disabled = true;
     api('/api/slack/now', { method: 'POST', body: { kind: id === 'slackAtt' ? 'attendance' : 'pending' } })
-      .then(function (j) { toast('Sent for ' + j.shifts + ' shift' + (j.shifts === 1 ? '' : 's') + ' of today' + (j.mode === 'on' ? ' to the TLs / managers' : ' to the test email') + '. Nobody gets a message when there is nothing to list.'); })
+      .then(function (j) { toast('Sent for ' + j.shifts + ' shift' + (j.shifts === 1 ? '' : 's') + ' of today' + (j.mode === 'test' ? ' to the test email' : ' to the TLs / managers') + '. Nobody gets a message when there is nothing to list.'); })
       .catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; });
   });
 });

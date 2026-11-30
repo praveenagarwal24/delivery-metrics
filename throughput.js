@@ -808,7 +808,8 @@ async function tick(config, live) {
 }
 
 /* ---------- Slack (bot "Delivery Throughput", throughput_slack.js) ---------- */
-// settings.slack_mode: off | test (every message goes to slack_test_email, marked with who it was for) | on.
+// settings.slack_mode: off | test (every message goes to slack_test_email, marked with who it was for) | manual (to the
+// real people, but only from Settings → Send now: no tag or timed messages) | on (everything).
 // Each message is sent once: its key is claimed in throughput.slack_sent first, so two servers never both send it.
 //   tag         as soon as a remark tags a TL / manager: a DM to them
 //   attendance  shift start + 5 h: to each Keka (reporting) manager, their people of that shift with a Half Day /
@@ -827,6 +828,8 @@ function nameOf(email) {
   return NAMES.get(e) || e.split('@')[0].split(/[._-]+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + w.slice(1); }).join(' ');
 }
 function slackOn(config, st) { return st.slack_mode !== 'off' && slack.configured(config); }
+// tag and timed messages: Test and On (not Manual)
+function slackAuto(config, st) { return (st.slack_mode === 'test' || st.slack_mode === 'on') && slack.configured(config); }
 
 async function slackSend(config, p, st, key, email, text, button) {
   if (!slackOn(config, st) || !email) return false;
@@ -846,7 +849,7 @@ async function slackSend(config, p, st, key, email, text, button) {
 
 async function slackTags(config, ctx, date, cur, remarks) {
   const st = await getSettings(ctx.p);
-  if (!slackOn(config, st)) return;
+  if (!slackAuto(config, st)) return;
   const before = new Set(taggedStaff(cur.remarks, false));
   const hash = crypto.createHash('sha1').update(String(remarks)).digest('hex').slice(0, 12);
   for (const email of taggedStaff(remarks, false)) {
@@ -867,7 +870,7 @@ function shiftGroups(d, asg) {
   return shifts;
 }
 async function slackShifts(config, p, st, d, asg, now) {
-  if (!slackOn(config, st)) return;
+  if (!slackAuto(config, st)) return;
   for (const s of shiftGroups(d, asg).values()) {
     const att = s.start + 5 * 3600000, pend = s.end + 15 * 60000;
     if (now >= att && now < att + 15 * 60000 && !fired.has('slack-att|' + att)) { fired.add('slack-att|' + att); await slackAttendance(config, p, st, d, s); }
@@ -1648,7 +1651,7 @@ function mount(app, config, deps) {
         next[k] = v;
       }
       if (next.half_from > next.full_from) return res.status(400).json({ error: 'Half Day must start below Full Day.' });
-      if (b.slack_mode != null) { if (['off', 'test', 'on'].indexOf(b.slack_mode) < 0) return res.status(400).json({ error: 'Slack must be off, test or on.' }); next.slack_mode = b.slack_mode; }
+      if (b.slack_mode != null) { if (['off', 'test', 'manual', 'on'].indexOf(b.slack_mode) < 0) return res.status(400).json({ error: 'Slack must be off, test, manual or on.' }); next.slack_mode = b.slack_mode; }
       if (b.slack_test_email != null) { const e = String(b.slack_test_email).trim().toLowerCase(); if (e && !/^[^@\s]+@[^@\s]+$/.test(e)) return res.status(400).json({ error: 'Slack test email is not an email.' }); next.slack_test_email = e; }
       if (next.slack_mode === 'test' && !next.slack_test_email) return res.status(400).json({ error: 'Give an email for Slack test mode.' });
       if (b.sheet_shift_times && typeof b.sheet_shift_times === 'object') {
@@ -1667,7 +1670,7 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'settings')(e); }
   });
 
-  // Settings → Send now: today's shift messages at once (Test: to the test email; On: to each TL / manager).
+  // Settings → Send now: today's shift messages at once (Test: to the test email; Manual / On: to each TL / manager).
   // kind attendance: every shift of today as at start + 5 h; pending: one message per Shift TL of today's shifts.
   app.post(BASE + '/api/slack/now', json, async function (req, res) {
     const ctx = need(req, res); if (!ctx) return;
@@ -1676,7 +1679,7 @@ function mount(app, config, deps) {
     if (['attendance', 'pending'].indexOf(kind) < 0) return res.status(400).json({ error: 'kind must be attendance or pending.' });
     try {
       const st = await getSettings(ctx.p);
-      if (st.slack_mode === 'off') return res.status(400).json({ error: 'Slack is Off. Set it to Test or On (and save) first.' });
+      if (st.slack_mode === 'off') return res.status(400).json({ error: 'Slack is Off. Set it to Test, Live (Send now only) or On, and save, first.' });
       if (!slack.configured(config)) return res.status(400).json({ error: 'The Slack token (THROUGHPUT_SLACK_BOT_TOKEN) is not set on the server.' });
       const d = todayIst();
       const groups = Array.from(shiftGroups(d, await assignments(ctx.p, d, st)).values());
