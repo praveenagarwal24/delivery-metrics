@@ -820,7 +820,8 @@ async function tick(config, live) {
 //   attendance  shift start + 5 h: to each Keka (reporting) manager, their people of that shift with a Half Day /
 //               Leave / Week Off / Absent asked for in a tagged remark, or a status that does not match Keka (last
 //               14 days; each item once)
-//   pending     shift end + 15 min: to each Shift TL of that shift, their rows pending for approval (not at L2), by date
+//   pending     shift end + 15 min: to each Shift TL of that shift, their rows pending for approval (not at L2), by date,
+//               and the rows (not approved, last 30 days) where another TL / manager tagged them
 //   l2          every day at L2_HOUR IST: to each manager, the rows at L2 waiting for them (l2For), by date
 const SLACK_ASK = [[/half/i, 'Half Day'], [/week\s*-?\s*off/i, 'Week Off'], [/absent/i, 'Absent'], [/leave/i, 'Leave']];
 const KEKA_WORD = { present: 'Present', weekoff: 'Week Off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent' };
@@ -887,17 +888,32 @@ async function slackShifts(config, p, st, d, asg, now) {
 // manual (Settings → Send now, Test mode only): a new message key each time, so it always goes out
 async function slackPending(config, p, st, d, s, manual) {
   const tls = new Set(s.people.map(function (a) { return String(a.tl_email || '').toLowerCase(); }).filter(Boolean));
+  // rows not approved (last 30 days) whose remark tags a TL / manager: listed in that person's message too
+  const tagged = new Map();
+  (await p.query("SELECT work_date::text AS d, name, tl_email, remarks FROM throughput.daily WHERE source = 'auto' AND NOT approved AND remarks LIKE '%@%' AND work_date BETWEEN $1::date AND $2::date ORDER BY 1 DESC, name",
+    [addDays(d, -30), d])).rows.forEach(function (x) {
+    taggedStaff(x.remarks, false).forEach(function (e) { if (!tagged.has(e)) tagged.set(e, []); tagged.get(e).push(x); });
+  });
+  if (manual) tagged.forEach(function (v, e) { tls.add(e); });   // Send now: everyone tagged, not only today's TLs
   for (const tl of tls) {
     const r = (await p.query("SELECT work_date::text AS d, count(*)::int AS n FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND synced_at IS NOT NULL " +
       'AND lower(tl_email) = $1 AND work_date BETWEEN $2::date AND $3::date AND window_to - $4::numeric * interval \'1 hour\' <= now() GROUP BY 1 ORDER BY 1 DESC',
       [tl, st.auto_from, d, st.buffer_after])).rows;
-    // rows waiting for the TL (rows at L2 wait for a manager: slackL2)
-    const tot = r.reduce(function (a, x) { return a + x.n; }, 0);
-    if (!tot) continue;
-    const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
-    if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
-    const head = '*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*';
-    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, head + '\n' + lines.join('\n'),
+    // rows waiting for the TL (rows at L2 wait for a manager: slackL2), then rows where someone tagged them
+    const tot = r.reduce(function (a, x) { return a + x.n; }, 0), tg = (tagged.get(tl) || []).filter(function (x) { return String(x.tl_email || '').toLowerCase() !== tl; });
+    if (!tot && !tg.length) continue;
+    const parts = [];
+    if (tot) {
+      const lines = r.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.d) + ': ' + x.n + (x.n === 1 ? ' row' : ' rows'); });
+      if (r.length > 15) lines.push('• and ' + (r.length - 15) + ' more days');
+      parts.push('*' + tot + (tot === 1 ? ' row is' : ' rows are') + ' pending for approval*\n' + lines.join('\n'));
+    }
+    if (tg.length) {
+      const lines = tg.slice(0, 10).map(function (x) { return '• ' + dayLabel(x.d) + ' · ' + slackEsc(x.name) + ' (Shift TL ' + slackEsc(nameOf(x.tl_email)) + '): ' + slackEsc(String(x.remarks).replace(/\s+/g, ' ').slice(0, 120)); });
+      if (tg.length > 10) lines.push('• and ' + (tg.length - 10) + ' more');
+      parts.push('*You are tagged in ' + tg.length + (tg.length === 1 ? ' row' : ' rows') + '*\n' + lines.join('\n'));
+    }
+    await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, parts.join('\n\n'),
       { text: 'Approve in work log', url: pageUrl(config) });
   }
 }
