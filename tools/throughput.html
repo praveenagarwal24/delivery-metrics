@@ -338,7 +338,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       </div>
       <div class="row2">
         <div class="f"><label for="sDay">Working day (minutes; OT in days = OT minutes ÷ this)</label><input id="sDay" type="number" min="0"></div>
-        <div class="f"><label for="sOtAuto">Auto OT above (minutes; more than this with no OT typed in = working day + the rest as OT; 0 = off)</label><input id="sOtAuto" type="number" min="0" max="1440"></div>
+        <div class="f"><label for="sOtAuto">Auto OT from (minutes; this or more with no OT typed in = working day + the rest as OT; 0 = off)</label><input id="sOtAuto" type="number" min="0" max="1440"></div>
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
@@ -452,9 +452,9 @@ function derive(r) {
   var status = r.status_override || auto;
   // OT typed in by hand wins; otherwise every minute worked stays in Total w/o OT (500 worked = 500), except:
   // a Week Off day with no OT typed in: every minute worked is OT
-  // more than ot_auto_above (540) with no OT typed in: a working day (480) + the rest as OT (542 = 480 + 62 OT)
+  // ot_auto_above (540) or more with no OT typed in: a working day (480) + the rest as OT (540 = 480 + 60 OT)
   var offOt = status === 'Week Off' && r.ot_override == null;
-  var autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total > st.ot_auto_above;
+  var autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total >= st.ot_auto_above;
   var wo = offOt ? 0 : autoOt ? st.day_mins : total;
   var ot = offOt ? total : r.ot_override != null ? r.ot_override : autoOt ? total - st.day_mins : 0;
   r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
@@ -628,7 +628,7 @@ function render() {
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
       + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="0.1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes" title="Extra minutes send this day to the manager (L2) when a TL approves it."></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
-      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + (n1(r.ot_mins) || '0') + '" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = automatic: more than the Auto OT limit (540) = everything above the working day (480); on a Week Off day, all minutes worked; else no OT."></td>' : num(r.ot_mins, 1))
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + (n1(r.ot_mins) || '0') + '" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = automatic: 540 or more (Auto OT from) = everything above the working day (480); on a Week Off day, all minutes worked; else no OT."></td>' : num(r.ot_mins, 1))
       + num(r.ot_days, 1) + (mg ? '<td class="n k"><input class="cell-in" data-f="final_target" type="number" min="0" step="0.1" value="' + (r.final_mins ? r1c(r.final_mins) : '') + '" placeholder="0" aria-label="Actual minutes" title="Type the day\u2019s total minutes (e.g. 480); Extra Added becomes the difference from Actual Working + OT."></td>'
         : '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>')
       + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'

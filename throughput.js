@@ -979,10 +979,10 @@ function derive(r, st) {
   const status = r.status_override || autoStatus;
   // OT typed in by hand (ot_override) wins; every other minute worked stays in Total w/o OT, except:
   //   a Week Off day with no OT typed in: every minute worked is OT (zeroed minutes stay zero)
-  //   more than ot_auto_above minutes (540) with no OT typed in: a working day (day_mins, 480) + the rest as OT
-  //   (542 worked = 480 + 62 OT; 520 stays 520). 0 turns this off.
+  //   ot_auto_above minutes (540) or more with no OT typed in: a working day (day_mins, 480) + the rest as OT
+  //   (540 worked = 480 + 60 OT, 542 = 480 + 62; 520 stays 520). 0 turns this off.
   const offOt = status === 'Week Off' && r.ot_override == null;
-  const autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total > st.ot_auto_above;
+  const autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total >= st.ot_auto_above;
   const wo = offOt ? 0 : autoOt ? st.day_mins : total;
   const ot = offOt ? total : r.ot_override != null ? Number(r.ot_override) : autoOt ? total - st.day_mins : 0;
   return { status_auto: autoStatus, status: status, wo_ot_mins: r1(wo), ot_mins: r1(ot), ot_days: Math.round(ot / st.day_mins * 10) / 10, final_mins: r1(wo + ot) };
