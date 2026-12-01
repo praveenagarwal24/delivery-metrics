@@ -832,6 +832,7 @@ async function tick(config, live) {
 //               14 days; each item once)
 //   pending     shift end + 15 min: to each Shift TL of that shift, their rows pending for approval (not at L2), by date,
 //               and the rows (not approved, last 30 days) where another TL / manager tagged them
+//   l2 now      as soon as a TL sends rows to L2: to each manager they wait for (l2For)
 //   l2          every day at L2_HOUR IST: to each manager, the rows at L2 waiting for them (l2For), by date
 const SLACK_ASK = [[/half/i, 'Half Day'], [/week\s*-?\s*off/i, 'Week Off'], [/absent/i, 'Absent'], [/leave/i, 'Leave']];
 const KEKA_WORD = { present: 'Present', weekoff: 'Week Off', holiday: 'Holiday', leave: 'Leave', absent: 'Absent' };
@@ -927,6 +928,23 @@ async function slackPending(config, p, st, d, s, manual) {
     }
     await slackSend(config, p, st, 'pending|' + s.end + '|' + tl + (manual ? '|now ' + Date.now() : ''), tl, parts.join('\n\n'),
       { text: 'Approve in work log', url: pageUrl(config) });
+  }
+}
+
+// As soon as a TL sends rows to L2: one message to each manager they wait for (l2For), listing them.
+async function slackL2Now(config, ctx, rows) {
+  const st = await getSettings(ctx.p);
+  if (!slackAuto(config, st)) return;
+  const all = Array.from(ROLES.entries()).filter(function (e) { return isMgr(e[1]); }).map(function (e) { return e[0]; });
+  const by = new Map();   // manager -> rows
+  rows.forEach(function (x) { (l2For(x.remarks, x.emp_id, x.team) || all).forEach(function (m) { if (!by.has(m)) by.set(m, []); by.get(m).push(x); }); });
+  const at = Date.now();
+  for (const [mgr, list] of by) {
+    if (mgr === ctx.email) continue;
+    const lines = list.slice(0, 15).map(function (x) { return '• ' + dayLabel(x.date) + ' · ' + slackEsc(x.name) + (x.remarks ? ': ' + slackEsc(String(x.remarks).replace(/\s+/g, ' ').slice(0, 100)) : ''); });
+    if (list.length > 15) lines.push('• and ' + (list.length - 15) + ' more');
+    await slackSend(config, ctx.p, st, 'l2now|' + mgr + '|' + ctx.email + '|' + at, mgr,
+      '*' + slackEsc(nameOf(ctx.email)) + ' sent ' + list.length + (list.length === 1 ? ' row' : ' rows') + ' to you for approval (L2)*\n' + lines.join('\n'), { text: 'Open L2 rows', url: pageUrl(config) });
   }
 }
 
@@ -1226,12 +1244,12 @@ function mount(app, config, deps) {
     if (!items.length) return res.status(400).json({ error: 'No rows given.' });
     if (!approve && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can take an approval back.' });
     const client = await ctx.p.connect();
-    let done = 0, toL2 = 0; const skipped = [];
+    let done = 0, toL2 = 0; const skipped = [], sentL2 = [];
     try {
       await client.query('BEGIN');
       for (const it of items) {
         if (!DATE_RE.test(String(it.date || '')) || !it.emp_id) continue;
-        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks, extra_mins FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
+        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks, extra_mins, name, team FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
         if (!cur || !mayApprove(ctx, cur)) { skipped.push(it.emp_id + ' ' + it.date); continue; }
         if (!approve) {
           if (!cur.approved && !cur.l2) continue;
@@ -1246,7 +1264,7 @@ function mount(app, config, deps) {
           if (tagged || extra) {
             await client.query('UPDATE throughput.daily SET l2 = true, l1_by = $3, l1_at = now(), data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
             await audit(client, ctx.email, it.date, it.emp_id, 'approve (L1) - sent to manager, ' + [tagged ? 'remark tags a manager' : '', extra ? 'extra minutes added' : ''].filter(Boolean).join(' and '), { remarks: cur.remarks, extra_mins: Number(cur.extra_mins) });
-            toL2++; continue;
+            toL2++; sentL2.push({ date: it.date, emp_id: it.emp_id, name: cur.name, team: cur.team, remarks: cur.remarks }); continue;
           }
         }
         await client.query('UPDATE throughput.daily SET approved = true, approved_by = $3, approved_at = now(), l2 = false, data_changed = false WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
@@ -1255,6 +1273,7 @@ function mount(app, config, deps) {
       }
       await client.query('COMMIT');
       res.json({ ok: true, done: done, l2: toL2, skipped: skipped });
+      if (sentL2.length) slackL2Now(config, ctx, sentL2).catch(function (e) { console.warn('[throughput] slack l2 now: ' + e.message); });
     } catch (e) { await client.query('ROLLBACK').catch(function () {}); fail(res, 'approve')(e); } finally { client.release(); }
   });
 
