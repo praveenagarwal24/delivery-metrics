@@ -63,7 +63,9 @@ const slack = require('./throughput_slack');
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
-const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '' };
+const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '',
+  // L2 rows with no manager tagged go to their team's owner (Settings → Team owners)
+  team_owners: { images: 'ranbir.manoranjan@spyne.ai', autopix: 'ranbir.manoranjan@spyne.ai', '360': 'kishor@spyne.ai', video: 'nitin.kumar@spyne.ai' } };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -177,13 +179,18 @@ function taggedStaff(remarks, managersOnly) {
   const h = tagHandles(remarks);
   return Array.from(ROLES.entries()).filter(function (e) { return (!managersOnly || isMgr(e[1])) && h.has(e[0].split('@')[0]); }).map(function (e) { return e[0]; });
 }
-function l2For(remarks, emp) {
+// Who an L2 row waits for: the managers its remarks tag, else its team's owner (settings.team_owners), else the
+// person's reporting manager when that is a manager, else (null) every manager.
+let TEAM_OWNERS = DEFAULT_SETTINGS.team_owners;   // refreshed by getSettings
+function l2For(remarks, emp, team) {
   const mg = taggedStaff(remarks, true);
   if (mg.length) return mg;
+  const own = String(TEAM_OWNERS[team] || '').toLowerCase();
+  if (own && isMgr(ROLES.get(own))) return [own];
   const m = MANAGERS.get(emp);
   return m && isMgr(ROLES.get(m)) ? [m] : null;
 }
-function l2Mine(row, email) { if (!row.l2) return false; const to = l2For(row.remarks, row.emp_id); return !to || to.indexOf(email) >= 0; }
+function l2Mine(row, email) { if (!row.l2) return false; const to = l2For(row.remarks, row.emp_id, row.team); return !to || to.indexOf(email) >= 0; }
 
 /* ---------- RDS ---------- */
 
@@ -341,7 +348,9 @@ async function migrate(config) {
 
 async function getSettings(db) {
   const r = await db.query("SELECT value FROM throughput.settings WHERE key = 'main'");
-  return Object.assign({}, DEFAULT_SETTINGS, r.rows[0] ? r.rows[0].value : {});
+  const st = Object.assign({}, DEFAULT_SETTINGS, r.rows[0] ? r.rows[0].value : {});
+  TEAM_OWNERS = st.team_owners || {};
+  return st;
 }
 
 async function audit(db, by, date, emp, action, detail) {
@@ -923,11 +932,11 @@ async function slackPending(config, p, st, d, s, manual) {
 
 const L2_HOUR = 10;   // IST, the managers' daily L2 message
 async function slackL2(config, p, st, manual) {
-  const rows = (await p.query("SELECT work_date::text AS d, emp_id, remarks FROM throughput.daily WHERE source = 'auto' AND l2 AND NOT approved ORDER BY 1 DESC")).rows;
+  const rows = (await p.query("SELECT work_date::text AS d, emp_id, team, remarks FROM throughput.daily WHERE source = 'auto' AND l2 AND NOT approved ORDER BY 1 DESC")).rows;
   const all = Array.from(ROLES.entries()).filter(function (e) { return isMgr(e[1]); }).map(function (e) { return e[0]; });
   const by = new Map();   // manager -> { date: count }
   rows.forEach(function (x) {
-    (l2For(x.remarks, x.emp_id) || all).forEach(function (m) { if (!by.has(m)) by.set(m, {}); const o = by.get(m); o[x.d] = (o[x.d] || 0) + 1; });
+    (l2For(x.remarks, x.emp_id, x.team) || all).forEach(function (m) { if (!by.has(m)) by.set(m, {}); const o = by.get(m); o[x.d] = (o[x.d] || 0) + 1; });
   });
   const today = todayIst();
   for (const [mgr, o] of by) {
@@ -1258,7 +1267,7 @@ function mount(app, config, deps) {
     const ctx = need(req, res); if (!ctx) return;
     const today = todayIst();
     // Each person gets only what is theirs to act on. Manager: rows at L2 waiting for them (l2For: tagged, else
-    // reporting manager, else every manager). TL: their own Shift TL days not approved yet. Both: rows not approved
+    // team owner, else reporting manager, else every manager). TL: their own Shift TL days not approved yet. Both: rows not approved
     // yet whose remarks tag them (@first.last; for a manager only rows not at L2, those are in the first list), and
     // Keka mismatches of the people who report to them (with no manager set, the day's Shift TL).
     const args = [today];
@@ -1270,7 +1279,7 @@ function mount(app, config, deps) {
       let days;
       if (isMgr(ctx.role)) {
         const by = {};
-        (await ctx.p.query('SELECT work_date::text AS date, emp_id, name, remarks, l2 FROM throughput.daily WHERE ' + where + ' ORDER BY work_date DESC, name', args)).rows
+        (await ctx.p.query('SELECT work_date::text AS date, emp_id, name, team, remarks, l2 FROM throughput.daily WHERE ' + where + ' ORDER BY work_date DESC, name', args)).rows
           .filter(function (x) { return l2Mine(x, ctx.email); })
           .forEach(function (x) { const d = by[x.date] = by[x.date] || { date: x.date, count: 0, l2: 0, names: [] }; d.count++; d.l2++; if (d.names.length < 6) d.names.push(x.name); });
         days = Object.keys(by).sort().reverse().slice(0, 60).map(function (k) { return by[k]; });
@@ -1702,6 +1711,15 @@ function mount(app, config, deps) {
       if (b.slack_mode != null) { if (['off', 'test', 'manual', 'on'].indexOf(b.slack_mode) < 0) return res.status(400).json({ error: 'Slack must be off, test, manual or on.' }); next.slack_mode = b.slack_mode; }
       if (b.slack_test_email != null) { const e = String(b.slack_test_email).trim().toLowerCase(); if (e && !/^[^@\s]+@[^@\s]+$/.test(e)) return res.status(400).json({ error: 'Slack test email is not an email.' }); next.slack_test_email = e; }
       if (b.slack_channel != null) { const c = String(b.slack_channel).trim(); if (c && !/^#?[a-z0-9][a-z0-9._-]{0,79}$|^[CG][A-Z0-9]{6,}$/.test(c)) return res.status(400).json({ error: 'Slack channel: give its name (#name) or ID (C…).' }); next.slack_channel = c && /^[a-z0-9]/.test(c) ? '#' + c : c; }
+      if (b.team_owners && typeof b.team_owners === 'object') {
+        const to = {};
+        for (const t of TEAMS) {
+          const e = String(b.team_owners[t] || '').trim().toLowerCase();
+          if (e && !isMgr(ROLES.get(e))) return res.status(400).json({ error: 'Team owner for ' + t + ' must be a manager on the access list (' + e + ').' });
+          if (e) to[t] = e;
+        }
+        next.team_owners = to;
+      }
       if (next.slack_mode === 'test' && !next.slack_test_email) return res.status(400).json({ error: 'Give an email for Slack test mode.' });
       if (b.sheet_shift_times && typeof b.sheet_shift_times === 'object') {
         const sst = {};
