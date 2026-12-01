@@ -63,7 +63,7 @@ const slack = require('./throughput_slack');
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
-const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '',
+const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, tl_undo_hours: 48, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '',
   // L2 rows with no manager tagged go to their team's owner (Settings → Team owners)
   team_owners: { images: 'ranbir.manoranjan@spyne.ai', autopix: 'ranbir.manoranjan@spyne.ai', '360': 'kishor@spyne.ai', video: 'nitin.kumar@spyne.ai' } };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
@@ -297,6 +297,8 @@ ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS planned_off boolean NOT NU
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS day_start text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS day_end text;
 ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS manual_add boolean NOT NULL DEFAULT false;
+-- kept: a TL took their approval back; Sync never reads this row again (it keeps the numbers it had)
+ALTER TABLE throughput.daily ADD COLUMN IF NOT EXISTS kept boolean NOT NULL DEFAULT false;
 ALTER TABLE throughput.rosters ADD COLUMN IF NOT EXISTS sundays jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS daily_tl_idx ON throughput.daily (tl_email, work_date);
 CREATE TABLE IF NOT EXISTS throughput.slack_sent (key text PRIMARY KEY, to_email text, sent_at timestamptz NOT NULL DEFAULT now());
@@ -650,7 +652,7 @@ async function materialize(db, dates, st, who) {
         'INSERT INTO throughput.daily (work_date, emp_id, name, email, team, shift, shift_time, shift_start, tl_email, roster_id, window_from, window_to, tl_source, planned_off) ' +
         'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (work_date, emp_id) DO UPDATE SET name = $3, email = $4, team = $5, shift = $6, shift_time = $7, ' +
         "shift_start = $8, tl_email = CASE WHEN throughput.daily.tl_source = 'manual' THEN throughput.daily.tl_email ELSE $9 END, roster_id = $10, window_from = $11, window_to = $12, " +
-        "tl_source = CASE WHEN throughput.daily.tl_source = 'manual' THEN 'manual' ELSE $13 END, planned_off = $14 WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 " +
+        "tl_source = CASE WHEN throughput.daily.tl_source = 'manual' THEN 'manual' ELSE $13 END, planned_off = $14 WHERE throughput.daily.source = 'auto' AND NOT throughput.daily.approved AND NOT throughput.daily.l2 AND NOT throughput.daily.kept " +
         "AND ((throughput.daily.tl_source IS DISTINCT FROM 'manual' AND throughput.daily.tl_email IS DISTINCT FROM $9) OR throughput.daily.shift_time IS DISTINCT FROM $7 OR throughput.daily.team IS DISTINCT FROM $5 OR throughput.daily.window_from IS DISTINCT FROM $11 OR throughput.daily.planned_off IS DISTINCT FROM $14) " +
         'RETURNING (xmax = 0) AS inserted', v);
       if (r.rows[0]) { if (r.rows[0].inserted) made++; else moved++; }
@@ -687,7 +689,7 @@ async function syncDate(config, live, client, date, st, only, who) {
       v.actual_mins = r1(MIN_FIELDS.reduce(function (s, k) { return s + (t[k] || 0); }, 0));
       const old = existing.get(a.emp_id);
       if (old && old.source === 'sheet') continue;   // the old sheet's rows stay as they were
-      if (old && (old.approved || old.l2)) continue;   // approved (or sent to L2): keeps what is in RDS
+      if (old && (old.approved || old.l2 || old.kept)) continue;   // approved, sent to L2 or undone by its TL: keeps what is in RDS
       // a Shift TL picked by hand on the page stays; everything else follows the roster
       const manualTl = old && old.tl_source === 'manual';
       const roster = [a.name, a.email, a.team, a.shift, a.label, a.start, manualTl ? old.tl_email : a.tl_email, a.roster_id, new Date(a.from), new Date(a.to), manualTl ? 'manual' : a.tl_source];
@@ -812,7 +814,7 @@ async function tick(config, live) {
     if (now - lastSweep >= SWEEP_HOURS * 3600000) {
       lastSweep = now;
       const lo = addDays(today, -SWEEP_DAYS) > st.auto_from ? addDays(today, -SWEEP_DAYS) : st.auto_from;
-      const open = (await p.query("SELECT DISTINCT work_date::text AS d, window_from, window_to FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 " +
+      const open = (await p.query("SELECT DISTINCT work_date::text AS d, window_from, window_to FROM throughput.daily WHERE source = 'auto' AND NOT approved AND NOT l2 AND NOT kept " +
         'AND work_date BETWEEN $1::date AND $2::date AND window_to IS NOT NULL AND window_to < now() ORDER BY 1', [lo, today])).rows;
       const byDate = new Map();
       open.forEach(function (x) { if (!byDate.has(x.d)) byDate.set(x.d, new Set()); byDate.get(x.d).add(new Date(x.window_from).getTime() + '-' + new Date(x.window_to).getTime()); });
@@ -1061,6 +1063,14 @@ function mount(app, config, deps) {
   // Every TL sees and edits every row until it is approved (or at L2); approving stays with the row's Shift TL.
   const mayEdit = function (ctx, row) { return isMgr(ctx.role) || (row.source !== 'sheet' && !row.approved && !row.l2); };
   const mayApprove = function (ctx, row) { return row.source !== 'sheet' && (isMgr(ctx.role) || shiftTl(ctx, row)); };
+  // The row's Shift TL may take back their own approval for tl_undo_hours hours (default 48): a row they approved, or
+  // one they sent to L2 that no manager has approved yet. After that, or once a manager approved it, only a manager can.
+  const tlMayUndo = function (ctx, row, st) {
+    const hrs = Number(st.tl_undo_hours) || 0, since = Date.now() - hrs * 3600000, me = ctx.email;
+    if (isMgr(ctx.role) || !hrs || row.source === 'sheet' || !shiftTl(ctx, row)) return false;
+    if (row.approved) return String(row.approved_by || '').toLowerCase() === me && new Date(row.approved_at).getTime() >= since;
+    return !!row.l2 && String(row.l1_by || '').toLowerCase() === me && new Date(row.l1_at).getTime() >= since;
+  };
 
   app.get([BASE, BASE + '/'], function (req, res) {
     res.set('Cache-Control', 'no-store');
@@ -1239,19 +1249,21 @@ function mount(app, config, deps) {
     const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 5000) : [];
     const approve = !(req.body && req.body.approve === false);
     if (!items.length) return res.status(400).json({ error: 'No rows given.' });
-    if (!approve && !isMgr(ctx.role)) return res.status(403).json({ error: 'Only a manager can take an approval back.' });
+    const st = approve || isMgr(ctx.role) ? null : await getSettings(ctx.p);
     const client = await ctx.p.connect();
     let done = 0, toL2 = 0; const skipped = [], sentL2 = [];
     try {
       await client.query('BEGIN');
       for (const it of items) {
         if (!DATE_RE.test(String(it.date || '')) || !it.emp_id) continue;
-        const cur = (await client.query('SELECT source, tl_email, approved, l2, remarks, extra_mins, team FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
-        if (!cur || !mayApprove(ctx, cur)) { skipped.push(it.emp_id + ' ' + it.date); continue; }
+        const cur = (await client.query('SELECT source, tl_email, approved, approved_by, approved_at, l2, l1_by, l1_at, remarks, extra_mins, team FROM throughput.daily WHERE work_date = $1 AND emp_id = $2 FOR UPDATE', [it.date, it.emp_id])).rows[0];
+        if (!cur || !(approve ? mayApprove(ctx, cur) : isMgr(ctx.role) ? mayApprove(ctx, cur) : tlMayUndo(ctx, cur, st))) { skipped.push(it.emp_id + ' ' + it.date); continue; }
         if (!approve) {
           if (!cur.approved && !cur.l2) continue;
-          await client.query('UPDATE throughput.daily SET approved = false, approved_by = NULL, approved_at = NULL, l2 = false, updated_by = $3, updated_at = now() WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
-          await audit(client, ctx.email, it.date, it.emp_id, 'unapprove', null);
+          // a TL's undo keeps the row's numbers: Sync does not read it again (kept); a manager's undo leaves that as it was
+          await client.query('UPDATE throughput.daily SET approved = false, approved_by = NULL, approved_at = NULL, l2 = false, updated_by = $3, updated_at = now()' +
+            (isMgr(ctx.role) ? '' : ', kept = true') + ' WHERE work_date = $1 AND emp_id = $2', [it.date, it.emp_id, ctx.email]);
+          await audit(client, ctx.email, it.date, it.emp_id, isMgr(ctx.role) ? 'unapprove' : 'unapprove (TL, own approval)', null);
           done++; continue;
         }
         if (cur.approved) continue;
@@ -1715,7 +1727,7 @@ function mount(app, config, deps) {
     try {
       const cur = await getSettings(ctx.p);
       const b = req.body || {};
-      const lim = { buffer_before: [0, 6], buffer_after: [0, 6], full_from: [0, 1440], half_from: [0, 1440], day_mins: [60, 1440], ot_auto_above: [0, 1440], update_before_end: [0, 120] };
+      const lim = { buffer_before: [0, 6], buffer_after: [0, 6], full_from: [0, 1440], half_from: [0, 1440], day_mins: [60, 1440], ot_auto_above: [0, 1440], tl_undo_hours: [0, 720], update_before_end: [0, 120] };
       const next = Object.assign({}, cur);
       for (const k of Object.keys(lim)) {
         if (b[k] == null) continue;
