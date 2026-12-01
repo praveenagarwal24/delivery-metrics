@@ -65,7 +65,7 @@ const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Of
 const TEAMS = ['images', '360', 'autopix', 'video'];
 const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '',
   // L2 rows with no manager tagged go to their team's owner (Settings → Team owners)
-  team_owners: { images: 'ranbir.manoranjan@spyne.ai', '360': 'kishor@spyne.ai', video: 'nitin.kumar@spyne.ai' } };
+  team_owners: { images: 'ranbir.manoranjan@spyne.ai', autopix: 'ranbir.manoranjan@spyne.ai', '360': 'kishor@spyne.ai', video: 'nitin.kumar@spyne.ai' } };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
