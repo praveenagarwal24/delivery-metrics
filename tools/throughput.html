@@ -339,6 +339,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <div class="row2">
         <div class="f"><label for="sDay">Working day (minutes; OT in days = OT minutes ÷ this)</label><input id="sDay" type="number" min="0"></div>
         <div class="f"><label for="sOtAuto">Auto OT from (minutes; this or more with no OT typed in = working day + the rest as OT; 0 = off)</label><input id="sOtAuto" type="number" min="0" max="1440"></div>
+        <div class="f"><label for="sUndo">Shift TL can undo their own approval for (hours; 0 = only managers can)</label><input id="sUndo" type="number" min="0" max="720"></div>
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
@@ -492,7 +493,7 @@ function boot() {
     $('newTlr').hidden = !isMgr();
     $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends and after the buffer';
     var st = me.settings;
-    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sOtAuto').value = st.ot_auto_above != null ? st.ot_auto_above : 540; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || ''; $('sSlackCh').value = st.slack_channel || ''; ['images', '360', 'autopix', 'video'].forEach(function (t) { $('sOwn_' + t).value = (st.team_owners || {})[t] || ''; });
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sOtAuto').value = st.ot_auto_above != null ? st.ot_auto_above : 540; $('sUndo').value = st.tl_undo_hours != null ? st.tl_undo_hours : 48; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || ''; $('sSlackCh').value = st.slack_channel || ''; ['images', '360', 'autopix', 'video'].forEach(function (t) { $('sOwn_' + t).value = (st.team_owners || {})[t] || ''; });
     $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
@@ -564,6 +565,21 @@ function filtered() {
 // Managers/admin edit every row, old sheet rows too.
 // TL: the day's Shift TL or the person's reporting manager (approving stays with the Shift TL)
 function canEdit(r) { if (isMgr()) return true; if (r.source === 'sheet') return false; return !r.approved && !r.l2; }
+// The row's Shift TL may take back their own approval for tl_undo_hours hours (Settings, default 48): a row they
+// approved, or one they sent to L2 that no manager has approved yet (same rule as the server)
+function tlUndoTill(r) {
+  var hrs = Number(S.me.settings.tl_undo_hours) || 0, me = S.me.email, at;
+  if (isMgr() || !hrs || r.source === 'sheet' || String(r.tl_email || '').toLowerCase() !== me) return null;
+  if (r.approved) { if (String(r.approved_by || '').toLowerCase() !== me) return null; at = r.approved_at; }
+  else if (r.l2) { if (String(r.l1_by || '').toLowerCase() !== me) return null; at = r.l1_at; }
+  else return null;
+  var till = new Date(at).getTime() + hrs * 3600000;
+  return till > Date.now() ? new Date(till) : null;
+}
+function undoBtn(r) {
+  var t = tlUndoTill(r);
+  return t ? ' <button class="ghost sm" data-act="unapprove" type="button" title="Take your approval back (until ' + esc(t.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + ')">Undo</button>' : '';
+}
 function canApprove(r) { return r.source !== 'sheet' && (isMgr() || (!r.l2 && r.tl_email === S.me.email)); }
 function render() {
   var rows = filtered();
@@ -653,8 +669,8 @@ function render() {
 }
 function apprCell(r) {
   if (r.source === 'sheet') return '<span class="mut" style="font-size:12px">Sheet</span>';
-  if (r.approved) return '<div class="okd">Approved' + (isMgr() ? ' <button class="ghost sm" data-act="unapprove" type="button">Undo</button>' : '') + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>' + esc((r.approved_by || '').split('@')[0]) + (isMgr() ? '' : ' · only a manager can change it now') + '</small></div>';
-  if (r.l2) return '<div class="okd" style="color:var(--a)">With manager (L2)' + (isMgr() ? ' <button class="sm" data-act="approve" type="button">Approve</button>' : '')
+  if (r.approved) return '<div class="okd">Approved' + (isMgr() ? ' <button class="ghost sm" data-act="unapprove" type="button">Undo</button>' : undoBtn(r)) + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>' + esc((r.approved_by || '').split('@')[0]) + (isMgr() || tlUndoTill(r) ? '' : ' · only a manager can change it now') + '</small></div>';
+  if (r.l2) return '<div class="okd" style="color:var(--a)">With manager (L2)' + (isMgr() ? ' <button class="sm" data-act="approve" type="button">Approve</button>' : undoBtn(r))
     + ' <button class="ghost sm" data-act="hist" type="button" aria-label="History">⋯</button><small>L1 ' + esc((r.l1_by || '').split('@')[0]) + '</small></div>';
   if (r.read === false) return '<span class="mut" style="font-size:12px">' + (r.date > S.me.today ? 'Upcoming' : 'Not read yet') + '</span>';
   if (!canApprove(r)) return '<span class="mut" style="font-size:12px">Pending</span>';
@@ -1542,7 +1558,7 @@ $('rmain').addEventListener('click', function (e) {
   if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
 });
 $('saveSet').addEventListener('click', function () {
-  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), ot_auto_above: Number($('sOtAuto').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value, slack_channel: $('sSlackCh').value, team_owners: { images: $('sOwn_images').value, '360': $('sOwn_360').value, autopix: $('sOwn_autopix').value, video: $('sOwn_video').value } };
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), ot_auto_above: Number($('sOtAuto').value), tl_undo_hours: Number($('sUndo').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value, slack_channel: $('sSlackCh').value, team_owners: { images: $('sOwn_images').value, '360': $('sOwn_360').value, autopix: $('sOwn_autopix').value, video: $('sOwn_video').value } };
   body.sheet_shift_times = {};
   ['Shift 01', 'Shift 02', 'Shift 03'].forEach(function (k, i) { var a = $('os' + i + 'a').value, b = $('os' + i + 'b').value; body.sheet_shift_times[k] = a && b ? [a, b] : null; });
   api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); loadRows(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
