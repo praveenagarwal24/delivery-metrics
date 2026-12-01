@@ -63,7 +63,7 @@ const slack = require('./throughput_slack');
 const BASE = '/throughput';
 const STATUSES = ['Full Day', 'Half Day', 'Leave', 'Absent', 'Holiday', 'Week Off'];
 const TEAMS = ['images', '360', 'autopix', 'video'];
-const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '' };
+const DEFAULT_SETTINGS = { buffer_before: 2, buffer_after: 2, full_from: 450, half_from: 240, day_mins: 480, ot_auto_above: 540, auto_from: '2026-11-23', update_before_end: 10, slack_mode: 'off', slack_test_email: '', slack_channel: '' };
 const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1otnwkHFaCmQCh47jTWGISUpYQeHIbaI-dTpZJWrOL-Q/export?format=csv&gid=1309836775';
 const TICK_MS = 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -977,11 +977,14 @@ function derive(r, st) {
   // off by the roster's day plan (e.g. a Sunday they are not on): Week Off
   const autoStatus = r.planned_off ? 'Week Off' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   const status = r.status_override || autoStatus;
-  // OT is typed in by hand only (ot_override); every minute worked stays in Total w/o OT.
-  // A Week Off day with no OT typed in: every minute worked is OT (zeroed minutes stay zero).
+  // OT typed in by hand (ot_override) wins; every other minute worked stays in Total w/o OT, except:
+  //   a Week Off day with no OT typed in: every minute worked is OT (zeroed minutes stay zero)
+  //   ot_auto_above minutes (540) or more with no OT typed in: a working day (day_mins, 480) + the rest as OT
+  //   (540 worked = 480 + 60 OT, 542 = 480 + 62; 520 stays 520). 0 turns this off.
   const offOt = status === 'Week Off' && r.ot_override == null;
-  const wo = offOt ? 0 : total;
-  const ot = offOt ? total : r.ot_override != null ? Number(r.ot_override) : 0;
+  const autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total >= st.ot_auto_above;
+  const wo = offOt ? 0 : autoOt ? st.day_mins : total;
+  const ot = offOt ? total : r.ot_override != null ? Number(r.ot_override) : autoOt ? total - st.day_mins : 0;
   return { status_auto: autoStatus, status: status, wo_ot_mins: r1(wo), ot_mins: r1(ot), ot_days: Math.round(ot / st.day_mins * 10) / 10, final_mins: r1(wo + ot) };
 }
 
@@ -1687,7 +1690,7 @@ function mount(app, config, deps) {
     try {
       const cur = await getSettings(ctx.p);
       const b = req.body || {};
-      const lim = { buffer_before: [0, 6], buffer_after: [0, 6], full_from: [0, 1440], half_from: [0, 1440], day_mins: [60, 1440], update_before_end: [0, 120] };
+      const lim = { buffer_before: [0, 6], buffer_after: [0, 6], full_from: [0, 1440], half_from: [0, 1440], day_mins: [60, 1440], ot_auto_above: [0, 1440], update_before_end: [0, 120] };
       const next = Object.assign({}, cur);
       for (const k of Object.keys(lim)) {
         if (b[k] == null) continue;
