@@ -580,12 +580,13 @@ function render() {
     + '' + CK.map(function (c) { return '<th class="n wgrp" data-ck>' + c[1] + '</th>'; }).join('') + '<th class="wgrp" data-wdx title="Work done columns are folded. Click Work done to show them.">⋯</th>'
     + '<th class="n">Actual Working</th><th class="n">Extra Added</th><th class="n">Total w/o OT</th><th class="n">OT Mins</th><th class="n">OT</th><th class="n">Actual Mins</th>'
     + '<th>Status</th><th>Remarks</th><th>Approval</th></tr></thead><tbody>';
-  // By shift: one block per day and shift time, people of that shift together
+  // By shift: one block per day and shift time, people of that shift together; newest first (latest day, then the
+  // shift that starts latest in it, on top; rows with no shift time last)
   var byShift = $('fView').value === 'shift', gkey = function (r) { return r.date + '|' + shiftLabel(r); }, groups = {};
   if (byShift) {
     rows = rows.slice().sort(function (a, b) {
       return (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
-        || ((a.shift_start != null ? a.shift_start : 99) - (b.shift_start != null ? b.shift_start : 99))
+        || ((b.shift_start != null ? b.shift_start : -1) - (a.shift_start != null ? a.shift_start : -1))
         || shiftLabel(a).localeCompare(shiftLabel(b))
         || TEAM_ORDER.indexOf(a.team) - TEAM_ORDER.indexOf(b.team)
         || String(a.name).localeCompare(String(b.name));
