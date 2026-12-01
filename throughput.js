@@ -943,7 +943,7 @@ async function slackL2Now(config, ctx, rows) {
   if (to.size) await slackL2(config, ctx.p, st, true, to);
 }
 
-const L2_HOUR = 10;   // IST, the managers' daily L2 message
+const L2_HOUR = 20;   // IST (8 PM), the managers' daily L2 message
 // only: a Set of managers to message (default: every manager with rows at L2)
 async function slackL2(config, p, st, manual, only) {
   const rows = (await p.query("SELECT work_date::text AS d, emp_id, team, remarks FROM throughput.daily WHERE source = 'auto' AND l2 AND NOT approved ORDER BY 1 DESC")).rows;
