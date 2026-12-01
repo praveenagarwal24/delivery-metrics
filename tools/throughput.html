@@ -338,6 +338,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       </div>
       <div class="row2">
         <div class="f"><label for="sDay">Working day (minutes; OT in days = OT minutes ÷ this)</label><input id="sDay" type="number" min="0"></div>
+        <div class="f"><label for="sOtAuto">Auto OT above (minutes; more than this with no OT typed in = working day + the rest as OT; 0 = off)</label><input id="sOtAuto" type="number" min="0" max="1440"></div>
         <div class="f"><label for="sUpd">Update this many minutes before a shift ends</label><input id="sUpd" type="number" min="0" max="120"></div>
       </div>
       <div class="row2">
@@ -449,11 +450,13 @@ function derive(r) {
   var total = (r.actual_mins || 0) + (r.extra_mins || 0);
   var auto = r.planned_off ? 'Week Off' : r.read === false && !total ? 'Not read yet' : total >= st.full_from ? 'Full Day' : total >= st.half_from ? 'Half Day' : 'Leave';
   var status = r.status_override || auto;
-  // OT is typed in by hand only; every minute worked stays in Total w/o OT (500 worked = 500, not 480 + 20 OT)
+  // OT typed in by hand wins; otherwise every minute worked stays in Total w/o OT (500 worked = 500), except:
   // a Week Off day with no OT typed in: every minute worked is OT
+  // more than ot_auto_above (540) with no OT typed in: a working day (480) + the rest as OT (542 = 480 + 62 OT)
   var offOt = status === 'Week Off' && r.ot_override == null;
-  var wo = offOt ? 0 : total;
-  var ot = offOt ? total : r.ot_override != null ? r.ot_override : 0;
+  var autoOt = !offOt && r.ot_override == null && st.ot_auto_above > 0 && total > st.ot_auto_above;
+  var wo = offOt ? 0 : autoOt ? st.day_mins : total;
+  var ot = offOt ? total : r.ot_override != null ? r.ot_override : autoOt ? total - st.day_mins : 0;
   r.status_auto = auto; r.status = status; r.wo_ot_mins = wo; r.ot_mins = ot; r.ot_days = Math.round(ot / st.day_mins * 10) / 10; r.final_mins = wo + ot;
   return r;
 }
@@ -482,7 +485,7 @@ function boot() {
     $('newTlr').hidden = !isMgr();
     $('syncInfo').textContent = (me.lastSynced ? 'Last read from Metabase ' + new Date(me.lastSynced).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + 'auto-updates ' + me.settings.update_before_end + ' min before each shift ends and after the buffer';
     var st = me.settings;
-    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || ''; $('sSlackCh').value = st.slack_channel || '';
+    $('bufB').value = st.buffer_before; $('bufA').value = st.buffer_after; $('sFull').value = st.full_from; $('sHalf').value = st.half_from; $('sDay').value = st.day_mins; $('sOtAuto').value = st.ot_auto_above != null ? st.ot_auto_above : 540; $('sCut').value = st.auto_from; $('sUpd').value = st.update_before_end; $('sSlack').value = st.slack_mode || 'off'; $('sSlackTo').value = st.slack_test_email || ''; $('sSlackCh').value = st.slack_channel || '';
     $('oldShifts').innerHTML = ['Shift 01', 'Shift 02', 'Shift 03'].map(function (k, i) { var t = (st.sheet_shift_times || {})[k] || ['', '']; return '<div class="os"><span>' + k + '</span><input type="time" id="os' + i + 'a" value="' + t[0] + '" aria-label="' + k + ' start"><input type="time" id="os' + i + 'b" value="' + t[1] + '" aria-label="' + k + ' end"></div>'; }).join('');
   }).catch(function (e) { $('sub').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('tw').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
 }
@@ -625,7 +628,7 @@ function render() {
         : '<td class="n' + (r.actual_mins ? '' : ' z') + '">' + (r.actual_mins ? n1(r.actual_mins) : '–') + (r.actual_override != null ? '<div class="mut" style="font-size:11px">Metabase ' + (n1(r.actual_metabase) || '0') + '</div>' : '') + '</td>')
       + (mg ? '<td class="n"><input class="cell-in" data-f="extra_mins" type="number" min="0" step="0.1" value="' + (r.extra_mins || '') + '" placeholder="0" aria-label="Extra minutes" title="Extra minutes send this day to the manager (L2) when a TL approves it."></td>' : num(r.extra_mins, 1))
       + num(r.wo_ot_mins, 1)
-      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + (n1(r.ot_mins) || '0') + '" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = no OT (on a Week Off day, empty = all minutes worked)."></td>' : num(r.ot_mins, 1))
+      + (mg ? '<td class="n"><input class="cell-in" data-f="ot_override" type="number" min="0" step="1" value="' + (r.ot_override != null ? r.ot_override : '') + '" placeholder="' + (n1(r.ot_mins) || '0') + '" aria-label="OT minutes" title="OT minutes, typed in by hand. Empty = automatic: more than the Auto OT limit (540) = everything above the working day (480); on a Week Off day, all minutes worked; else no OT."></td>' : num(r.ot_mins, 1))
       + num(r.ot_days, 1) + (mg ? '<td class="n k"><input class="cell-in" data-f="final_target" type="number" min="0" step="0.1" value="' + (r.final_mins ? r1c(r.final_mins) : '') + '" placeholder="0" aria-label="Actual minutes" title="Type the day\u2019s total minutes (e.g. 480); Extra Added becomes the difference from Actual Working + OT."></td>'
         : '<td class="n k">' + (r.final_mins ? n1(r.final_mins) : '–') + '</td>')
       + '<td class="' + (kekaCheck(r) === 'mismatch' ? 'kmis' : '') + '"' + (r.keka_code ? ' title="' + esc(kekaNote(r)) + '"' : '') + '>' + (ed ? '<select class="cell-sel ' + (STATUS_CLS[r.status] || '') + '" data-f="status_override" aria-label="Status">' + (STATUSES.indexOf(r.status) < 0 ? '<option value="" selected>' + esc(r.status) + '</option>' : '') + STATUSES.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
@@ -1531,7 +1534,7 @@ $('rmain').addEventListener('click', function (e) {
   if (a === 'reopen') api('/api/rosters/' + r.id + '/reopen', { method: 'POST', body: {} }).then(function () { toast('Roster reopened as draft'); return loadRosters(); }).catch(function (er) { toast(er.message); });
 });
 $('saveSet').addEventListener('click', function () {
-  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value, slack_channel: $('sSlackCh').value };
+  var body = { buffer_before: Number($('bufB').value), buffer_after: Number($('bufA').value), full_from: Number($('sFull').value), half_from: Number($('sHalf').value), day_mins: Number($('sDay').value), ot_auto_above: Number($('sOtAuto').value), update_before_end: Number($('sUpd').value), slack_mode: $('sSlack').value, slack_test_email: $('sSlackTo').value, slack_channel: $('sSlackCh').value };
   body.sheet_shift_times = {};
   ['Shift 01', 'Shift 02', 'Shift 03'].forEach(function (k, i) { var a = $('os' + i + 'a').value, b = $('os' + i + 'b').value; body.sheet_shift_times[k] = a && b ? [a, b] : null; });
   api('/api/settings', { method: 'PUT', body: body }).then(function (j) { S.me.settings = Object.assign(S.me.settings, j.settings || body); loadRows(); renderRosters(); toast('Settings saved'); }).catch(function (e) { toast(e.message); });
