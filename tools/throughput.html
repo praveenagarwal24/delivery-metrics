@@ -281,6 +281,7 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <div class="f"><label id="fStatusL">Status</label><details class="msel" id="fStatusW"><summary id="fStatusS" aria-labelledby="fStatusL"></summary><div class="mselp" id="fStatus" role="group" aria-labelledby="fStatusL"></div></details></div>
       <div class="f"><label for="fAppr">Approval</label><select id="fAppr"><option value="">All</option><option value="pending">Pending</option><option value="l2">With manager (L2)</option><option value="l2me">L2: waiting for me</option><option value="changed">Changed after approval</option><option value="approved">Approved</option></select></div>
       <div class="f"><label for="fKeka">Keka check</label><select id="fKeka"><option value="">All</option><option value="mismatch">Does not match Keka</option><option value="match">Matches Keka</option><option value="other">Keka: Other</option><option value="none">No Keka data</option></select></div>
+      <div class="f"><label for="fUp">Shifts</label><select id="fUp"><option value="">Started only</option><option value="all">Also not started yet</option></select></div>
       <div class="f grow"><label for="q">User name</label><div class="srch"><input id="q" type="search" list="qList" autocomplete="off"><datalist id="qList"></datalist><button id="qBtn" type="button">Search</button></div></div>
       <button class="ghost" id="csv" type="button">Download CSV</button>
     </div>
@@ -537,6 +538,13 @@ function fillMsel(id, allText, plural, opts, sel) {
 var MSEL = {};
 function pending(r) { return r.source !== 'sheet' && !r.approved; }
 function waitsForMe(r) { return pending(r) && canApprove(r) && r.read !== false; }
+// A shift day that has not started yet (start time still ahead, IST): its rows are hidden unless Shifts = Also not started
+function notStarted(r) {
+  if (r.source === 'sheet' || r.date < S.me.today) return false;
+  var h = r.day_start ? toH(r.day_start) : r.shift_start;
+  if (h == null) return r.date > S.me.today;
+  return Date.parse(r.date + 'T00:00:00+05:30') + h * 3600000 > Date.now();
+}
 function filtered() {
   var tl = $('fTl').value, tm = S.teamSel, sh = S.shiftSel, st = S.statusSel, ap = $('fAppr').value, q = (S.q || '').toLowerCase();
   return S.rows.filter(function (r) {
@@ -558,6 +566,7 @@ function filtered() {
     var kf = $('fKeka').value; if (kf && (kf === 'none' ? r.keka_code : kekaCheck(r) !== kf)) return false;
     if (S.kpi === 'ot' && !(r.ot_mins > 0)) return false;
     if (q && (r.name + ' ' + r.emp_id).toLowerCase().indexOf(q) < 0) return false;
+    if ($('fUp').value !== 'all' && notStarted(r)) return false;
     return true;
   });
 }
@@ -1392,7 +1401,7 @@ $('drApply').addEventListener('click', function () {
 });
 document.addEventListener('click', function (e) { if (!$('drPop').hidden && !e.target.closest('.drw')) drOpen(false); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drPop').hidden) { drOpen(false); $('drBtn').focus(); } });
-['fTl', 'fAppr', 'fKeka', 'fView'].forEach(function (id) { $(id).addEventListener('change', render); });
+['fTl', 'fAppr', 'fKeka', 'fView', 'fUp'].forEach(function (id) { $(id).addEventListener('change', render); });
 ['fShift', 'fTeam', 'fStatus'].forEach(function (id) {
   $(id).addEventListener('change', function (e) {
     var c = e.target, m = MSEL[id]; if (c.type !== 'checkbox' || !m) return;
