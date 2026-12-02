@@ -221,6 +221,17 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
 .hist{font-size:12.5px;display:flex;flex-direction:column;gap:8px}
 .hist div{border-left:2px solid var(--line);padding-left:9px}
 .set{display:grid;gap:14px;max-width:720px}
+.tgc{max-width:960px}
+.tgs{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.tgs h3{margin:0;padding:9px 12px;font-size:14px;background:var(--nbg)}
+.tgs h3 .mut{font-weight:400;font-size:12.5px}
+.tgt{font-size:13px}
+.tgt td{padding:8px 12px;border-top:1px solid var(--line);border-bottom:0;vertical-align:top;white-space:normal}
+.tgt tbody tr:hover td,.tgt tr:hover td{background:none}
+.tgt td.lbl{width:42%}
+.tgt td.lbl small{display:block;color:var(--mut);font-size:11.5px}
+.tgt .hist{color:var(--mut);font-size:12px;margin-top:2px}
+.tgt .tgup{color:var(--b)}
 .oldsh{display:grid;gap:8px}
 .oldsh .os{display:grid;grid-template-columns:80px 1fr 1fr;gap:8px;align-items:center}
 .toast{position:fixed;bottom:max(16px,env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:13px;z-index:60}
@@ -369,6 +380,12 @@ tr.today th,tr.today td{background:color-mix(in srgb,var(--accbg) 60%,var(--card
       <p class="note">Below the Half Day mark the day shows as Leave. TLs and managers can still change any day's status by hand.
         Days before the start date stay exactly as they were in the Google Sheet.</p>
       <div class="acts"><button id="saveSet" type="button">Save settings</button></div>
+    </div>
+    <div class="card set tgc" id="tgCard" style="margin-top:14px">
+      <div><h2 style="font-size:16px;margin:0">Efficiency targets</h2>
+        <div class="note">The targets behind Actual Working minutes: the same numbers and queries as the Efficiency cards. Read only here;
+          admins change them on <a href="/production-efficiency-userwise" target="_blank" rel="noopener">Production Efficiency</a> → Targets, and this page uses the change on its next read.</div></div>
+      <div id="tgList"><p class="mut">Loading…</p></div>
     </div>
     <div class="card set" id="accessCard" hidden style="margin-top:14px">
       <div class="rhead"><div><h2 style="font-size:16px;margin:0">Access</h2><div class="note">Who can open this page. Admins come from the server settings; add managers and TLs here.</div></div>
@@ -1318,6 +1335,46 @@ $('tmain').addEventListener('click', function (e) {
   if (a === 'copy') tlDatesDialog(r, true);
 });
 
+/* ---------- efficiency targets (read only) ---------- */
+// Same layout as the Targets panel on /production-efficiency-userwise: one block per card, current value + history.
+function loadTargets() {
+  api('/api/targets').then(function (d) {
+    var today = S.me.today, h = d.stored ? '' : '<div class="msg err">Targets store not reachable (' + esc(d.error || 'no database') + '); showing the Metabase values.</div>';
+    var unitTxt = function (v, u) { return esc(v) + ' ' + esc(u); };
+    var hist = function (list, u) {
+      return list.map(function (r) {
+        var up = r.effective_from > today;
+        return '<div' + (up ? ' class="tgup"' : '') + '>' + (r.value == null ? 'no own target (uses default)' : unitTxt(r.value, u)) + ' from ' + (r.effective_from <= '2000-01-01' ? 'the start' : fmtDate(r.effective_from) + ' ' + r.effective_from.slice(0, 4))
+          + (up ? ' · upcoming' : '') + ' · ' + (r.set_by && r.set_by !== 'seed' ? esc(r.set_by.split('@')[0]) + (r.note ? ' · ' + esc(r.note) : '') : 'from Metabase') + '</div>';
+      }).join('');
+    };
+    var listOf = function (key, scope) {   // newest effective date first; same date -> latest entry wins
+      var seen = {};
+      return d.rows.filter(function (r) { return r.key === key && (r.scope || '') === scope; })
+        .sort(function (a, b) { return a.effective_from < b.effective_from ? 1 : a.effective_from > b.effective_from ? -1 : b.id - a.id; })
+        .filter(function (r) { if (seen[r.effective_from]) return false; seen[r.effective_from] = 1; return true; });
+    };
+    var row = function (name, sub, list, u) {
+      var now = null; list.some(function (r) { if (r.effective_from <= today) { now = r; return true; } return false; });
+      return '<tr><td class="lbl">' + esc(name) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td><td><b>' + (now && now.value != null ? esc(now.value) : '—') + '</b> '
+        + (now && now.value != null ? esc(u) : 'uses the default') + '<div class="hist">' + hist(list, u) + '</div></td></tr>';
+    };
+    d.catalog.forEach(function (c) {
+      h += '<section class="tgs"><h3>' + esc(c.title) + ' <span class="mut">· Metabase card ' + c.card + '</span></h3><table class="tgt">';
+      c.slots.forEach(function (s) {
+        if (s.type) {   // one row per enterprise / team
+          var scopes = []; d.rows.forEach(function (r) { if (r.key === s.key && scopes.indexOf(r.scope) < 0) scopes.push(r.scope); });
+          scopes.forEach(function (sc) { h += row(sc, s.label, listOf(s.key, sc), s.unit); });
+        } else h += row(s.label, '', listOf(s.key, ''), s.unit);
+      });
+      h += '</table></section>';
+    });
+    h += '<section class="tgs"><h3>Bulk QC <span class="mut">· Metabase card 13015 · only on this page</span></h3><table class="tgt">'
+      + '<tr><td class="lbl">Bulk QC minutes<small>fixed in the Throughput code, not on the Targets panel</small></td><td><b>assigned images × 0.32 ÷ 60</b> min</td></tr></table></section>';
+    $('tgList').innerHTML = h;
+  }).catch(function (e) { $('tgList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+
 /* ---------- access (admin) ---------- */
 function loadAccess() {
   if (!S.me || S.me.role !== 'admin') { $('accessCard').hidden = true; return; }
@@ -1368,6 +1425,7 @@ document.querySelector('.tabs').addEventListener('click', function (e) {
   S.view = b.getAttribute('data-v');
   document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t === b)); });
   ['log', 'roster', 'settings'].forEach(function (v) { $('v-' + v).hidden = v !== S.view; });
+  if (S.view === 'settings') loadTargets();
 });
 /* date range: pick a preset or dates, then Apply (nothing loads while picking) */
 function drPresets() {
