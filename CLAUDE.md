@@ -216,6 +216,8 @@ Spyne Delivery Metrics dashboard.
   into the `editor.ent` multiIf via its `pre`; a team with no own target falls to the Data Annotation enterprise row.
   The 9 teams + Data Annotation 400 were added effective 2026-12-03 by `MIGRATIONS` in efficiency_targets.js (once,
   when no `editor.da_team` row exists). Proven equal to the user's Metabase query (30 Nov-3 Dec, 1,002 rows; 3.9 GB).
+  Column `Team` (after Editor; team name from enterprise_team_details, empty for other enterprises) splits rows by team;
+  totals unchanged. The page's Editor table shows it (SHOW.editor_efficiency.team).
 
 ## VIN Migration: /vin-migration (vinmig.js, vinmig/page.html)
 

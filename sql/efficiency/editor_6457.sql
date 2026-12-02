@@ -3,6 +3,7 @@
 -- Target numbers are slots, filled from the admin targets by efficiency_targets.js.
 -- Data Annotation (28733e36c): the image's team decides its target. ai_image is read only
 -- for images uploaded up to 30 days before the first edit in the window (a full read is ~48 GB).
+-- Team = the Data Annotation image's team name (empty for other enterprises).
 WITH da_log AS (
     SELECT image_id, created_on
     FROM eventila.image_activity_log
@@ -13,12 +14,21 @@ WITH da_log AS (
 ),
 
 da_team AS (
-    SELECT image_id, any(team_id) AS team_id
-    FROM eventila.ai_image
-    WHERE image_id IN (SELECT image_id FROM da_log)
-      AND created_on >= (SELECT min(created_on) - INTERVAL 30 DAY FROM da_log)
-      AND created_on <= (SELECT max(created_on) FROM da_log)
-    GROUP BY image_id
+    SELECT i.image_id AS image_id, i.team_id AS team_id, COALESCE(tn.team_name, '') AS team_name
+    FROM (
+        SELECT image_id, any(team_id) AS team_id
+        FROM eventila.ai_image
+        WHERE image_id IN (SELECT image_id FROM da_log)
+          AND created_on >= (SELECT min(created_on) - INTERVAL 30 DAY FROM da_log)
+          AND created_on <= (SELECT max(created_on) FROM da_log)
+        GROUP BY image_id
+    ) AS i
+    LEFT JOIN (
+        SELECT team_id, any(team_name) AS team_name
+        FROM eventila.enterprise_team_details
+        WHERE enterprise_id = '28733e36c'
+        GROUP BY team_id
+    ) AS tn ON i.team_id = tn.team_id
 ),
 
 filtered_log AS (
@@ -31,7 +41,8 @@ filtered_log AS (
         t3.name AS t3_name,
         t2.customer_segment AS customer_segment,
         user_details.email_id AS email_id,
-        COALESCE(da_team.team_id, '') AS da_team
+        COALESCE(da_team.team_id, '') AS da_team,
+        COALESCE(da_team.team_name, '') AS da_team_name
     FROM eventila.image_activity_log
     LEFT JOIN eventila.enterprise_details t2
         ON image_activity_log.enterprise_id = t2.enterprise_id
@@ -72,6 +83,7 @@ enriched AS (
         fl.customer_segment AS customer_segment,
         fl.email_id AS email_id,
         fl.da_team AS da_team,
+        fl.da_team_name AS da_team_name,
         multiIf(ifNull(ra.has_reedit_360, 0) = 1, @@N|editor.bonus.360|fl.created_on + toIntervalMinute(330)|raw@@, 0) AS reedit_360_bonus,
         multiIf(ifNull(ra.has_reedit_uvrbg, 0) = 1, @@N|editor.bonus.uvrbg|fl.created_on + toIntervalMinute(330)|raw@@, 0) AS reedit_uvrbg_bonus,
         multiIf(ifNull(ra.has_reedit_opendoor, 0) = 1, @@N|editor.bonus.opendoor|fl.created_on + toIntervalMinute(330)|raw@@, 0) AS reedit_opendoor_bonus,
@@ -88,6 +100,7 @@ SELECT
     Enterprise,
     Dealer_type,
     Editor,
+    Team,
     SUM(Images) AS Images,
     SUM(Tool_Count) AS Tool_Count,
     SUM(SKU_Count) AS SKU_Count,
@@ -101,6 +114,7 @@ FROM
         COALESCE(t2_name, t3_name) AS Enterprise,
         customer_segment AS Dealer_type,
         email_id AS Editor,
+        da_team_name AS Team,
         countDistinct(image_id) AS Images,
         0 AS Tool_Count,
         count() AS SKU_Count,
@@ -113,12 +127,12 @@ FROM
         + SUM(reedit_bike_bonus) AS Sum_Target
     FROM enriched
     GROUP BY
-        Hourly_Date, enterprise_id, editor_user_id, Enterprise, Dealer_type, Editor, da_team
+        Hourly_Date, enterprise_id, editor_user_id, Enterprise, Dealer_type, Editor, Team, da_team
 ) AS subquery
 GROUP BY
     GROUPING SETS
     (
-        (Hourly_Date, enterprise_id, editor_user_id, Enterprise, Dealer_type, Editor),
+        (Hourly_Date, enterprise_id, editor_user_id, Enterprise, Dealer_type, Editor, Team),
         ()
     )
 ORDER BY

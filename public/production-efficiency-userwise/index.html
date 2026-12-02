@@ -282,11 +282,12 @@ const BUCKET_SUM_FIELD = {
   qc_360_nk: 'Total_Target_Minutes'
 };
 
-// Every card is shown with the same 5 columns, one row per hour x enterprise x person (Sum_Target summed).
+// Every card is shown with the same 5 columns, one row per hour x enterprise x person (Sum_Target summed);
+// Editor also has Team (the Data Annotation image's team, '—' elsewhere), one row per team.
 // Source columns per card (from efficiency.js / the Metabase cards). Data Annotation & Autopix has no dealer type.
 const SHOW = {
   qc_efficiency:       { ent: 'Enterprise', dealer: 'Dealer_type', user: 'QC',          userLabel: 'QC',     val: 'Sum_Target' },
-  editor_efficiency:   { ent: 'Enterprise', dealer: 'Dealer_type', user: 'Editor',      userLabel: 'Editor', val: 'Sum_Target' },
+  editor_efficiency:   { ent: 'Enterprise', dealer: 'Dealer_type', user: 'Editor',      userLabel: 'Editor', val: 'Sum_Target', team: 'Team' },   // Team: Data Annotation images only
   da_autopix:          { ent: 'entp_name',  dealer: null,          user: 'editor_name', userLabel: 'Editor', val: 'Duration' },
   video_qc_efficiency: { ent: 'enterprise', dealer: 'Dealer_type', user: 'qc',          userLabel: 'QC',     val: 'Sum_Target' },
   qc_360_nk:           { ent: 'Enterprise', dealer: 'Dealer_type', user: 'QC',          userLabel: 'QC',     val: 'Total_Target_Minutes' }
@@ -305,9 +306,10 @@ function simplify(key, rows) {
   const c = SHOW[key], by = new Map();
   rows.forEach(function (r) {
     const h = hourKey(r[DATE_COLUMNS[key]]), ent = r[c.ent] || '', dealer = c.dealer ? (r[c.dealer] || '') : '', user = r[c.user] || '';
-    const k = [h, ent, dealer, user].join('|');
+    const team = c.team ? (r[c.team] || '') : '';
+    const k = [h, ent, team, dealer, user].join('|');
     let o = by.get(k);
-    if (!o) { o = {}; o[HOUR_COL] = h; o['Enterprise'] = ent; o['Dealer type'] = dealer || '—'; o[c.userLabel] = user; o[VAL_COL] = 0; by.set(k, o); }
+    if (!o) { o = {}; o[HOUR_COL] = h; o['Enterprise'] = ent; if (c.team) o['Team'] = team || '—'; o['Dealer type'] = dealer || '—'; o[c.userLabel] = user; o[VAL_COL] = 0; by.set(k, o); }
     const v = parseFloat(r[c.val]); if (!isNaN(v)) o[VAL_COL] += v;
   });
   return Array.from(by.values()).sort(function (a, b) { return a[HOUR_COL] < b[HOUR_COL] ? -1 : a[HOUR_COL] > b[HOUR_COL] ? 1 : 0; });
