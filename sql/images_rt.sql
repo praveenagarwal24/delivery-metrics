@@ -427,12 +427,15 @@ base AS (
             OR t.delivered_at IS NOT NULL)          AS has_input,
         t.cfg_not_set                                AS is_cfg,          -- Config not set: delivered for Fulfilment, not in SLA / TAT
         t.vin_push_off                               AS is_vpo,          -- VIN push off: same treatment, own bucket
-        ((t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start) OR is_cfg OR is_vpo) AS is_delivered,
+                -- 2026-12-02: dealer never submitted (Draft) / QC done with no QC-done record -> delivered for Fulfilment, out of SLA / TAT
+        (t.delivered_at IS NULL AND t.sku_status IN ('Draft', 'yet_to_upload', 'Yet to Upload', 'InsufficientAssets', 'INSUFFICIENTASSETS')) AS is_draft_open,
+        (t.delivered_at IS NULL AND t.sku_status = 'Done' AND ifNull(t.sku_crm_status, '') = 'qc_done' AND t.qc_done_at IS NULL) AS is_qcdone_norec,
+        ((t.delivered_at IS NOT NULL AND t.delivered_at >= t.cycle_start) OR is_cfg OR is_vpo OR is_draft_open OR is_qcdone_norec) AS is_delivered,
         -- SLA population = the same SKUs as the fulfilment total, in every period including MTD. An undelivered SKU
         -- received <6 h ago counts as within SLA until its 6 h run out, then as a breach (is_breach below).
         -- Input-wait / QC-hold SKUs are dropped in WHERE.
         ifNull(rb.rbg_at >= t.cycle_start, 0) AS is_rbg,
-        (has_input AND is_delivered AND NOT is_rbg AND NOT is_cfg AND NOT is_vpo) AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
+        (has_input AND is_delivered AND NOT is_rbg AND NOT is_cfg AND NOT is_vpo AND NOT is_draft_open AND NOT is_qcdone_norec) AS sla_eligible,   -- SLA counts delivered SKUs only (= TAT population), agreed 2026-10-21
         (sla_eligible AND (
              (is_delivered AND dateDiff('second', received_at, sentAt) > 6 * 3600)
           OR (NOT is_delivered AND received_at + INTERVAL 6 HOUR <= now())))  AS is_breach,
