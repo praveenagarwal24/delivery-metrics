@@ -110,7 +110,12 @@ tr.live td:first-child{box-shadow:inset 3px 0 0 var(--a)}
 .tag.chg{color:var(--r);border-color:color-mix(in srgb,var(--r) 40%,transparent);background:var(--rbg)}
 .cell-in{width:72px;min-height:30px;padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums}
 .cell-sel{min-height:30px;padding:2px 6px}
-.cell-rm{width:190px;min-height:30px;padding:3px 7px}
+.cell-rm{width:190px;min-height:30px;padding:3px 7px;text-overflow:ellipsis}
+.rmro{display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.rm-cut{cursor:help}
+.rmpop{position:fixed;z-index:60;max-width:min(340px,calc(100vw - 32px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);padding:8px 11px;font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+.rmpop small{display:block;color:var(--mut);font-size:11px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:3px}
+.rmpop .tg{color:var(--b);background:var(--bbg);border-radius:4px;padding:0 3px}
 .mention{position:fixed;z-index:55;min-width:220px;max-width:300px;max-height:240px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px color-mix(in srgb,#000 18%,transparent);padding:4px}
 .mention button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;background:transparent;color:var(--ink);border:0;border-radius:7px;padding:6px 9px;min-height:auto;font-weight:500;text-align:left}
 .mention button small{color:var(--mut);font-size:11.5px;font-weight:400}
@@ -685,11 +690,12 @@ function render() {
           + (r.status_override && r.status_override !== r.status_auto ? '<div class="mut" style="font-size:11px">auto: ' + r.status_auto + '</div>' : '')
         : '<span class="pill ' + (STATUS_CLS[r.status] || '') + '">' + esc(r.status) + '</span>')
         + (r.keka_code ? '<div class="kk kk-' + (kekaCheck(r) || 'none') + '">' + (kekaCheck(r) === 'mismatch' ? '⚠ ' : kekaCheck(r) === 'match' ? '✓ ' : '') + 'Keka ' + esc(r.keka_code) + '</div>' : (r.read !== false && r.source !== 'sheet' ? '<div class="kk kk-none">No Keka data</div>' : '')) + '</td>'
-      + '<td>' + (ed ? '<input class="cell-rm" data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @ to tag a TL or manager (they get a Slack message); tagging a manager sends this day to the manager (L2) when you approve" autocomplete="off">' : '<span class="mut">' + esc(r.remarks) + '</span>')
+      + '<td>' + (ed ? '<input class="cell-rm" data-rm data-f="remarks" value="' + esc(r.remarks) + '" aria-label="Remarks" title="Type @ to tag a TL or manager (they get a Slack message); tagging a manager sends this day to the manager (L2) when you approve" autocomplete="off">' : '<span class="mut rmro" data-rm>' + esc(r.remarks) + '</span>')
         + (tagsManager(r.remarks) && !r.approved && !r.l2 ? '<div class="mut" style="font-size:11px">Tags a manager: approval goes to the manager</div>' : '') + '</td>'
       + '<td>' + apprCell(r) + '</td></tr>';
   });
   $('tw').innerHTML = h + '</tbody></table>';
+  rmMark();
   pinCols();
   updSel();
 }
@@ -1483,6 +1489,35 @@ $('tw').addEventListener('change', function (e) {
   if (e.target.classList.contains('sel')) { if (e.target.checked) S.sel.add(key); else S.sel.delete(key); updSel(); return; }
   var f = e.target.getAttribute('data-f'); if (f) saveField(key, f, e.target.value);
 });
+/* ---------- Remarks: the full text on hover when the cell cuts it off ---------- */
+// Not while the box is being typed in (the @ list sits there); the box's help tooltip is held back while the popup shows.
+var RM = { pop: null, el: null };
+function rmCut(el) { return el.scrollWidth > el.clientWidth + 1; }
+function rmMark() { document.querySelectorAll('#tw [data-rm]').forEach(function (el) { el.classList.toggle('rm-cut', rmCut(el)); }); }
+function rmHide() {
+  if (RM.pop) { RM.pop.remove(); RM.pop = null; }
+  if (RM.el && RM.el.dataset.tip) { RM.el.title = RM.el.dataset.tip; delete RM.el.dataset.tip; }
+  RM.el = null;
+}
+function rmShow(el) {
+  rmHide();
+  var t = String(el.tagName === 'INPUT' ? el.value : el.textContent).trim();
+  if (!t || !rmCut(el) || document.activeElement === el) return;
+  if (el.title) { el.dataset.tip = el.title; el.title = ''; }
+  RM.el = el; RM.pop = document.createElement('div'); RM.pop.className = 'rmpop'; RM.pop.setAttribute('role', 'tooltip');
+  RM.pop.innerHTML = '<small>Remarks</small>' + esc(t).replace(/(^|[\s(,])(@[A-Za-z][\w.-]*)/g, '$1<span class="tg">$2</span>');
+  document.body.appendChild(RM.pop);
+  var b = el.getBoundingClientRect(), w = RM.pop.offsetWidth, h = RM.pop.offsetHeight;
+  RM.pop.style.left = Math.max(8, Math.min(b.left, window.innerWidth - w - 8)) + 'px';
+  RM.pop.style.top = (b.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, b.top - h - 6) : b.bottom + 6) + 'px';
+}
+$('tw').addEventListener('mouseover', function (e) { var el = e.target.closest('[data-rm]'); if (el && el !== RM.el) rmShow(el); });
+$('tw').addEventListener('mouseout', function (e) { var el = e.target.closest('[data-rm]'); if (el && !el.contains(e.relatedTarget)) rmHide(); });
+$('tw').addEventListener('focusin', rmHide);
+$('tw').addEventListener('input', function (e) { if (e.target.hasAttribute('data-rm')) { rmHide(); e.target.classList.toggle('rm-cut', rmCut(e.target)); } });
+window.addEventListener('scroll', rmHide, true);
+window.addEventListener('resize', rmMark);
+
 /* ---------- @ in remarks: suggest managers ---------- */
 var MN = { box: null, inp: null, at: -1, list: [], on: 0 };
 function mentionClose() { if (MN.box) MN.box.remove(); MN.box = null; MN.inp = null; }
