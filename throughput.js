@@ -1719,6 +1719,16 @@ function mount(app, config, deps) {
     } catch (e) { fail(res, 'access delete')(e); }
   });
 
+  // Read-only view of the Efficiency targets (kept by admins on /production-efficiency-userwise -> Targets) for Settings.
+  app.get(BASE + '/api/targets', async function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    const ctx = need(req, res); if (!ctx) return;
+    try {
+      const t = await targets.load(config);
+      res.json({ catalog: targets.CATALOG, rows: t.rows, stored: t.stored, error: t.error });
+    } catch (e) { fail(res, 'targets')(e); }
+  });
+
   /* ----- settings, refresh, sheet ----- */
 
   app.put(BASE + '/api/settings', json, async function (req, res) {
