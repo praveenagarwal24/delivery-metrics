@@ -29,6 +29,9 @@ def qc(sql):
                'SUM(qc_performance.no_of_image_editingtool) * @@N|qc.tool_min|Hourly_Date|raw@@', '6480')
 
 def editor(sql):
+    # The enterprise block also holds the Data Annotation team rows (da_team = '...'), first; the @@E slot renders both
+    # (efficiency_targets.js: editor.da_team via editor.ent's `pre`), so the card must still give every row its da_team.
+    assert 'COALESCE(da_team.team_id, \'\') AS da_team' in sql and 'fl.da_team AS da_team' in sql, '6457: da_team column missing'
     sql = ent_block(sql, '480 / 380.', '@@E|editor.ent|COALESCE(t2_name, t3_name)|Hourly_Date|dot|12@@', '6457')
     for alias, key in (('r360', '360'), ('ruv', 'uvrbg'), ('rod', 'opendoor'), ('rbk', 'bike')):
         sql = one(sql, 'multiIf(%s.image_id IS NOT NULL, 1.74, 0)' % alias,

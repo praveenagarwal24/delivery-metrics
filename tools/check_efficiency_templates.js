@@ -10,10 +10,14 @@ const cards = JSON.parse(fs.readFileSync(path.join(ROOT, 'sql', 'production', 'c
 // Known, intended differences (whitespace-trimmed lines):
 const EXPECTED = {
   6480: { gone: ["-- COALESCE(t2.name, t3.name) = 'Asbury Automotive Group', 480 / 5250.,"], changed: 0 },   // commented-out line
-  6450: { gone: [], changed: 2 },   // Total row: Mask Creation · Remove-BG 350 -> 400, Re-work (Manual) 160 -> 190 (now = the row block)
+  6450: { gone: [], changed: 2 },
+  // Data Annotation team rows + DA 400: added 3 Dec 2026 as dated targets (MIGRATIONS), not in the 28 Nov seed
+  6457: { gone: ["da_team = 'a25072a1-5', 480 / 90.,", "da_team = '4011e49d-d', 480 / 1000.,", "da_team = 'ce83c063-4', 480 / 1000.,",
+    "da_team = '52a6ca2c-4', 480 / 350.,", "da_team = '5eb3bc17-2', 480 / 400.,", "da_team = 'ca68afb9-b', 480 / 400.,",
+    "da_team = 'e1150876-d', 480 / 500.,", "da_team = '9e7d8dc0-b', 480 / 400.,", "da_team = '60951f88-8', 480 / 350.,"], changed: 1 },   // Total row: Mask Creation · Remove-BG 350 -> 400, Re-work (Manual) 160 -> 190 (now = the row block)
 };
 let bad = 0;
-const rows = T.seedRows();
+const rows = T.seedRows(false);
 for (const c of T.CATALOG) {
   const tpl = fs.readFileSync(path.join(ROOT, 'sql', 'efficiency', 'metabase', c.card + '.sql'), 'utf8');
   const out = T.render(tpl, rows).split('\n'), want = cards[c.card].sql.split('\n');
