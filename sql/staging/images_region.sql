@@ -78,7 +78,7 @@ live_team AS (
 
 sku_raw AS (
     SELECT s.sku_id AS sku_id, s.enterprise_id AS enterprise_id, s.team_id AS team_id, s.dealerVinId AS dealerVinId,
-           s.mediaId AS mediaId, s.created_on AS sku_created_at, s.process_start_time AS sku_process_start_time, s.status AS sku_status, s.updated_on AS sku_updated_on, s.total_frames_no AS total_frames_no,
+           s.mediaId AS mediaId, s.created_on AS sku_created_at, s.process_start_time AS sku_process_start_time, s.status AS sku_status, s.updated_on AS sku_updated_on, s.crm_status AS sku_crm_status, s.total_frames_no AS total_frames_no,
            e.version AS version, e.customer_segment AS customer_segment, e.quality_check AS qc_flag, multiIf(upper(ifNull(s.source, '')) = 'API', 'API', upper(ifNull(s.source, '')) = 'FTP', 'FTP', upper(ifNull(s.source, '')) = 'APP_IOS', 'iOS App', upper(ifNull(s.source, '')) = 'APP_ANDROID', 'Android App', upper(ifNull(s.source, '')) = 'CONSOLE', 'Console', 'Other') AS source_label
     FROM eventila.ai_sku AS s FINAL
     INNER JOIN ent AS e ON e.enterprise_id = s.enterprise_id
@@ -217,7 +217,7 @@ sku_timeline_a AS (
                 first_in_progress_at IS NOT NULL, 'first In Progress event',
                 'SKU created')                                                             AS cycle_start_source,
 
-        s.qc_flag AS qc_flag, s.sku_status AS sku_status, s.sku_updated_on AS sku_updated_on,
+        s.qc_flag AS qc_flag, s.sku_status AS sku_status, s.sku_updated_on AS sku_updated_on, s.sku_crm_status AS sku_crm_status,
         if(s.qc_flag = 1, 'QC-on', 'QC-off')                                               AS qc_mode,
         -- stage window ends at the first qc_done; QC-off SKUs that never get a qc_done status
         -- (e.g. EDealer, Carsa) end at their first processing Done instead
@@ -330,7 +330,14 @@ sku_timeline AS (
         -- V2 rooftop with an active output workflow: a feed push is expected, so QC done alone is not delivery
         (version = 'v2' AND ifNull(ow_active, 0) = 1)                                   AS ftp_push_expected,
         (qc_flag = 1 AND pushed_at IS NULL AND qc_done_at IS NOT NULL AND ftp_push_expected AND NOT ftp_before_qc_done) AS push_missing,
-        multiIf(pushed_at IS NULL, multiIf(qc_done_at IS NULL, 'Not delivered',
+        -- INERCIKAR SA no-activity-log SKUs (2026-12-02): created already Done / qc_done with no activity-log rows and no other
+        -- delivery evidence -> delivered at processing done = when stamped Done (updated_on within 1 h of creation, else SKU created).
+        (enterprise_id = '2d410b1b9' AND sku_status = 'Done' AND ifNull(sku_crm_status, '') = 'qc_done'
+            AND empty(events) AND pushed_at IS NULL AND qc_done_at IS NULL)                  AS inercikar_nolog,
+        if(sku_updated_on IS NOT NULL AND sku_updated_on <= sku_created_at + INTERVAL 1 HOUR,
+           greatest(sku_updated_on, cycle_start), cycle_start)                               AS inercikar_done_at,
+        multiIf(inercikar_nolog, 'Done at creation, no activity log (INERCIKAR SA)',
+                pushed_at IS NULL, multiIf(qc_done_at IS NULL, 'Not delivered',
                                            ftp_before_qc_done, 'Pushed before QC done (delivered at QC done)',
                                            ftp_push_expected, 'FTP push expected, not pushed',
                                            'No push (QC done = delivered)'),
@@ -340,7 +347,8 @@ sku_timeline AS (
         -- API delivery where no attempt succeeded (counted as delivered at the first failed attempt)
         (delivery_channel LIKE 'API webhook%'
             AND NOT (ifNull(pushed_at = api_qc_ok_at, 0) OR ifNull(pushed_at = api_ai_ok_at, 0))) AS push_failed,
-        multiIf(qc_flag = 0,   -- QC-off: push / ai_done webhook, QC done, processing Done (into or out of), else current status Done (2026-10-28)
+        multiIf(inercikar_nolog, inercikar_done_at,
+                qc_flag = 0,   -- QC-off: push / ai_done webhook, QC done, processing Done (into or out of), else current status Done (2026-10-28)
                 coalesce(pushed_at, qc_done_at,
                          nullIf(arrayFirst(x -> (x.3 = 'Done' OR x.2 = 'Done') AND x.1 >= cycle_start, events).1, epoch),
                          if(sku_status = 'Done' AND sku_updated_on >= cycle_start, sku_updated_on, NULL)),
