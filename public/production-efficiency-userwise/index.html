@@ -593,14 +593,15 @@ function tgHist(list, unit) {
       (r.set_by && r.set_by !== 'seed' ? ' · ' + tgEsc(r.set_by.split('@')[0]) + (r.note ? ' · ' + tgEsc(r.note) : '') + ' <button title="Remove this entry" onclick="tgUndo(' + r.id + ')">undo</button>' : ' · from Metabase');
   }).join('<br>') + '</div>';
 }
+// isEnt: false, or the type of a new scope to add ('ent' = enterprise name, 'team' = team ID)
 function tgForm(key, scope, isEnt, allowClear) {
   const id = 'f' + Math.random().toString(36).slice(2, 8);
   return '<form id="' + id + '" onsubmit="event.preventDefault();tgSave(\'' + id + '\')" data-key="' + tgEsc(key) + '" data-scope="' + tgEsc(scope || '') + '">' +
-    (isEnt ? '<input class="nm" name="scope" placeholder="Enterprise name, exactly as in the data" required>' : '') +
+    (isEnt ? '<input class="nm" name="scope" placeholder="' + (isEnt === 'team' ? 'Team ID, e.g. a25072a1-5' : 'Enterprise name, exactly as in the data') + '" required>' : '') +
     '<input type="number" name="value" step="any" min="0" placeholder="New target"' + (allowClear ? '' : ' required') + '>' +
     '<label style="font-size:12px;color:var(--muted)">from <input type="date" name="from" value="' + istToday() + '" required></label>' +
     '<input class="note" name="note" placeholder="Reason (optional)">' +
-    '<button type="submit">' + (isEnt ? 'Add enterprise' : 'Save') + '</button>' +
+    '<button type="submit">' + (isEnt === 'team' ? 'Add team' : isEnt ? 'Add enterprise' : 'Save') + '</button>' +
     (allowClear ? '<span style="font-size:11px;color:var(--muted)">leave the number empty to drop its own target</span>' : '') +
     '</form><div class="msg" id="' + id + '-msg"></div>';
 }
@@ -610,14 +611,16 @@ function renderTargets() {
   d.catalog.forEach(function (c) {
     h += '<section><h3>' + tgEsc(c.title) + ' <span style="color:var(--muted);font-weight:400">· Metabase card ' + c.card + '</span></h3><table>';
     c.slots.forEach(function (s) {
-      if (s.type === 'ent') {
+      if (s.type === 'ent' || s.type === 'team') {
+        const team = s.type === 'team', fallback = team ? 'uses the enterprise target' : 'uses the default';
         const scopes = []; d.rows.forEach(function (r) { if (r.key === s.key && scopes.indexOf(r.scope) < 0) scopes.push(r.scope); });
+        if (team && s.note) h += '<tr><td colspan="2" style="font-size:12px;color:var(--muted)">' + tgEsc(s.note) + '</td></tr>';
         scopes.forEach(function (sc) {
-          const list = tgList(s.key, sc), now = tgNow(list);
-          h += '<tr><td class="lbl">' + tgEsc(sc) + '<small>' + tgEsc(s.label) + '</small></td><td class="now"><b>' + (now && now.value != null ? tgEsc(now.value) : '—') + '</b> ' +
-            (now && now.value != null ? tgEsc(s.unit) : 'uses the default') + tgHist(list, s.unit) + tgForm(s.key, sc, false, true) + '</td></tr>';
+          const list = tgList(s.key, sc), now = tgNow(list), name = team && s.names && s.names[sc] ? s.names[sc] + ' · ' + sc : sc;
+          h += '<tr><td class="lbl">' + tgEsc(name) + '<small>' + tgEsc(s.label) + '</small></td><td class="now"><b>' + (now && now.value != null ? tgEsc(now.value) : '—') + '</b> ' +
+            (now && now.value != null ? tgEsc(s.unit) : fallback) + tgHist(list, s.unit).split('no own target (uses default)').join('no own target (' + fallback + ')') + tgForm(s.key, sc, false, true) + '</td></tr>';
         });
-        h += '<tr><td class="lbl">Add an enterprise<small>its own ' + tgEsc(s.unit) + ' instead of the default</small></td><td>' + tgForm(s.key, '', true, false) + '</td></tr>';
+        h += '<tr><td class="lbl">' + (team ? 'Add a team' : 'Add an enterprise') + '<small>its own ' + tgEsc(s.unit) + ' instead of the ' + (team ? 'enterprise target' : 'default') + '</small></td><td>' + tgForm(s.key, '', s.type, false) + '</td></tr>';
       } else {
         const list = tgList(s.key, ''), now = tgNow(list);
         h += '<tr><td class="lbl">' + tgEsc(s.label) + '</td><td class="now"><b>' + (now ? tgEsc(now.value) : '—') + '</b> ' + tgEsc(s.unit) + tgHist(list, s.unit) + tgForm(s.key, '', false, false) + '</td></tr>';

@@ -1364,7 +1364,7 @@ function loadTargets() {
       c.slots.forEach(function (s) {
         if (s.type) {   // one row per enterprise / team
           var scopes = []; d.rows.forEach(function (r) { if (r.key === s.key && scopes.indexOf(r.scope) < 0) scopes.push(r.scope); });
-          scopes.forEach(function (sc) { h += row(sc, s.label, listOf(s.key, sc), s.unit); });
+          scopes.forEach(function (sc) { h += row(s.names && s.names[sc] ? s.names[sc] + ' · ' + sc : sc, s.label, listOf(s.key, sc), s.unit); });
         } else h += row(s.label, '', listOf(s.key, ''), s.unit);
       });
       h += '</table></section>';

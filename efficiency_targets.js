@@ -42,13 +42,24 @@ const DA_RULES = [
   ['r18', 'Spyne-Automobile · QC · 360(8 to 8) manual', 450],
   ['r19', 'Spyne-* · Editing · Remove-BG', 400],
 ];
+// Editor 6457, enterprise Data Annotation (28733e36c): the image's team (ai_image.team_id, column da_team in the card)
+// decides its target, ahead of the enterprise rows (user, 2026-12-03). Names from eventila.enterprise_team_details.
+const DA_ENT_ID = '28733e36c';
+const DA_TEAMS = [
+  ['a25072a1-5', 'bikes', 90], ['4011e49d-d', 'Side_mirror_Ext', 1000], ['ce83c063-4', 'side_mirror', 1000],
+  ['52a6ca2c-4', 'removeBG', 350], ['5eb3bc17-2', 'eight2eight', 400], ['ca68afb9-b', 'screen_rec', 400],
+  ['e1150876-d', 'maskcorrection_ext', 500], ['9e7d8dc0-b', '360_RemoveBG', 400], ['60951f88-8', 'convertible_mask', 350],
+];
+const TEAM_NAMES = {}; DA_TEAMS.forEach(function (t) { TEAM_NAMES[t[0]] = t[1]; });
 const CATALOG = [
   { card: 6480, title: 'QC Efficiency', slots: [
     { key: 'qc.ent', type: 'ent', label: 'Images per 8 h, by enterprise', unit: 'images / 8 h', default: 'qc.default' },
     { key: 'qc.default', label: 'Images per 8 h, every other enterprise', unit: 'images / 8 h' },
     { key: 'qc.tool_min', label: 'Minutes credited per QC-tool edit', unit: 'min' } ] },
   { card: 6457, title: 'Editor Efficiency', slots: [
-    { key: 'editor.ent', type: 'ent', label: 'Images per 8 h, by enterprise', unit: 'images / 8 h', default: 'editor.default' },
+    { key: 'editor.da_team', type: 'team', label: 'Data Annotation images per 8 h, by the image\'s team', unit: 'images / 8 h',
+      names: TEAM_NAMES, note: 'Only images of enterprise Data Annotation (' + DA_ENT_ID + '). A team without its own target uses the Data Annotation enterprise target.' },
+    { key: 'editor.ent', type: 'ent', label: 'Images per 8 h, by enterprise', unit: 'images / 8 h', default: 'editor.default', pre: { key: 'editor.da_team', expr: 'da_team' } },
     { key: 'editor.default', label: 'Images per 8 h, every other enterprise', unit: 'images / 8 h' },
     { key: 'editor.bonus.360', label: 'Bonus minutes per re-edit: 360int', unit: 'min' },
     { key: 'editor.bonus.uvrbg', label: 'Bonus minutes per re-edit: Unsupported Vehicle-RBG', unit: 'min' },
@@ -81,8 +92,20 @@ const SEED = [
   ['video.qc_min', '', 4.29], ['video.reqc_min', '', 1.71],
   ['nk.qc_spins', '', 770], ['nk.edit_sec', '', 20], ['nk.seq_sec', '', 3], ['nk.place_sec', '', 8],
 ]);
-function seedRows() {
-  return SEED.map(function (s, i) { return { id: i + 1, key: s[0], scope: s[1], value: s[2], effective_from: EPOCH, set_by: 'seed', set_at: null, note: 'Metabase value on 28 Nov 2026' }; });
+// Later changes made in code (card logic changed), added once on top of the seed: [key, scope, value, effective_from].
+// A migration runs when no row with its `when` key exists yet.
+const MIGRATIONS = [
+  { when: 'editor.da_team', note: 'Card 6457 change by Ranbir, 3 Dec 2026: Data Annotation target by team', rows:
+    DA_TEAMS.map(function (t) { return ['editor.da_team', t[0], t[2], '2026-12-03']; })
+      .concat([['editor.ent', 'Data Annotation', 400, '2026-12-03']]) },
+];
+// withMigrations = false: only the 28 Nov Metabase values (tools/check_efficiency_templates.js compares those with the snapshot)
+function seedRows(withMigrations) {
+  const out = SEED.map(function (s, i) { return { id: i + 1, key: s[0], scope: s[1], value: s[2], effective_from: EPOCH, set_by: 'seed', set_at: null, note: 'Metabase value on 28 Nov 2026' }; });
+  if (withMigrations !== false) MIGRATIONS.forEach(function (m) { m.rows.forEach(function (r) {
+    out.push({ id: out.length + 1, key: r[0], scope: r[1], value: r[2], effective_from: r[3], set_by: 'seed', set_at: null, note: m.note });
+  }); });
+  return out;
 }
 
 // ---- rendering ----
@@ -133,7 +156,21 @@ function render(template, rows) {
     const key = p[0], nameExpr = p[1], dateExpr = p[2], fmt = p[3], ind = ' '.repeat(Number(p[4]) || 12), close = ' '.repeat(Math.max(0, (Number(p[4]) || 12) - 4));
     const slot = SLOTS[key]; if (!slot) throw new Error('unknown slot ' + key);
     const def = '480 / ' + plain(slot.default, dateExpr, fmt);
-    const lines = [], k = idx[key] || { order: [], by: {} };
+    const lines = [];
+    if (slot.pre) {   // e.g. Data Annotation teams: checked first; each entry only for its own dates [from, next from)
+      const pk = idx[slot.pre.key] || { order: [], by: {} };
+      pk.order.forEach(function (scope) {
+        const list = pk.by[scope];   // newest first
+        list.forEach(function (e, i) {
+          if (e.v == null) return;   // no own target from this date: the enterprise rows below apply
+          let cond = slot.pre.expr + ' = ' + sqlStr(scope);
+          if (e.from > EPOCH) cond += ' AND ' + dayCond(dateExpr, e.from);
+          if (i > 0) cond += ' AND NOT ' + dayCond(dateExpr, list[i - 1].from);
+          lines.push(ind + cond + ', 480 / ' + num(e.v, fmt) + ',');
+        });
+      });
+    }
+    const k = idx[key] || { order: [], by: {} };
     k.order.forEach(function (scope) {
       const list = k.by[scope];
       list.forEach(function (e, i) {
@@ -172,6 +209,20 @@ async function ensure(p) {
     for (const s of SEED) await p.query('INSERT INTO ' + TBL + ' (key, scope, value, effective_from, set_by, note) VALUES ($1,$2,$3,$4,$5,$6)', [s[0], s[1], s[2], EPOCH, 'seed', 'Metabase value on 28 Nov 2026']);
     console.log('[efficiency-targets] seeded ' + SEED.length + ' targets from the Metabase cards');
   }
+  for (const m of MIGRATIONS) {   // one transaction + lock, so two tasks starting together add it once
+    const c = await p.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('LOCK TABLE ' + TBL + ' IN SHARE ROW EXCLUSIVE MODE');
+      const have = await c.query('SELECT 1 FROM ' + TBL + ' WHERE key = $1 LIMIT 1', [m.when]);
+      if (!have.rows.length) {
+        for (const r of m.rows) await c.query('INSERT INTO ' + TBL + ' (key, scope, value, effective_from, set_by, note) VALUES ($1,$2,$3,$4,$5,$6)', [r[0], r[1], r[2], r[3], 'seed', m.note]);
+        console.log('[efficiency-targets] added ' + m.rows.length + ' targets: ' + m.note);
+      }
+      await c.query('COMMIT');
+    } catch (e) { await c.query('ROLLBACK').catch(function () {}); throw e; }
+    finally { c.release(); }
+  }
 }
 let ensured = null;
 // All rows, cached 30 s. Without a database the seed is used (read-only), so the dashboard keeps working.
@@ -195,12 +246,13 @@ function current() { return (cached && cached.rows) || seedRows(); }   // sync a
 async function add(config, row, email) {
   const slot = SLOTS[row.key];
   if (!slot) throw Object.assign(new Error('Unknown target.'), { status: 400 });
-  const scope = slot.type === 'ent' ? String(row.scope || '').trim() : '';
+  const scope = slot.type ? String(row.scope || '').trim() : '';
   if (slot.type === 'ent' && !scope) throw Object.assign(new Error('Enter the enterprise name exactly as in the data.'), { status: 400 });
+  if (slot.type === 'team' && !/^[A-Za-z0-9-]{4,40}$/.test(scope)) throw Object.assign(new Error('Enter the team ID exactly as in the data (e.g. a25072a1-5).'), { status: 400 });
   if (scope.length > 200) throw Object.assign(new Error('Enterprise name too long.'), { status: 400 });
   let value = row.value === '' || row.value == null ? null : Number(row.value);
   if (value != null && !(isFinite(value) && value > 0 && value < 1e7)) throw Object.assign(new Error('Enter a number above 0.'), { status: 400 });
-  if (value == null && slot.type !== 'ent') throw Object.assign(new Error('Enter a number.'), { status: 400 });
+  if (value == null && !slot.type) throw Object.assign(new Error('Enter a number.'), { status: 400 });
   const from = String(row.effective_from || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || from < EPOCH) throw Object.assign(new Error('Pick the date the target applies from.'), { status: 400 });
   const p = pg(config);

@@ -210,6 +210,12 @@ Spyne Delivery Metrics dashboard.
 - **Admin "View as"** (2026-11-18): `EFFICIENCY_ADMINS` (APP_SECRETS, comma-separated; default ranbir.manoranjan@spyne.ai) may
   call `/api/data?as=<spyne email>` (page shows a View-as box for them) and get that person's rows; logged as
   `[efficiency] admin X viewed Y`. Non-admins get 403 for `?as=`.
+- **Data Annotation targets by team** (user, 2026-12-03): Editor card 6457 reads each Data Annotation (28733e36c) image's
+  team from `ai_image` (CTEs `da_log` / `da_team`, ai_image bounded to 30 days before the window's first edit) and gives
+  it its team's target ahead of the enterprise rows. Targets slot `editor.da_team` (type `team`, scope = team ID), rendered
+  into the `editor.ent` multiIf via its `pre`; a team with no own target falls to the Data Annotation enterprise row.
+  The 9 teams + Data Annotation 400 were added effective 2026-12-03 by `MIGRATIONS` in efficiency_targets.js (once,
+  when no `editor.da_team` row exists). Proven equal to the user's Metabase query (30 Nov-3 Dec, 1,002 rows; 3.9 GB).
 
 ## VIN Migration: /vin-migration (vinmig.js, vinmig/page.html)
 
