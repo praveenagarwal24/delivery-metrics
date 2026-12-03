@@ -39,6 +39,7 @@ const production = require('./production');
 const throughput = require('./throughput');
 const sidebarLinks = require('./sidebar_links');
 const aiAccuracy = require('./ai_accuracy');
+const catalogSheet = require('./catalog_sheet');
 const { execFile } = require('child_process');
 
 // The QC dashboard (/qc_team_performance) is a static page whose data is embedded.
@@ -678,6 +679,9 @@ app.use(function requirePageAccess(req, res, next) {
   }
   return res.status(403).json({ error: 'Not on the access list for this page.' });
 });
+
+/* ----- catalog dashboard data: restricted sheet read via service account (catalog list) ----- */
+catalogSheet.mount(app, config);
 
 /* ----- cost from RDS: replaces the browser's BigQuery query (authenticated) ----- */
 
