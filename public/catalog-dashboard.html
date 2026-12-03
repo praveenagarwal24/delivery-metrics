@@ -971,18 +971,11 @@ function showErr(msg){$('errBox').innerHTML=msg?`<div class="err">${esc(msg)}</d
 // ----------------------------------------
 async function fetchCSV(sheetName, pct){
   setLoading(true,`Loading "${sheetName}"…`,pct);
-  // Use export endpoint with hardcoded gid — this bypasses any active Google Sheets
-  // row filters entirely. gviz/tq respects filters and returns filtered rows only.
-  const GID_MAP = {
-    'Master':           '342878907',
-    'Data VIN Level-1': '1350286518',
-  };
-  const gid = GID_MAP[sheetName];
-  const url = gid
-    ? `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&_=${Date.now()}`
-    : `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}&tq=select%20*&_=${Date.now()}`;
-  const resp=await fetch(url,{cache:'no-store'});
-  if(!resp.ok)throw new Error(`HTTP ${resp.status} for "${sheetName}". Publish the sheet publicly first (File → Share → Publish to web).`);
+  // Read through the server (/catalog-dashboard/api/sheet): the sheet is restricted and shared
+  // only with the dashboard's service account; the route checks the catalog access list.
+  const resp=await fetch(`/catalog-dashboard/api/sheet?tab=${encodeURIComponent(sheetName)}&_=${Date.now()}`,{cache:'no-store',credentials:'same-origin'});
+  if(resp.status===401||resp.status===403){throw new Error(`Not signed in or not on the Catalog access list (HTTP ${resp.status}). Reload the page to sign in.`);}
+  if(!resp.ok){let m='';try{m=(await resp.json()).error||'';}catch(e){}throw new Error(`Could not load "${sheetName}" (HTTP ${resp.status}). ${m}`);}
   return resp.text();
 }
 

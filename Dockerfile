@@ -32,6 +32,7 @@ COPY --from=builder /app/production.js ./production.js
 COPY --from=builder /app/throughput.js ./throughput.js
 COPY --from=builder /app/throughput_slack.js ./throughput_slack.js
 COPY --from=builder /app/ai_accuracy.js ./ai_accuracy.js
+COPY --from=builder /app/catalog_sheet.js ./catalog_sheet.js
 COPY --from=builder /app/sidebar_links.js ./sidebar_links.js
 COPY --from=builder /app/keka_sync.js ./keka_sync.js
 COPY --from=builder /app/guidelines ./guidelines
