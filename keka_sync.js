@@ -29,6 +29,8 @@ let pool = null;
 let timer = null;
 let running = false;
 let lastSyncAt = null;
+let lastError = null;
+let lastRunAt = null;
 
 // ── helpers ─────────────────────────────────────────────────────
 
@@ -418,6 +420,14 @@ async function run(config) {
     const empCount = Object.keys(employees).length;
     console.log(TAG, empCount, 'employees' + (bu ? ' in ' + bu : '') + (dept ? ' > ' + dept : ''));
 
+    if (!empCount) {
+      const msg = 'no employees found for BU=' + bu + ' Dept=' + dept + ' — check Keka groups or employmentStatus filter';
+      console.error(TAG, msg);
+      lastError = msg;
+      lastRunAt = new Date().toISOString();
+      return;
+    }
+
     // Remove skipped employees
     for (const no of skip) delete employees[no];
     const afterSkip = Object.keys(employees).length;
@@ -457,22 +467,40 @@ async function run(config) {
 
     if (!rows.length) {
       console.log(TAG, 'no rows to write');
+      lastError = 'no rows to write (0 employees matched or 0 attendance rows returned)';
+      lastRunAt = new Date().toISOString();
       return;
     }
 
+    // Filter out null-status rows (today's unpunched — can't be written to a NOT NULL column)
+    const writable = rows.filter(function (r) { return r.status != null; });
+    const skippedNull = rows.length - writable.length;
+    if (skippedNull) console.log(TAG, 'skipped', skippedNull, 'rows with null status (today, no punch yet)');
+
     // Status breakdown
     const statuses = {};
-    for (const r of rows) statuses[r.status] = (statuses[r.status] || 0) + 1;
+    for (const r of writable) statuses[r.status] = (statuses[r.status] || 0) + 1;
     console.log(TAG, 'statuses:', JSON.stringify(statuses));
 
+    if (!writable.length) {
+      console.log(TAG, 'no writable rows after filtering nulls');
+      lastError = 'all ' + rows.length + ' rows had null status';
+      lastRunAt = new Date().toISOString();
+      return;
+    }
+
     // Write to RDS
-    const result = await writeRows(config, rows);
+    const result = await writeRows(config, writable);
     const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
     lastSyncAt = new Date().toISOString();
-    console.log(TAG, 'done:', rows.length, 'rows written in', elapsed + 's.',
+    lastError = null;
+    lastRunAt = lastSyncAt;
+    console.log(TAG, 'done:', writable.length, 'rows written in', elapsed + 's.',
       'Table:', result.total_rows, 'rows, latest', result.max);
   } catch (e) {
     console.error(TAG, 'FAILED:', e.message || e);
+    lastError = String(e.message || e).slice(0, 500);
+    lastRunAt = new Date().toISOString();
   } finally {
     running = false;
   }
@@ -504,4 +532,9 @@ function stop() {
   if (pool) { pool.end().catch(function () {}); pool = null; }
 }
 
-module.exports = { start: start, stop: stop, run: run, lastSyncAt: function () { return lastSyncAt; } };
+module.exports = {
+  start: start, stop: stop, run: run,
+  lastSyncAt: function () { return lastSyncAt; },
+  lastError: function () { return lastError; },
+  lastRunAt: function () { return lastRunAt; },
+};

@@ -20,6 +20,15 @@ function mount(app, config, getPool) {
     res.type('html').send(fs.readFileSync(path.join(__dirname, 'tools', 'keka_report.html'), 'utf8'));
   });
 
+  app.get(BASE + '/api/status', function (req, res) {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      lastSync: kekaSync.lastSyncAt(),
+      lastError: kekaSync.lastError(),
+      lastRunAt: kekaSync.lastRunAt(),
+    });
+  });
+
   app.post(BASE + '/api/sync', async function (req, res) {
     res.set('Cache-Control', 'no-store');
     if (!config.KEKA_CLIENT_ID || !config.KEKA_CLIENT_SECRET || !config.KEKA_API_KEY) {
@@ -27,7 +36,12 @@ function mount(app, config, getPool) {
     }
     try {
       await kekaSync.run(config);
-      res.json({ ok: true, lastSync: kekaSync.lastSyncAt() });
+      var err = kekaSync.lastError();
+      if (err) {
+        res.json({ ok: false, error: err, lastSync: kekaSync.lastSyncAt(), lastRunAt: kekaSync.lastRunAt() });
+      } else {
+        res.json({ ok: true, lastSync: kekaSync.lastSyncAt() });
+      }
     } catch (e) {
       console.error('[keka-report] sync trigger failed:', e && e.message);
       res.status(500).json({ error: 'Sync failed: ' + (e && e.message) });
@@ -53,7 +67,7 @@ function mount(app, config, getPool) {
         'FROM keka_daily_status WHERE status_date BETWEEN $1::date AND $2::date ' +
         'AND emp_no NOT IN (' + skipPh.join(',') + ') ' +
         'ORDER BY status_date DESC, emp_name, emp_no LIMIT ' + MAX_ROWS, [lo, hi].concat(skip));
-      res.json({ rows: r.rows, min: bounds.rows[0].min, max: bounds.rows[0].max, total: bounds.rows[0].n, truncated: r.rows.length >= MAX_ROWS, lastSync: kekaSync.lastSyncAt() });
+      res.json({ rows: r.rows, min: bounds.rows[0].min, max: bounds.rows[0].max, total: bounds.rows[0].n, truncated: r.rows.length >= MAX_ROWS, lastSync: kekaSync.lastSyncAt(), lastError: kekaSync.lastError(), lastRunAt: kekaSync.lastRunAt() });
     } catch (e) {
       console.error('[keka-report] query failed: ' + (e && e.message));
       res.status(500).json({ error: 'Query failed: ' + (e && e.message) });

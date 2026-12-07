@@ -188,7 +188,9 @@ function load(){
     window._max=j.max;if(!$('to').value&&j.max)$('to').value=j.max;
     $('refresh').disabled=false;
     var syncTxt=j.lastSync?'last fetched '+new Date(j.lastSync).toLocaleString():'last fetched —';
-    $('sub').textContent='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · '+syncTxt+' · refreshed '+new Date().toLocaleTimeString();
+    var errTxt=j.lastError?' · <span class="err" title="'+esc(j.lastError)+'">⚠ sync error: '+esc(j.lastError.length>80?j.lastError.slice(0,80)+'…':j.lastError)+'</span>':'';
+    var runTxt=j.lastRunAt&&!j.lastSync?' · last attempt '+new Date(j.lastRunAt).toLocaleString():'';
+    $('sub').innerHTML='Source: RDS table keka_daily_status · '+j.total+' rows total, data from '+(j.min||'—')+' to '+(j.max||'—')+' · '+syncTxt+runTxt+errTxt+' · refreshed '+new Date().toLocaleTimeString();
     $('note').textContent=(j.truncated?'Showing the first rows only (limit reached). ':'')+'Day type groups Keka codes: Present (P, P(MS), P(NS), P(R) / A(R) regularized, WFH, OD, WOH), Week-off (WO, WOW), Holiday (H, H(R)), Leave (L, SL, PL, UL, FL, SPL, ML, PT, BL, CL, CO, PTO, CL:WFH), Absent (A, WFH:A). Anything else (e.g. NA, A:CL(R)) shows as Other. Hover a status for its Keka meaning.';
     fillUsers();render();
   }).catch(function(e){$('refresh').disabled=false;$('sub').innerHTML='<span class="err">Could not load: '+esc(e.message)+'</span>';});
@@ -250,8 +252,8 @@ $('sync').onclick=function(){
   var btn=$('sync');btn.disabled=true;btn.textContent='⏳ Fetching…';
   fetch(BASE+'/api/sync',{method:'POST',credentials:'same-origin'})
   .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||r.status);return j;});})
-  .then(function(j){btn.textContent='✓ Done';setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';},2000);load();})
-  .catch(function(e){btn.textContent='✗ Failed';btn.title=e.message;setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';btn.title='Fetch latest data from Keka API into RDS';},3000);});
+  .then(function(j){if(j.error){btn.textContent='✗ '+j.error;btn.title=j.error;setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';btn.title='Fetch latest data from Keka API into RDS';},5000);}else{btn.textContent='✓ Done';setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';},2000);}load();})
+  .catch(function(e){btn.textContent='✗ '+e.message;btn.title=e.message;setTimeout(function(){btn.disabled=false;btn.innerHTML='&#9889; Fetch from Keka';btn.title='Fetch latest data from Keka API into RDS';},5000);});
 };
 load();
 </script>
