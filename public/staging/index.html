@@ -1368,7 +1368,7 @@ function extraHTML(){
   let latestPeriod=periodsNow.length?periodsNow[periodsNow.length-1]:null;
   /* Raw 360: the reasons show one period at a time, picked in the section header (as on the
      360 dashboard's Reports tab); the latest one until another is picked. */
-  if(rawOn(prod) && periodsNow.indexOf(state.issuesPeriod[prod.id])>=0) latestPeriod=state.issuesPeriod[prod.id];
+  if(periodsNow.indexOf(state.issuesPeriod[prod.id])>=0) latestPeriod=state.issuesPeriod[prod.id];
   let filtered=false;
   const rawIss = (rawOn(prod) && latestPeriod && state.rawRows[prod.id])
     ? Engine360.issues(state.rawRows[prod.id], rawFilters(), latestPeriod, state.granularity, state.segment) : null;
@@ -1467,7 +1467,7 @@ function extraHTML(){
   const shown=cards.split("<section").length-1;
   if(!cards.replace(/\s/g,"")) return "";
   return '<div class="sec"><h2>Fulfilment Gap Reasons</h2>'+
-    (rawOn(prod) && periodsNow.length ? '<select class="sec-sel" id="issPeriod" aria-label="Period for the reasons">'+
+    (periodsNow.length ? '<select class="sec-sel" id="issPeriod" aria-label="Period for the reasons">'+
       periodsNow.slice().reverse().map(x=>'<option value="'+esc(x)+'"'+(x===latestPeriod?' selected':'')+'>'+esc(periodLabel(x))+'</option>').join("")+
     '</select>' : '')+
     '<span class="note">'+(filtered
